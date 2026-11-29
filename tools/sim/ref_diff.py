@@ -41,6 +41,14 @@ REF2SIM = {
     "page-chat": "page_chat",
 }
 
+# 不参与比对的矩形（x, y, w, h）：时钟显示的是抓图那一刻的真实时间，电池百分比
+# 在稿子里写死 92%——这两处是「内容」不是「几何」，留着只会天天报假阳性。
+# 电池图标本体（x 330 起）不在忽略区里，照样要过。
+IGNORE_RECTS = [
+    (0, 0, 120, 46),     # 时钟 22:17
+    (262, 18, 68, 28),   # 92% 百分比文字
+]
+
 # 差异热点用行/列直方图定位，便于一眼看出是整体偏移还是局部漏画。
 HOTSPOTS = 3
 
@@ -61,8 +69,16 @@ def diff_pair(ref_path, sim_path, size, tol):
     diffs = 0
     row_hits = [0] * size[1]
     col_hits = [0] * size[0]
+    def ignored(x, y):
+        for ix, iy, iw, ih in IGNORE_RECTS:
+            if ix <= x < ix + iw and iy <= y < iy + ih:
+                return True
+        return False
+
     for y in range(size[1]):
         for x in range(size[0]):
+            if ignored(x, y):
+                continue
             r, g, b = rp[x, y]
             r2, g2, b2 = sp[x, y]
             d = max(abs(r - r2), abs(g - g2), abs(b - b2))
@@ -110,7 +126,11 @@ def main():
     size = (368, 448)
 
     if args.name:
-        pairs = [(args.name, args.sim or REF2SIM.get(args.name))]
+        # 第二个位置参数既可以是 case 名，也可以直接给一张出图路径（方便比 P2 之后的临时产物）
+        sim_arg = args.sim
+        if sim_arg and (Path(sim_arg).exists() or "/" in sim_arg):
+            sim_arg = str(Path(sim_arg).resolve())
+        pairs = [(args.name, sim_arg or REF2SIM.get(args.name))]
         if not pairs[0][1]:
             sys.exit(f"{args.name} 没有默认对应 case，请显式给 sim 出图名")
     else:
@@ -122,7 +142,7 @@ def main():
     skipped = []
     for ref_name, sim_name in pairs:
         ref_path = REF_DIR / f"{ref_name}.png"
-        sim_path = SIM_DIR / f"{sim_name}.png"
+        sim_path = Path(sim_name) if "/" in sim_name else SIM_DIR / f"{sim_name}.png"
         if not sim_path.exists():
             skipped.append(f"{ref_name}<-{sim_name}")
             continue

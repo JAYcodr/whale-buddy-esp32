@@ -400,7 +400,13 @@ static void mutateTokensEmpty(NovaState& st, NovaSettings&) {
 }
 
 // 值班簿主题：把 cfg.uiTheme 设成 2，case 循环会在绘制前同步 activeTheme。
-static void mutateClaudeTheme(NovaState&, NovaSettings& cfg) { cfg.uiTheme = 2; }
+static void mutateClaudeTheme(NovaState& st, NovaSettings& cfg) {
+  cfg.uiTheme = 2;
+  // 参考图都是「未插电 92%」，这里对齐同一状态，否则电池颜色/闪电标记会和稿子不一致，
+  // 差异图里会多出一块假阳性。
+  st.usbPresent = false;
+  st.battPct = 92;
+}
 
 static void mutateAodTime(NovaState& st, NovaSettings&) {
   st.hour = 23; st.minute = 41; st.second = 0;
