@@ -114,5 +114,5 @@ Clawd 原包有 `44` 套动画，固件标准槽位为 `24` 项（对应 [nva.h]
 
 ## 6. 顺带备忘（调试工具细节）
 
-- [tools/usb_shot.py](tools/usb_shot.py) 当前在 macOS 上开关串口会触发 `rst:0x15` 硬件复位，且固件 `sendUsbScreenshot()` 未屏蔽 Core 0 串口日志；后续真机验收截图若高频使用，可先顺手修一下这两个点再采图，免得误判成设备重启或出现错色条纹。
+- [tools/usb_shot.py](tools/usb_shot.py) 已修：改用 `os.open` + `termios` 裸开口（清 `HUPCL`、置 `CLOCAL`）不再拉 DTR/RTS，所以开关串口不会触发 `rst:0x15` 硬件复位；采图前先排空缓冲、发命令后在流里找 `NVSH` 魔数再取 `w*h*2` 字节，日志不会再被当成帧头解出假色。
 - 在 [src/hw/power.cpp](src/hw/power.cpp) `BOOT` 黑匣子事件里暂无 `esp_reset_reason()` 字段，如有需要可顺带补上，便于区分硬件复位与软件异常。

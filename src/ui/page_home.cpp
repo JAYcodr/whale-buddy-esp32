@@ -1,6 +1,7 @@
 #include "qrcode.h"
 #include "ui/pages.h"
 #include "anim/nva.h"
+#include "model/aod_policy.h"
 #include "ui/theme.h"
 #include "ui/tide_palette.h"
 #include <ctype.h>
@@ -720,16 +721,28 @@ constexpr int16_t TIDE_BUBBLE_Y     = 148;  // 与眉标同高右侧对称
 constexpr int16_t TIDE_DOCK_TOP     = 342;
 constexpr float   TIDE_GIANT_SCALE  = 1.44f;
 
+// 底色映射（设计稿 §4① 的状态淹没 + 夜间收敛）：
+//   告警（审批 / 报错 / 等待）→ BG_CRIMSON
+//   有活跃会话             → BG_COBALT（和其他页同一个蓝）
+//   白天摸鱼               → BG_COBALT（白天全程一个蓝，不让底色来回跳）
+//   夜间摸鱼               → BG_NIGHT（藏青，晚上顺眼、也不刺眼）
+// 夜间判定沿用 aod::isNight（23:00–06:59），和 AOD 亮度封顶同一套口径；
+// 时间未对时（timeValid=false）按白天算，避免开机瞬间随机跳深色。
+inline bool tideNightIdle(const NovaState& st) {
+  const bool alerting = st.approvalActive || st.turnError || st.wait > 0;
+  return !alerting && st.run == 0 && st.timeValid && aod::isNight(st.hour);
+}
+
 inline void tideHomePalette(const NovaState& st, uint16_t* bg, uint16_t* giantCol) {
   if (st.approvalActive || st.turnError || st.wait > 0) {
     *bg = ui::tide::BG_CRIMSON;
     *giantCol = ui::tide::GIANT_ALERT;
-  } else if (st.run > 0) {
-    *bg = ui::tide::BG_COBALT;
-    *giantCol = ui::tide::GIANT_WORK;
-  } else {
+  } else if (tideNightIdle(st)) {
     *bg = ui::tide::BG_NIGHT;
     *giantCol = ui::tide::GIANT_IDLE;
+  } else {
+    *bg = ui::tide::BG_COBALT;
+    *giantCol = ui::tide::GIANT_WORK;
   }
 }
 
@@ -912,7 +925,9 @@ uint16_t* ensureTideBgBuf() {
 inline uint8_t tideStateKind(const NovaState& st) {
   if (st.approvalActive || st.turnError || st.wait > 0) return 2;
   if (st.run > 0) return 1;
-  return 0;
+  // 3 = 夜间摸鱼。timeValid 也进这个键：RTC 从「未对时」跳到「已对时」时，
+  // 凌晨同样的 hour 会从白天蓝切到藏青，缓存必须跟着失效。
+  return tideNightIdle(st) ? 3 : 0;
 }
 
 inline bool tideBgMatches(const NovaState& st, uint16_t bg, uint16_t giantCol) {

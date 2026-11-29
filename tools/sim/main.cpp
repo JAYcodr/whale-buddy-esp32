@@ -296,6 +296,24 @@ static void mutateDetailOffline(NovaState& st, NovaSettings&) {
   st.lastMqttRxMs = 0;
 }
 
+// 主屏夜间摸鱼：run=0 + 凌晨时段 → 藏青 BG_NIGHT（白天同状态应是亮蓝 BG_COBALT）。
+static void mutateTideHomeNightIdle(NovaState& st, NovaSettings&) {
+  st.run = 0;
+  st.wait = 0;
+  st.activeModel[0] = '\0';
+  st.msg[0] = '\0';
+  st.nowMs = 20000;
+  st.hour = 2; st.minute = 10; st.second = 0;
+  st.timeValid = true;
+}
+
+// 主屏夜间但仍有活跃会话：底色仍是亮蓝，只有熄屏/AOD 才转深。
+static void mutateTideHomeNightWork(NovaState& st, NovaSettings&) {
+  st.hour = 2; st.minute = 10; st.second = 0;
+  st.timeValid = true;
+  st.nowMs = 20000;
+}
+
 static void mutateDetailCharging(NovaState& st, NovaSettings&) {
   st.battPct = 64;
   st.battMv = 4050;
@@ -806,6 +824,8 @@ int main(int argc, char** argv) {
     TideCase tides[] = {
       { "home_work",      UiPage::HOME,     false, 0, 20000, mutateTideHomeClean, nullptr, false, 0, 0, (int8_t)NvaAnimKey::CODING, 3 },
       { "home_idle",      UiPage::HOME,     false, 0, 20000, mutateTideHomeIdle,  nullptr, false, 0, 0, (int8_t)NvaAnimKey::IDLE,   2 },
+      { "home_night_idle",UiPage::HOME,     false, 0, 20000, mutateTideHomeNightIdle, nullptr, false, 0, 0, (int8_t)NvaAnimKey::SLEEP, 2 },
+      { "home_night_work",UiPage::HOME,     false, 0, 20000, mutateTideHomeNightWork, nullptr, false, 0, 0, (int8_t)NvaAnimKey::CODING, 3 },
       { "home_alert",     UiPage::HOME,     false, 0, 20000, mutateTideHomeAlert, nullptr, false, 0, 0, (int8_t)NvaAnimKey::ERROR,  3 },
       { "tokens",         UiPage::TOKENS,   false, 0, 6500, nullptr,              nullptr, false, 0, 0, -1 },
       { "quota",          UiPage::QUOTA,    false, 0, 6500, nullptr,              nullptr, false, 0, 0, -1 },

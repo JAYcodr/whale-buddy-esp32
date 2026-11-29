@@ -250,8 +250,10 @@ void drawApprovalTide(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
 ### ① 主屏 `page_home.cpp`（状态淹没 + 巨字叠压）
 - **底色映射**：
   - `st.approvalActive || st.turnError || st.wait > 0` → `BG_CRIMSON`（巨字色 `GIANT_ALERT`）
-  - `st.run > 0` → `BG_COBALT`（巨字色 `GIANT_WORK`）
-  - 其余（空闲/摸鱼）→ `BG_NIGHT`（巨字色 `GIANT_IDLE`）
+  - 夜间摸鱼（`run == 0 && timeValid && aod::isNight(hour)`，即 23:00–06:59）→ `BG_NIGHT`（巨字色 `GIANT_IDLE`）
+  - 其余（含白天摸鱼、夜间有活跃会话）→ `BG_COBALT`（巨字色 `GIANT_WORK`）
+  - 时间未对时（`timeValid == false`）按白天处理，避免开机瞬间随机跳深色。
+  - 判据落在 `tideNightIdle()`，与 AOD 亮度封顶共用 `aod::isNight` 口径。
 - **顶栏**：`drawTopStrip(c, st, 1, bg)`（高度 38px），左时间/中页点/右电量。
 - **舞台层（`y = 38 .. 332`）**：
   - **巨字时间背景层**：用现有 `fontNum92()` 居中画出 `HH:MM`（`baselineY = 148 + oy`，颜色 `giantCol`），位于诺瓦背后；
