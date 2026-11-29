@@ -2,6 +2,7 @@
 #include "log.h"
 #include "model/aod_policy.h"
 #include "model/battery_model.h"
+#include "model/pet_profile.h"
 #include <ArduinoJson.h>
 #include <stdio.h>
 #include <string.h>
@@ -259,9 +260,15 @@ bool applyChoreo(JsonDocument& doc, uint32_t nowMs) {
     for (JsonObject obj : arr) {
       if (n >= MAX_CHOREO_STEPS) break;
       ChoreoStep& step = st.choreoSteps[n];
+      // 边界由当前宠物推导（pet_profile.h），不再写死 80..288：
+      // 换个走动帧宽不同的宠物，编排坐标自动落在合理范围内。
+      const uint8_t pk = settingsGet().petKind;
+      constexpr int16_t kProtoStageW = 368;   // 协议层豁免的裸宽度（见 AGENTS.md）
+      const int16_t lo = pet::minX(pk, kProtoStageW);
+      const int16_t hi = pet::maxX(pk, kProtoStageW);
       int16_t x = (int16_t)(obj["x"] | 184);
-      if (x < 80) x = 80;
-      if (x > 288) x = 288;
+      if (x < lo) x = lo;
+      if (x > hi) x = hi;
       step.x = x;
       const char* spd = obj["speed"] | "walk";
       step.run = (strcmp(spd, "run") == 0);

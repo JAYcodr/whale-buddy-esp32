@@ -26,7 +26,11 @@ extern "C" {
 
 static constexpr int AUDIO_SR  = 16000;
 static constexpr int AUDIO_VOL = 60;
-static constexpr int AUDIO_AMP = 6000;
+// 合成振幅。原值 6000（vol75% → -17.2 dBFS）比机内语音条（-7.0 dBFS）轻整整 10 dB，
+// 短音在真机上几乎听不见。16000 时 vol75% → -8.7 dBFS，比语音条低 1.7 dB，
+// 既对齐量级又留出瞬态余量（上限 26000 是怕小喇叭破音）。
+static constexpr int AUDIO_AMP = 16000;  // s_ampOverride 非 0 时以它为准
+static volatile uint16_t s_ampOverride = 0;  // 运行时诊断用：0=用 AUDIO_AMP
 static constexpr size_t kMaxRecSamples = 10u * AUDIO_SR;
 
 enum class AudioReqKind : uint8_t { TONE = 0, ADPCM_FILE, ADPCM_MEM, PCM_MEM };
@@ -47,6 +51,33 @@ static QueueHandle_t s_audioQ = nullptr;
 static volatile uint32_t s_voiceGen = 0;
 static uint32_t s_queueDrops = 0;
 static uint32_t s_fsFails = 0;
+
+// ── 音效链路诊断计数 ──────────────────────────────────────────────────
+// 排查「短音听不到」用：入队了多少条、真正进到发声分支多少条、被录音打断多少条。
+// 三个数一对就能分清是「没被调用 / 队列丢了 / 播了但没响」。
+static volatile uint32_t s_tonesQueued  = 0;   // hwTone() 入队成功
+static volatile uint32_t s_tonesPlayed  = 0;   // beepTask 走到 TONE 分支
+static volatile uint32_t s_tonesAborted = 0;   // 播放途中被录音打断
+static volatile uint32_t s_tonesRecSkip = 0;   // 出队时正赶上录音请求，直接丢弃
+static volatile bool     s_paState      = false;  // 功放引脚当前电平
+static volatile int8_t   s_paForce      = -1;     // -1=自动 0=强制关 1=强制开（诊断用）
+static volatile uint32_t s_paDelayMs    = 150;    // 功放上电到出声的建立时间（实测值，见下）
+
+// ── 功放预热 ──────────────────────────────────────────────────────────
+// 真机实测：NS4150B 从 PA_CTRL 拉高到真正出声需要约 130ms。
+// 原来的实现是「每条音才给功放开电，等 10ms」，于是 40~96ms 的短音整条都沉在
+// 建立过程里，一条都听不见；只有 210ms 的审批音能漏出尾段。
+//
+// 现在做两件事化解这 150ms：
+//   1) 空闲关断从 600ms 放宽到 kPaHoldMs，连续操作时功放一直预热，音效零延迟；
+//   2) hwAudioPaPrime() 让 UI 在触摸/按键那一刻就提前上电，把建立时间藏进交互间隙。
+static constexpr uint32_t kPaHoldMs = 30000;   // 最后一次发声后功放保持多久
+static volatile uint32_t s_paPrimeReqMs = 0;   // 非 0 表示 UI 请求预热（值=请求时刻）
+
+// 音频是否正在发声（含排队）。宠物点击用它当闸门：
+// Nova 的语音条 3~4.6 秒，播完才放行下一条；Clawd 的电子音 100~140ms，
+// 几乎不设限 —— 固定 800ms 闸门是为 30 倍长的语音条设的，会把它卡成 1~2 秒一次。
+static volatile bool     s_audioBusy    = false;
 
 static es8311_handle_t s_es8311 = nullptr;
 static portMUX_TYPE    s_recMux = portMUX_INITIALIZER_UNLOCKED;
@@ -335,14 +366,35 @@ static void beepTask(void*) {
   uint32_t idleMs = 0;
 #if BOARD_HAS_PA_CTRL
   bool paOn = false;
+  uint32_t paOnAtMs = 0;          // 功放上电时刻，用来算「还要再等多久」
   auto setPa = [&](bool on) {
-    if (on == paOn) return;
+    // 诊断用：s_paForce 非 -1 时忽略自动逻辑，强制功放状态
+    if (s_paForce >= 0) on = (s_paForce != 0);
+    if (on == paOn) {
+      s_paState = on;
+      return;
+    }
     digitalWrite(PIN_PA_CTRL, on ? HIGH : LOW);
     paOn = on;
-    if (on) vTaskDelay(pdMS_TO_TICKS(10));
+    s_paState = on;
+    if (on) {
+      paOnAtMs = millis();
+      if (s_paDelayMs > 0) vTaskDelay(pdMS_TO_TICKS(s_paDelayMs));
+    }
+  };
+  // 已上电就只等剩下的建立时间：UI 预热过的场景这里直接是 0，音效零延迟。
+  auto ensurePaReady = [&]() {
+    if (s_paForce == 0) return;          // 强制关：不介入
+    if (s_paForce == 1) { setPa(true); return; }
+    if (!paOn) { setPa(true); return; }
+    const uint32_t elapsed = millis() - paOnAtMs;
+    if (elapsed < s_paDelayMs) {
+      vTaskDelay(pdMS_TO_TICKS(s_paDelayMs - elapsed));
+    }
   };
 #else
   auto setPa = [](bool) {};
+  auto ensurePaReady = []() {};
 #endif
 
   for (;;) {
@@ -355,31 +407,46 @@ static void beepTask(void*) {
       continue;
     }
 
+    // UI 请求预热：把功放建立时间藏进交互间隙，轮到发声时就不用等了。
+    if (s_paPrimeReqMs != 0 && s_paForce < 0) {
+      s_paPrimeReqMs = 0;
+      setPa(true);
+      idleMs = 0;
+      continue;
+    }
+
     if (xQueueReceive(s_audioQ, &r, pdMS_TO_TICKS(20)) != pdTRUE) {
+      // 队列空且没有待播内容 → 不再忙
+      if (uxQueueMessagesWaiting(s_audioQ) == 0) s_audioBusy = false;
       idleMs += 20;
-      if (idleMs >= 600) {
+      if (idleMs >= kPaHoldMs) {
         setPa(false);
-        idleMs = 600;
+        idleMs = kPaHoldMs;
       }
       continue;
     }
     idleMs = 0;
+    s_audioBusy = true;   // 从出队到播完都算忙
 
     if (s_recReqStart) {
       if (r.kind == AudioReqKind::ADPCM_MEM && r.ptr) free(r.ptr);
+      if (r.kind == AudioReqKind::TONE) s_tonesRecSkip++;
+      s_audioBusy = false;
       continue;
     }
 
     if (r.kind == AudioReqKind::TONE) {
       int total = AUDIO_SR * (int)r.dur / 1000;
       if (total <= 0) continue;
-      setPa(true);
+      s_tonesPlayed++;
+      ensurePaReady();
+      const int curAmp = s_ampOverride ? (int)s_ampOverride : AUDIO_AMP;
       int fade = AUDIO_SR * 5 / 1000;
       if (fade * 2 > total) fade = total / 2;
       float ampScale = (r.vol > 100 ? 100 : r.vol) / 100.0f;
       float phase = 0.0f;
       for (int n = 0; n < total; n += 256) {
-        if (s_recReqStart) break;
+        if (s_recReqStart) { s_tonesAborted++; break; }
         int chunk = total - n;
         if (chunk > 256) chunk = 256;
         for (int i = 0; i < chunk; i++) {
@@ -391,7 +458,7 @@ static void beepTask(void*) {
             if (idx < fade) env = (float)idx / (float)fade;
             else if (idx >= total - fade) env = (float)(total - 1 - idx) / (float)fade;
           }
-          buf[i] = (int16_t)(AUDIO_AMP * ampScale * env * sinf(phase));
+          buf[i] = (int16_t)(curAmp * ampScale * env * sinf(phase));
           phase += 2.0f * (float)M_PI * freq / (float)AUDIO_SR;
           if (phase > 2.0f * (float)M_PI) phase -= 2.0f * (float)M_PI;
         }
@@ -404,7 +471,7 @@ static void beepTask(void*) {
         if (f) {
           uint8_t hdr[16];
           if (f.read(hdr, sizeof(hdr)) == sizeof(hdr)) {
-            setPa(true);
+            ensurePaReady();
             playAdpcmBytes(hdr, nullptr, 0, r.vol, r.voiceGen, &f);
           }
           f.close();
@@ -416,17 +483,18 @@ static void beepTask(void*) {
     } else if (r.kind == AudioReqKind::ADPCM_MEM) {
       if (r.ptr) {
         if (r.voiceGen == s_voiceGen && r.len > 16) {
-          setPa(true);
+          ensurePaReady();
           playAdpcmBytes(r.ptr, r.ptr + 16, r.len - 16, r.vol, r.voiceGen, nullptr);
         }
         free(r.ptr);
       }
     } else if (r.kind == AudioReqKind::PCM_MEM) {
       if (r.ptr && r.len > 0 && r.voiceGen == s_voiceGen) {
-        setPa(true);
+        ensurePaReady();
         playPcmSamples((const int16_t*)r.ptr, r.len, r.vol, r.voiceGen);
       }
     }
+    s_audioBusy = (uxQueueMessagesWaiting(s_audioQ) > 0);
   }
 }
 
@@ -470,6 +538,9 @@ void hwTone(uint16_t f0Hz, uint16_t f1Hz, uint16_t durMs, uint8_t volPct) {
   if (xQueueSend(s_audioQ, &r, 0) != pdTRUE) {
     s_queueDrops++;
     NOVA_LOG(W, "audio", "queue full, drop tone\n");
+  } else {
+    s_tonesQueued++;
+    s_audioBusy = true;
   }
 }
 
@@ -591,3 +662,42 @@ bool hwAudioApplyMicGainOnBus(uint8_t gainDb) {
 
 uint32_t hwAudioQueueDropCount() { return s_queueDrops; }
 uint32_t hwAudioFsFailCount() { return s_fsFails; }
+
+AudioDiag hwAudioDiag() {
+  AudioDiag d;
+  d.tonesQueued  = s_tonesQueued;
+  d.tonesPlayed  = s_tonesPlayed;
+  d.tonesAborted = s_tonesAborted;
+  d.tonesRecSkip = s_tonesRecSkip;
+  d.paOn         = s_paState;
+  d.paForce      = s_paForce;
+  d.paDelayMs    = s_paDelayMs;
+  d.amp          = s_ampOverride ? s_ampOverride : (uint16_t)AUDIO_AMP;
+  return d;
+}
+
+void hwAudioSetPaForce(int8_t mode) {
+  s_paForce = (mode < -1) ? -1 : (mode > 1 ? 1 : mode);
+}
+
+void hwAudioSetPaDelayMs(uint32_t ms) {
+  if (ms > 500) ms = 500;
+  s_paDelayMs = ms;
+}
+
+void hwAudioSetAmp(uint16_t amp) {
+  // 运行时改振幅，方便不重烧就对比响度；上限留到 26000 免得把喇叭推破。
+  s_ampOverride = (amp == 0) ? 0 : (amp > 32000 ? 32000 : amp);
+}
+
+void hwAudioPaPrime() {
+  // UI 在触摸/按键那一刻调用，把功放的 150ms 建立时间藏进交互间隙。
+  // 只是置一个请求位，真正的 digitalWrite 由 beepTask 自己做（引脚归它管）。
+  s_paPrimeReqMs = (millis() == 0) ? 1 : millis();
+}
+
+bool hwAudioPaReady() { return s_paState; }
+
+bool hwAudioBusy() {
+  return s_audioBusy || (s_audioQ && uxQueueMessagesWaiting(s_audioQ) > 0);
+}

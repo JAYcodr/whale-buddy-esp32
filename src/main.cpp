@@ -17,6 +17,7 @@
 #include "hw/hw.h"
 #include "hw/sdcard.h"
 #include <mbedtls/base64.h>
+#include "model/pet_profile.h"
 #include "model/settings.h"
 #include "model/state.h"
 #include "net/net.h"
@@ -45,24 +46,24 @@ bool hasQuotaWorry(const NovaState& st) {
   return false;
 }
 
-void resolveActivePetRoot(uint8_t wantPet, char* out, size_t cap, bool* outMissingClawd = nullptr) {
-  if (outMissingClawd) *outMissingClawd = false;
-  if (wantPet == (uint8_t)PetKind::CLAWD) {
-    if (nvaPetHasAssets("/sdcard/pets/clawd")) {
-      snprintf(out, cap, "/sdcard/pets/clawd");
-      return;
-    }
-    if (nvaPetHasAssets("/pets/clawd")) {
-      snprintf(out, cap, "/pets/clawd");
-      return;
-    }
-    if (outMissingClawd) *outMissingClawd = true;
-  }
-  snprintf(out, cap, "/pets/nova");
+// 资产路径全部来自 model/pet_profile.h，这里只做「TF 卡优先、内置回退、都缺就回落诺瓦」。
+void resolveActivePetRoot(uint8_t wantPet, char* out, size_t cap, bool* outMissing = nullptr) {
+  if (outMissing) *outMissing = false;
+  const pet::Profile& pf = pet::profile(wantPet);
+  if (nvaPetHasAssets(pf.assetDirSd)) { snprintf(out, cap, "%s", pf.assetDirSd); return; }
+  if (nvaPetHasAssets(pf.assetDirFs)) { snprintf(out, cap, "%s", pf.assetDirFs); return; }
+  if (wantPet != 0 && outMissing) *outMissing = true;   // 非默认宠物缺资产才提示
+  snprintf(out, cap, "%s", pet::profile(0).assetDirFs);
 }
 
+// 当前真正在跑的宠物：按 nva 根目录反查 profile，不再写死两个路径。
 uint8_t activeAudioPet() {
-  return (strcmp(nvaRootDir(), "/pets/nova") != 0) ? 1u : 0u;
+  const char* root = nvaRootDir();
+  for (uint8_t i = 1; i < pet::kCount; i++) {
+    const pet::Profile& pf = pet::kProfiles[i];
+    if (strcmp(root, pf.assetDirFs) == 0 || strcmp(root, pf.assetDirSd) == 0) return i;
+  }
+  return 0;
 }
 
 inline void playPetSfx(SfxKind kind, uint8_t volPct) {
@@ -75,7 +76,9 @@ NvaAnimKey pickWorkInterlude(const NovaState& st, uint8_t& cursor, NvaAnimKey la
   struct InterludeOpt { NvaAnimKey key; const char* say; };
   InterludeOpt opts[9];
   uint8_t nOpts = 0;
-  const bool clawd = (petKind == (uint8_t)PetKind::CLAWD);
+  // 台词分两套，Nova 软萌、Clawd 极客。不说话的角色（quotes == nullptr）拿到空串，
+  // 调用方据此不弹气泡 —— 这就是「Clawd 先不加台词」的开关。
+  const bool clawd = (petKind == (uint8_t)PetKind::CLAWD) && pet::canSpeak(petKind);
 
   if (todayTokens > lastWorkTokens || st.ctxPct >= 35) {
     opts[nOpts++] = { NvaAnimKey::EAT_TOKEN, clawd ? "Token 栈要溢出啦!" : "补充 Token 能量~" };
@@ -95,6 +98,10 @@ NvaAnimKey pickWorkInterlude(const NovaState& st, uint8_t& cursor, NvaAnimKey la
   }
   if (st.timeValid && aod::isNight(st.hour)) {
     opts[nOpts++] = { NvaAnimKey::YAWN, clawd ? "02:00 还在加班吗..." : "夜深了打个哈欠..." };
+  }
+  // Clawd 不说话：把插曲台词汇总成空，避免气泡。
+  if (!pet::canSpeak(petKind)) {
+    for (uint8_t i = 0; i < nOpts; i++) opts[i].say = nullptr;
   }
 
   cursor = (uint8_t)((cursor + 1) % nOpts);
@@ -189,6 +196,38 @@ void pollSerialCommands(UiNav& nav, bool& needFull,
                           (unsigned long)netPublishQueueDropCount(),
                           (unsigned long)hwAudioFsFailCount(),
                           (unsigned long)settingsNvsFailCount());
+            {
+              // 音效链路：aq=入队 ap=播放 al=中断 sk=录音抢占，对不上就是链路问题不是音效问题。
+              const AudioDiag ad = hwAudioDiag();
+              Serial.printf("audio=aq=%lu ap=%lu al=%lu sk=%lu pa=%d force=%d delay=%lu amp=%u\n",
+                            (unsigned long)ad.tonesQueued, (unsigned long)ad.tonesPlayed,
+                            (unsigned long)ad.tonesAborted, (unsigned long)ad.tonesRecSkip,
+                            ad.paOn ? 1 : 0, (int)ad.paForce,
+                            (unsigned long)ad.paDelayMs, (unsigned)ad.amp);
+            }
+          } else if (strcmp(cmd, "sfxdiag") == 0) {
+            // 运行时改功放 / 振幅，配合 {"cmd":"tone"} 做对照实验，不用重烧。
+            //   pa       : -1 自动（默认） / 0 强制关 / 1 强制开
+            //   delayMs  : 功放上电到出声的等待（默认 150，真机实测建立时间）
+            //   amp      : 合成振幅（0 = 恢复默认 6000）
+            if (doc.containsKey("pa"))      hwAudioSetPaForce((int8_t)(doc["pa"] | -1));
+            if (doc.containsKey("delayMs")) hwAudioSetPaDelayMs((uint32_t)(doc["delayMs"] | 150));
+            if (doc.containsKey("amp"))     hwAudioSetAmp((uint16_t)(doc["amp"] | 0));
+            const AudioDiag ad = hwAudioDiag();
+            Serial.printf("{\"sfxdiag\":{\"pa\":%d,\"force\":%d,\"delay\":%lu,\"amp\":%u}}\n",
+                          ad.paOn ? 1 : 0, (int)ad.paForce,
+                          (unsigned long)ad.paDelayMs, (unsigned)ad.amp);
+          } else if (strcmp(cmd, "tone") == 0) {
+            // 任意参数发声，隔离「是否被调用」与「是否真的响」。
+            const int f0  = doc["f0"]  | 1000;
+            const int f1  = doc["f1"]  | f0;
+            const int ms  = doc["ms"]  | 60;
+            const int vol = doc["vol"] | 75;
+            hwTone((uint16_t)(f0 < 20 ? 20 : f0), (uint16_t)(f1 < 20 ? 20 : f1),
+                   (uint16_t)(ms < 1 ? 1 : (ms > 3000 ? 3000 : ms)),
+                   (uint8_t)(vol < 0 ? 0 : (vol > 100 ? 100 : vol)));
+            Serial.printf("{\"tone\":{\"f0\":%d,\"f1\":%d,\"ms\":%d,\"vol\":%d}}\n",
+                          f0, f1, ms, vol);
           } else if (strcmp(cmd, "bat") == 0) {
             // Machine-readable power dump for the real-hardware acceptance run.
             HwBattery b = hwBattery();
@@ -717,7 +756,7 @@ void uiTaskFn(void*) {
                              recSnap.rmsDb, recSnap.clipPermille)) {
         novaStateRead(&st);
       }
-      playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+      playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
       needFull = true;
     }
 
@@ -773,7 +812,7 @@ void uiTaskFn(void*) {
       });
       if (sent && dtext[0]) {
         netPublishChatSend(did, dtext, targetId, mode ? mode : "queue");
-        playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+        playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
       } else {
         playPetSfx(SfxKind::DENY, cfg.soundPct);
       }
@@ -1136,7 +1175,7 @@ void uiTaskFn(void*) {
             novaStateWithLock([](NovaState& s) { s.dockExpanded = false; });
             st.dockExpanded = false;
           }
-          playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+          playPetSfx(SfxKind::NAV_TICK, cfg.soundPct);
           if (prevPage != UiPage::SETTINGS && newPage == UiPage::SETTINGS) {
             playTransition(TransKind::SHEET_UP, 220);
           } else if (prevPage == UiPage::SETTINGS && newPage != UiPage::SETTINGS) {
@@ -1158,7 +1197,7 @@ void uiTaskFn(void*) {
           break;
         case UiAction::SYNC_HOST:
           netPublishSync();
-          playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+          playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
           break;
         case UiAction::REPROVISION:
           settingsGrab = false;
@@ -1168,7 +1207,7 @@ void uiTaskFn(void*) {
           break;
         case UiAction::CANCEL_PORTAL:
           netRequestCancelPortal();
-          playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+          playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
           break;
         case UiAction::PET_TAP:
           if (act.value == 0) {
@@ -1185,7 +1224,12 @@ void uiTaskFn(void*) {
             oneShotActive = false;
             clickSafetyEndMs = nowMs + 13500u;
             if (!aodActive) nvaSetState(clickAnimKey, true, true);
-            if ((nowMs - lastTapVoiceMs) >= 800u) {
+            // 闸门跟着「实际音效长度」走：
+            //   Clawd 的点击回应是 100~140ms 电子音 → 上一声播完就能再响，连点跟手；
+            //   Nova 是 3~4.6 秒语音条 → 语音条播完才放行，也不再自己打断自己。
+            // 老的写死 (nowMs - lastTapVoiceMs) >= 800u 是给语音条设的，
+            // 套在 Clawd 上就变成 1~2 秒才出一声。
+            if (!hwAudioBusy()) {
               lastTapVoiceMs = nowMs;
               if (activeAudioPet() == 1) {
                 sfxPlayClawdReaction((uint8_t)tapKey, cfg.soundPct, st.hour, st.timeValid, cfg.quietHours);
@@ -1214,16 +1258,16 @@ void uiTaskFn(void*) {
           } else if (act.value == 1) {
             clickAnimActive = false;
             oneShotActive = false;
-            if ((nowMs - lastTapVoiceMs) >= 800u) {
+            if (!hwAudioBusy()) {   // 同上：按实际音效长度放行，别写死 800ms
               lastTapVoiceMs = nowMs;
               if (activeAudioPet() == 1) {
-                sfxPlayPet(SfxKind::NAV_CHIRP, cfg.soundPct, 1);
+                sfxPlayPet(SfxKind::NAV_TICK, cfg.soundPct, 1);
               } else if (!sfxSpeakFile("/audio/run.adp", cfg.soundPct, st.hour, st.timeValid, cfg.quietHours)) {
-                playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+                playPetSfx(SfxKind::NAV_TICK, cfg.soundPct);
               }
             }
           } else {
-            playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+            playPetSfx(SfxKind::NAV_TICK, cfg.soundPct);
           }
           break;
         case UiAction::APPROVE:
@@ -1262,11 +1306,11 @@ void uiTaskFn(void*) {
           oneShotActive = true;
           oneShotSafetyEndMs = nowMs + 13500u;
           nvaSetState(oneShotKey, true, true);
-          playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+          playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
           playTransition(TransKind::POP_OUT, 170);
           break;
         case UiAction::RANK_REDRAW:
-          playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+          playPetSfx(SfxKind::NAV_TICK, cfg.soundPct);
           playTransition(TransKind::FADE, 150);
           break;
         case UiAction::RESTORE_DEFAULTS:
@@ -1290,7 +1334,7 @@ void uiTaskFn(void*) {
           playPetSfx(SfxKind::SETTING_OK, cfg.soundPct);
           break;
         case UiAction::SETTINGS_REDRAW:
-          playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+          playPetSfx(SfxKind::NAV_TICK, cfg.soundPct);
           if (act.value == 0 || act.value == 1) {
             playTransition(TransKind::FADE, 150);
           } else {
@@ -1302,11 +1346,11 @@ void uiTaskFn(void*) {
           needFull = false;
           needTokensHud = true;
           needTokensSettle = true;
-          playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+          playPetSfx(SfxKind::NAV_TICK, cfg.soundPct);
           break;
         case UiAction::DOCK_TOGGLE:
           novaStateWithLock([](NovaState& s) { s.dockExpanded = !s.dockExpanded; });
-          playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+          playPetSfx(SfxKind::NAV_TICK, cfg.soundPct);
           needFull = true;
           break;
         case UiAction::CHAT_REC_TOGGLE:
@@ -1354,7 +1398,7 @@ void uiTaskFn(void*) {
           needFull = false;
           if (act.value >= 0 && act.value < (int)st.nChatMsgs && !st.chatMsgs[act.value].isUser) {
             netPublishChatTts(st.chatMsgs[act.value].text);
-            playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+            playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
           }
           break;
         case UiAction::CHAT_DRAFT_CANCEL:
@@ -1365,7 +1409,7 @@ void uiTaskFn(void*) {
             s.boardGen++;
           });
           novaStateRead(&st);
-          playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+          playPetSfx(SfxKind::NAV_TICK, cfg.soundPct);
           needFull = true;
           break;
         case UiAction::CHAT_DRAFT_SEND:
@@ -1383,7 +1427,7 @@ void uiTaskFn(void*) {
             }
           });
           novaStateRead(&st);
-          playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+          playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
           needFull = true;
           break;
         case UiAction::CHAT_SELECT_SESS: {
@@ -1413,7 +1457,7 @@ void uiTaskFn(void*) {
             setChatToast("请回电脑端确认此审批");
           }
           novaStateRead(&st);
-          playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+          playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
           needFull = true;
           break;
         }
@@ -1423,7 +1467,7 @@ void uiTaskFn(void*) {
             s.boardGen++;
           });
           novaStateRead(&st);
-          playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+          playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
           needFull = true;
           break;
         case UiAction::CHAT_REPLAY_LAST:
@@ -1431,12 +1475,12 @@ void uiTaskFn(void*) {
           if (act.value == 0 && st.chatDelivery.kind == ChatDelivKind::REPLY && st.chatDelivery.text[0]) {
             netPublishChatTts(st.chatDelivery.text);
             setChatToast("播报中...");
-            playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+            playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
             needFull = true;
           } else if (st.lastSayText[0]) {
             netPublishChatTts(st.lastSayText);
             setChatToast("播报中...");
-            playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+            playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
             needFull = true;
           }
           break;
@@ -1445,7 +1489,7 @@ void uiTaskFn(void*) {
             setChatToast("等待审批同步中...");
             needFull = true;
           }
-          playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+          playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
           break;
         case UiAction::CHAT_QUICK_SEND:
           break;
@@ -1559,6 +1603,9 @@ void uiTaskFn(void*) {
           tpActive = false;
           continue;
         }
+        // 手指按下就预热功放：NS4150B 上电到出声约 150ms，这一下把建立时间
+        // 藏进「按下→抬起」的间隙里，松手时音效才能零延迟出第一声。
+        hwAudioPaPrime();
         if (aodActive || aodFade == AodFade::ENTER_DIM) {
           beginAodExit(true, false);
           swallowTap = true;
@@ -1778,6 +1825,7 @@ void uiTaskFn(void*) {
           startPressOut(nowMs);
         }
       } else if (ev.type == InputEvtType::KEY1_DOWN) {
+        hwAudioPaPrime();
         if (aodActive || aodFade == AodFade::ENTER_DIM) {
           beginAodExit(true, false);
         }
@@ -1796,7 +1844,7 @@ void uiTaskFn(void*) {
             novaStateWithLock([](NovaState& s) { s.dockExpanded = false; });
             st.dockExpanded = false;
           }
-          playPetSfx(SfxKind::NAV_CHIRP, cfg.soundPct);
+          playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
           if (next != prev) {
             TransKind kind = (uiPageRingIndex(next) > uiPageRingIndex(prev))
                                ? TransKind::SLIDE_LEFT

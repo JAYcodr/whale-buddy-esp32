@@ -1,6 +1,7 @@
 #include "qrcode.h"
 #include "ui/pages.h"
 #include "anim/nva.h"
+#include "model/pet_profile.h"
 #include "model/aod_policy.h"
 #include "ui/theme.h"
 #include "ui/tide_palette.h"
@@ -21,8 +22,11 @@ namespace {
 constexpr ui::Rect BTN_CANCEL_PORTAL{ 94, 384, 180, 44 };  // AP 页重排后按钮下移，不压二维码
 constexpr int16_t STAGE_TOP    = 62;
 constexpr int16_t STAGE_BOTTOM = 304;
-constexpr int16_t PET_MIN_X    = 80;
-constexpr int16_t PET_MAX_X    = 288;
+// 横向活动范围不再写死：由各宠物「走动时的最大帧宽」推导（见 model/pet_profile.h）。
+// Nova 走动用 crab_walk 158px → 半宽 79 → [80, 288]，与旧的硬编码值逐像素一致；
+// Clawd 走动用 roam 135px → 半宽 68 → [69, 299]。
+inline int16_t petMinX(uint8_t kind) { return pet::minX(kind, UI_W); }
+inline int16_t petMaxX(uint8_t kind) { return pet::maxX(kind, UI_W); }
 constexpr int16_t PET_BASE_Y   = 298;
 
 // ── AP 配网二维码 ────────────────────────────────────────────────────────
@@ -155,12 +159,10 @@ bool isLocomotionAnim(int animIdx) {
          animIdx == (int)NvaAnimKey::HAPPY_RUN;
 }
 
-float bounceOppositeTarget(float curX, uint32_t seed) {
-  const float span = (float)((seed * 29u) % 61u);
-  if (curX >= 184.0f) {
-    return 92.0f + span;   // [92..152]
-  }
-  return 216.0f + span;    // [216..276]
+// 撞到边缘折返：目标区间用千分比表达，换宠物自动适配范围。
+// Nova 下折算回 [92..152] / [216..276]，与原硬编码逐值一致（见 pet_profile.h）。
+float bounceOppositeTarget(float curX, uint32_t seed, uint8_t petKind) {
+  return (float)pet::bounceTarget(petKind, UI_W, curX, seed);
 }
 
 #ifndef NOVA_HOST_SIM
@@ -233,55 +235,6 @@ bool    s_hasPrevBox = false;
 ui::Rect s_prevBubbleRect{ 0, 0, 0, 0 };
 bool     s_prevHadBubble = false;
 
-const char* const kClickWaveQuotes[] = {
-  "在呢主人!",
-  "随时待命哦~",
-};
-const char* const kClickHappyQuotes[] = {
-  "摸摸头充满电!",
-  "今天也要加油!",
-};
-const char* const kClickShyQuotes[] = {
-  "突然戳我干嘛呀~",
-  "咦，别一直盯着看!",
-};
-const char* const kClickGiggleQuotes[] = {
-  "嘿嘿，好痒呀~",
-  "哈哈，别挠啦!",
-};
-const char* const kClickAngryQuotes[] = {
-  "别老戳人家啦!",
-  "再戳要生气咯!",
-};
-const char* const kWakeQuotes[] = {
-  "呜哇! 没在偷懒!",
-  "唔...醒啦主人!",
-};
-
-const char* const kClawdWaveQuotes[] = {
-  "hello, world!",
-  "Claude Code 就绪~",
-};
-const char* const kClawdHappyQuotes[] = {
-  "LGTM! 一次过编!",
-  "绝对正确, 继续冲!",
-};
-const char* const kClawdShyQuotes[] = {
-  "...（小鸭调试中）",
-  "对着小鸭理理思路~",
-};
-const char* const kClawdGiggleQuotes[] = {
-  "HEAD 游离别乱戳!",
-  "git status 全绿~",
-};
-const char* const kClawdAngryQuotes[] = {
-  "再戳要 rm -rf / 了!",
-  "别打断编译, 会炸的!",
-};
-const char* const kClawdWakeQuotes[] = {
-  "Ctrl+C 把我按醒了?",
-  "醒了, 切回 main 分支!",
-};
 uint8_t s_quoteIdx = 0;
 
 void copyUtf8Safe(char* dst, size_t cap, const char* src) {
@@ -334,40 +287,11 @@ float calcSquashScaleY(uint32_t nowMs) {
   return (sy > 1.10f) ? 1.10f : sy;
 }
 
+// 哪些动作允许水平镜像，由 pet_profile.h 的 mirrorMask 决定：
+// Clawd 很多动作带英文像素字（hello/LGTM/18:00/HEAD）或 Zzz，翻了字就反了；
+// Nova 只有少数带字的动作不能翻。加动作时只改表，不再改这里。
 bool spriteAllowsMirror(NvaAnimKey k, uint8_t petKind) {
-  if (petKind == (uint8_t)PetKind::CLAWD) {
-    // Clawd 很多动作带英文像素字（hello/LGTM/18:00/HEAD 等）或 Zzz，不能镜像翻转，
-    // 仅对纯无字动作（待机、漫步、小跑、唤醒端杯、喝咖啡）允许朝向翻转。
-    switch (k) {
-      case NvaAnimKey::IDLE:
-      case NvaAnimKey::CRAB_WALK:
-      case NvaAnimKey::HAPPY_RUN:
-      case NvaAnimKey::WAKE_UP:
-      case NvaAnimKey::HUM:
-        return true;
-      default:
-        return false;
-    }
-  }
-  switch (k) {
-    case NvaAnimKey::IDLE:
-    case NvaAnimKey::SUCCESS:
-    case NvaAnimKey::CLICK:
-    case NvaAnimKey::SLEEP:
-    case NvaAnimKey::CLICK_HAPPY:
-    case NvaAnimKey::CLICK_SHY:
-    case NvaAnimKey::CLICK_GIGGLE:
-    case NvaAnimKey::CRAB_WALK:
-    case NvaAnimKey::HAPPY_RUN:
-    case NvaAnimKey::STRETCH:
-    case NvaAnimKey::YAWN:
-    case NvaAnimKey::WAKE_UP:
-    case NvaAnimKey::HUM:
-    case NvaAnimKey::BUBBLE:
-      return true;
-    default:
-      return false;
-  }
+  return pet::allowsMirror(petKind, (uint8_t)k);
 }
 
 void drawSpark(NovaCanvas& c, int16_t x, int16_t y, uint16_t col, int16_t size) {
@@ -429,8 +353,8 @@ void updateRoam(const NovaState& st, const NovaSettings& cfg, uint32_t frame) {
     s_runSpeed = false;
     s_userTargetLock = false;
   }
-  if (s_petX < (float)PET_MIN_X) s_petX = (float)PET_MIN_X;
-  if (s_petX > (float)PET_MAX_X) s_petX = (float)PET_MAX_X;
+  if (s_petX < (float)petMinX(cfg.petKind)) s_petX = (float)petMinX(cfg.petKind);
+  if (s_petX > (float)petMaxX(cfg.petKind)) s_petX = (float)petMaxX(cfg.petKind);
 
   if (st.choreoGen != s_seenChoreoGen) {
     s_seenChoreoGen = st.choreoGen;
@@ -493,7 +417,7 @@ void updateRoam(const NovaState& st, const NovaSettings& cfg, uint32_t frame) {
     } else if (!s_drainHold && s_choreoArrived && isLocomotionAnim(s_choreoAnim) &&
                fabsf(s_targetX - s_petX) <= 1.2f) {
       // 跑步/螃蟹步到达目标或屏幕边缘时自动折返换向，避免原地贴墙跑。
-      s_targetX = bounceOppositeTarget(s_petX, st.nowMs + frame);
+      s_targetX = bounceOppositeTarget(s_petX, st.nowMs + frame, cfg.petKind);
       s_runSpeed = (s_choreoAnim == (int)NvaAnimKey::HAPPY_RUN);
       s_walkLeadUntilMs = 0;
     }
@@ -506,7 +430,7 @@ void updateRoam(const NovaState& st, const NovaSettings& cfg, uint32_t frame) {
   if (s_continuousMove > 0 && !resting && !s_drainHold && !s_userTargetLock &&
       !st.approvalActive && st.wait == 0) {
     if (fabsf(s_targetX - s_petX) <= 1.2f) {
-      s_targetX = bounceOppositeTarget(s_petX, st.nowMs + frame);
+      s_targetX = bounceOppositeTarget(s_petX, st.nowMs + frame, cfg.petKind);
       s_runSpeed = (s_continuousMove == 2);
       s_walkLeadUntilMs = 0;
     }
@@ -519,9 +443,9 @@ void updateRoam(const NovaState& st, const NovaSettings& cfg, uint32_t frame) {
       s_nextRoamMs = st.nowMs + 12000u;
       return;
     }
-    static constexpr int16_t kStops[6] = { 108, 184, 260, 140, 228, 184 };
-    uint32_t idx = (st.nowMs / 13000u + st.second) % 6;
-    s_targetX = (float)kStops[idx];
+    // 停靠点用千分比存（pet_profile.h 的 kStopsPermille），换宠物自动落在新范围内。
+    const uint32_t idx = (st.nowMs / 13000u + st.second) % pet::kStopCount;
+    s_targetX = (float)pet::permilleToX(cfg.petKind, UI_W, pet::kStopsPermille[idx]);
     s_walkLeadUntilMs = st.nowMs + 220u;
     s_runSpeed = (st.run > 0);
     s_nextRoamMs = st.nowMs + (st.run > 0 ? 13000u : 18000u);
@@ -1168,9 +1092,7 @@ void drawTideDock(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, u
     }
   }
 
-  const char* idleHint = (cfg.petKind == (uint8_t)PetKind::CLAWD)
-                             ? "待机摸鱼中 · 轻戳克码互动"
-                             : "待机摸鱼中 · 轻戳诺瓦互动";
+  const char* idleHint = pet::profile(cfg.petKind).idleHint;
   const char* line = st.msg[0] ? st.msg
                      : (st.sessTitle[0] ? st.sessTitle
                         : (st.run == 0 ? idleHint : "任务执行中"));
@@ -1450,10 +1372,8 @@ void pageHomeDraw(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, u
       if (st.lastTool[0]) snprintf(metaLine, sizeof(metaLine), "工具 %s", st.lastTool);
       else metaLine[0] = '\0';
     } else {
-      snprintf(metaLine, sizeof(metaLine),
-               (cfg.petKind == (uint8_t)PetKind::CLAWD)
-                   ? "轻触舞台逗克码跑动 · 左右划切页"
-                   : "轻触舞台逗诺瓦跑动 · 左右划切页");
+      snprintf(metaLine, sizeof(metaLine), "%s",
+               pet::profile(cfg.petKind).tapHint);
     }
     if (metaLine[0]) {
       ui::drawText(c, ui::fontCjk14(), metaX, row2Y, metaLine, metaCol, ui::COL_CARD);
@@ -1466,9 +1386,7 @@ void pageHomeDraw(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, u
   } else {
     ui::drawText(c, ui::fontCjk14(), dockX + 16, dockY + 30, "离线陪伴模式 · 本地交互就绪", ui::COL_TEXT, ui::COL_CARD);
     ui::drawText(c, ui::fontCjk14(), dockX + 16, dockY + 62,
-                 (cfg.petKind == (uint8_t)PetKind::CLAWD)
-                     ? "点空白处让克码跑过去 · 点胶囊换动作"
-                     : "点空白处让诺瓦跑过去 · 点胶囊换动作",
+                 pet::profile(cfg.petKind).offlineHint,
                  ui::COL_DIM, ui::COL_CARD);
   }
 }
@@ -1652,11 +1570,14 @@ UiAction pageHomeTap(int16_t x, int16_t y, const NovaState& st) {
       s_sparkFrames = 24;
       s_pendingSquashTap = true;
       const NvaAnimKey cur = nvaActiveState();
-      const bool isClawd = (settingsGet().petKind == (uint8_t)PetKind::CLAWD);
+      // 台词统一从 pet_profile.h 取：quotes == nullptr 的宠物（Clawd）自然拿不到文案，
+      // 气泡就不显示；要恢复只给它填一组 Quotes 即可，这里一行都不用动。
+      const uint8_t petKind = settingsGet().petKind;
+      const pet::Quotes* pq = pet::profile(petKind).quotes;
       if (cur == NvaAnimKey::SLEEP || cur == NvaAnimKey::YAWN) {
         s_comboCount = 0;
         const int wakeQ = s_quoteIdx % 2;
-        setBubble(isClawd ? kClawdWakeQuotes[wakeQ] : kWakeQuotes[wakeQ], 5500u, st.nowMs);
+        if (pq && pq->wake.lines) setBubble(pq->wake.lines[wakeQ], 5500u, st.nowMs);
         s_quoteIdx++;
         return UiAction{ UiAction::PET_TAP, 0, (int)NvaAnimKey::WAKE_UP, wakeQ };
       }
@@ -1671,7 +1592,7 @@ UiAction pageHomeTap(int16_t x, int16_t y, const NovaState& st) {
       if (s_comboCount >= 2) {
         s_comboCount = 0;
         const int angryQ = s_quoteIdx % 2;
-        setBubble(isClawd ? kClawdAngryQuotes[angryQ] : kClickAngryQuotes[angryQ], 6000u, st.nowMs);
+        if (pq && pq->angry.lines) setBubble(pq->angry.lines[angryQ], 6000u, st.nowMs);
         s_quoteIdx++;
         return UiAction{ UiAction::PET_TAP, 0, (int)NvaAnimKey::CLICK_ANGRY, angryQ };
       }
@@ -1693,28 +1614,33 @@ UiAction pageHomeTap(int16_t x, int16_t y, const NovaState& st) {
       const NvaAnimKey chosen = kClickPool[s_clickPoolIdx];
       s_lastClickKey = chosen;
       const int clickQ = s_quoteIdx % 2;
-      const char* quote = isClawd ? kClawdWaveQuotes[clickQ] : kClickWaveQuotes[clickQ];
+      const pet::QuotePair* qp = pq ? &pq->wave : nullptr;
       if (chosen == NvaAnimKey::CLICK_HAPPY) {
-        quote = isClawd ? kClawdHappyQuotes[clickQ] : kClickHappyQuotes[clickQ];
+        qp = pq ? &pq->happy : nullptr;
       } else if (chosen == NvaAnimKey::CLICK_SHY) {
-        quote = isClawd ? kClawdShyQuotes[clickQ] : kClickShyQuotes[clickQ];
+        qp = pq ? &pq->shy : nullptr;
       } else if (chosen == NvaAnimKey::CLICK_GIGGLE) {
-        quote = isClawd ? kClawdGiggleQuotes[clickQ] : kClickGiggleQuotes[clickQ];
+        qp = pq ? &pq->giggle : nullptr;
       }
       s_quoteIdx++;
-      setBubble(quote, 6500u, st.nowMs);
+      if (qp && qp->lines && qp->count > 0) {
+        setBubble(qp->lines[clickQ % qp->count], 6500u, st.nowMs);
+      }
       return UiAction{ UiAction::PET_TAP, 0, (int)chosen, clickQ };
     }
     int16_t tx = (int16_t)(x - ox);
-    if (tx < PET_MIN_X) tx = PET_MIN_X;
-    if (tx > PET_MAX_X) tx = PET_MAX_X;
+    const uint8_t tapKind = settingsGet().petKind;
+    if (tx < petMinX(tapKind)) tx = petMinX(tapKind);
+    if (tx > petMaxX(tapKind)) tx = petMaxX(tapKind);
     s_targetX = (float)tx;
     s_walkLeadUntilMs = st.nowMs;
     s_runSpeed = true;
     s_userTargetLock = true;
     s_nextRoamMs = st.nowMs + 14000u;
-    const bool isClawd = (settingsGet().petKind == (uint8_t)PetKind::CLAWD);
-    setBubble(isClawd ? "git checkout 跑过去!" : "跑过来啦~", 4500u, st.nowMs);
+    {
+      const pet::Quotes* rq = pet::profile(settingsGet().petKind).quotes;
+      if (rq && rq->run) setBubble(rq->run, 4500u, st.nowMs);
+    }
     return UiAction{ UiAction::PET_TAP, 1 };
   }
 

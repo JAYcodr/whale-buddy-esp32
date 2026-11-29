@@ -58,6 +58,21 @@ class Device:
         self.ser.open()
         time.sleep(settle_s)
         self.ser.reset_input_buffer()
+        self._last_keepalive = time.time()
+
+    def keepalive(self, idle_s: float = 45.0) -> None:
+        """定期戳一下，防止设备在长时间写入途中有一次进入 AOD。
+
+        进 AOD 后主循环降到 80MHz、背光压暗（实测 fps 35 → 5），串口取数变慢，
+        掉块率立刻飙升 —— 上一轮就是这么把 7 个文件写废的。
+        发 `page` 会置 s_pendingInteract，固件用它重置 lastInteractMs，不改任何持久设置。
+        """
+        if time.time() - self._last_keepalive < idle_s:
+            return
+        self._last_keepalive = time.time()
+        self.ser.write(b'{"cmd":"page","page":"home"}\n')
+        self.ser.flush()
+        self.ser.reset_input_buffer()
 
     def close(self) -> None:
         self.ser.close()
@@ -109,6 +124,7 @@ def put_file(dev: Device, rel_path: str, data: bytes, chunk: int, piece: int,
                 "append": off > 0,
                 "b64": base64.b64encode(part).decode("ascii"),
             }
+            dev.keepalive()
             try:
                 res = dev.ask(payload, "sdput", timeout_s=3.0, piece=piece,
                               gap_ms=gap_ms).get("sdput", {})
@@ -169,6 +185,7 @@ def main() -> int:
         rel_path = f"{rel_dir}/{fname}"
         with open(fpath, "rb") as f:
             data = f.read()
+        dev.keepalive()
         if not put_file(dev, rel_path, data, args.chunk, args.piece, args.gap_ms,
                         args.retries):
             failed.append(fname)

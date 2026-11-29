@@ -97,17 +97,30 @@ export function extractJsonObject(rawText) {
   return JSON.parse(txt.slice(firstBrace, lastBrace + 1));
 }
 
+// 横向活动范围必须与固件 src/model/pet_profile.h 一致：
+// walkMaxFrameW 是走动时的最大帧宽，半宽 = ceil(w/2)，中心范围 = [半宽+1, 368-半宽-1]。
+// Nova 158 → [80, 288]；Clawd 135 → [69, 299]。改固件表时这里要跟着改（有测试盯着）。
+const PET_WALK_MAX_FRAME_W = { 0: 158, 1: 135 };
+const STAGE_W = 368;
+
+export function petBounds(pet) {
+  const w = PET_WALK_MAX_FRAME_W[Number(pet)] ?? PET_WALK_MAX_FRAME_W[0];
+  const half = Math.ceil(w / 2);
+  return { min: half + 1, max: STAGE_W - half - 1, mid: Math.round(STAGE_W / 2) };
+}
+
 export function normalizeChoreo(rawObj, opts = {}) {
   if (!rawObj || typeof rawObj !== 'object' || !Array.isArray(rawObj.steps)) {
     throw new Error('Missing steps array');
   }
   const mood = String(rawObj.mood || '元气巡游').replace(/\s+/g, ' ').trim().slice(0, 20);
+  const bounds = petBounds(opts.pet);
   const steps = [];
   for (const s of rawObj.steps.slice(0, 6)) {
     if (!s || typeof s !== 'object') continue;
     let x = Number(s.x);
-    if (!Number.isFinite(x)) x = 184;
-    x = Math.max(80, Math.min(288, Math.round(x)));
+    if (!Number.isFinite(x)) x = bounds.mid;
+    x = Math.max(bounds.min, Math.min(bounds.max, Math.round(x)));
 
     let speed = 'walk';
     if (typeof s.speed === 'string') {
@@ -190,6 +203,8 @@ async function requestChatCompletion(provider, messages, { timeoutMs = 25000, ma
 
 async function callOneLlm(provider, prompt, normOpts = {}) {
   const isClawd = Number(normOpts.pet) === 1 || normOpts.pet === 'clawd';
+  // prompt 里的坐标范围随宠物走，避免把 Clawd 的活动范围写成 Nova 的 [80,288]
+  const { min: lo, max: hi, mid } = petBounds(normOpts.pet);
   const personaSystem = isClawd
     ? '你是桌面AI伙伴「克码人生 · Clawd」的行为编排导演。人设：复古 8-bit 橘色像素小螃蟹程序员，热衷 Git/终端/Claude Code 极客梗（如 hello, world、/compact、LGTM、小鸭调试、HEAD 游离）。\n' +
       '请根据当前时间、主人开发状态、算力余额、今日 Token 消耗与上一轮已播动作，编排一段 5 步左右的循环桌面动画剧本。\n' +
@@ -202,11 +217,11 @@ async function callOneLlm(provider, prompt, normOpts = {}) {
       '【余额与干饭】quota(LGTM盖章)、quota_worry(0:02截止倒计时)、eat_token(Stack Overflow 堆叠)\n' +
       '【困倦预警】yawn(02:00深夜加班)\n' +
       '严格只输出纯 JSON（禁止 Markdown 代码块或任何解释）：\n' +
-      '{"mood":"4-8字心情","steps":[{"x":184,"speed":"walk","anim":"idle","dur":11500,"say":"不超过10字"}]}\n' +
+      '{"mood":"4-8字心情","steps":[{"x":' + mid + ',"speed":"walk","anim":"idle","dur":11500,"say":"不超过10字"}]}\n' +
       '编排规则（重要）：\n' +
       '1. 5步内尽量覆盖 4~5 种不同 anim，禁止连续两步相同动画，首步与末步也不得相同；避免单调重复！\n' +
       '2. dur 为毫秒整数 [11000,18000]（每个动作至少11秒以便完整播完一整段动画）。\n' +
-      '3. x 为整数 [80,288]（每步换个位置更有灵动感），speed 仅限 "walk" 或 "run"。\n' +
+      '3. x 为整数 [' + lo + ',' + hi + ']（每步换个位置更有灵动感），speed 仅限 "walk" 或 "run"。\n' +
       '4. 语义贴得住才好看，say 简短带一点终端/极客调侃感：余额紧张用 quota_worry、充裕用 quota；Token 烧得多就 eat_token 或 archive；在写代码用 coding；摸鱼喝咖啡用 hum/stretch/bubble。\n' +
       '5. 深夜(23:00-06:00)多用 yawn / sleep / idle，say 可以吐槽熬夜写代码、催人早点提交代码去睡。\n' +
       '6. click_* 系列与 wake_up 只用于「真的被戳」的语境，平时别排。'
@@ -221,11 +236,11 @@ async function callOneLlm(provider, prompt, normOpts = {}) {
       '【余额与干饭】quota(钱袋满溢)、quota_worry(数金皱眉)、eat_token(吃Token)\n' +
       '【困倦预警】yawn(哈欠连天)\n' +
       '严格只输出纯 JSON（禁止 Markdown 代码块或任何解释）：\n' +
-      '{"mood":"4-8字心情","steps":[{"x":184,"speed":"walk","anim":"idle","dur":11500,"say":"不超过10字"}]}\n' +
+      '{"mood":"4-8字心情","steps":[{"x":' + mid + ',"speed":"walk","anim":"idle","dur":11500,"say":"不超过10字"}]}\n' +
       '编排规则（重要）：\n' +
       '1. 5步内尽量覆盖 4~5 种不同 anim，禁止连续两步相同动画，首步与末步也不得相同；避免单调重复！\n' +
       '2. dur 为毫秒整数 [11000,18000]（每个动作至少11秒以便完整播完一整段动画）。\n' +
-      '3. x 为整数 [80,288]（每步换个位置更有灵动感），speed 仅限 "walk" 或 "run"。\n' +
+      '3. x 为整数 [' + lo + ',' + hi + ']（每步换个位置更有灵动感），speed 仅限 "walk" 或 "run"。\n' +
       '4. 语义贴得住才好看：余额紧张用 quota_worry、余额充裕用 quota；今天 Token 烧得多就 eat_token 干饭；主人在调代码用 coding、在翻搜索结果用 archive；日常摸鱼多掺 hum / bubble / stretch / click_happy。\n' +
       '5. 深夜(23:00-06:00)犯困先 yawn 再 sleep，多排 sleep/idle/waiting 并温柔提醒休息；白天多用元气互动动作。\n' +
       '6. click_* 系列与 wake_up 只用于「真的被戳」的语境，平时别排，否则看起来像在自嗨。';

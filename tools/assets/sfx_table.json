@@ -1,0 +1,590 @@
+{
+  "_comment": "电子音效唯一真源。固件侧由 tools/assets/gen_sfx_cues.py 生成 src/audio/sfx_table.inc；本地试听由 tools/assets/audio_preview.py 直接读本文件渲染 WAV。两边的合成公式都复刻 src/hw/audio.cpp 的 beepTask TONE 分支：16kHz 正弦、逐样本线性扫频 f0→f1、首尾各 5ms 线性淡入淡出、振幅 6000*vol%。",
+  "_schema": {
+    "tone": "[f0Hz, f1Hz, durMs]",
+    "amp": 6000,
+    "sample_rate": 16000,
+    "fade_ms": 5
+  },
+  "pets": {
+    "nova": {
+      "label": "诺瓦（女声语音条 + 柔和滑音）",
+      "cues": {
+        "nav_chirp": {
+          "desc": "导航啁啾（柔和滑音上扬）",
+          "tones": [
+            [
+              980,
+              1280,
+              40
+            ]
+          ],
+          "sfx_kind": "NAV_TICK"
+        },
+        "new_event": {
+          "desc": "新事件通知",
+          "tones": [
+            [
+              587,
+              587,
+              55
+            ],
+            [
+              880,
+              880,
+              75
+            ]
+          ],
+          "sfx_kind": "NEW_EVENT"
+        },
+        "approval": {
+          "desc": "审批到达",
+          "tones": [
+            [
+              659,
+              659,
+              60
+            ],
+            [
+              784,
+              784,
+              60
+            ],
+            [
+              1047,
+              1047,
+              90
+            ]
+          ],
+          "sfx_kind": "APPROVAL_ARRIVE"
+        },
+        "accept": {
+          "desc": "通过 / 成功",
+          "tones": [
+            [
+              523,
+              1047,
+              110
+            ]
+          ],
+          "sfx_kind": "ACCEPT"
+        },
+        "deny": {
+          "desc": "拒绝 / 失败",
+          "tones": [
+            [
+              523,
+              294,
+              130
+            ]
+          ],
+          "sfx_kind": "DENY"
+        },
+        "low_batt": {
+          "desc": "低电量告警",
+          "tones": [
+            [
+              440,
+              440,
+              70
+            ],
+            [
+              330,
+              330,
+              110
+            ]
+          ],
+          "sfx_kind": "LOW_BATT"
+        },
+        "setting_ok": {
+          "desc": "设置项确认",
+          "tones": [
+            [
+              784,
+              784,
+              38
+            ],
+            [
+              1175,
+              1175,
+              58
+            ]
+          ],
+          "sfx_kind": "SETTING_OK"
+        },
+        "nav_confirm": {
+          "desc": "导航确认：发消息 / 录音上传 / 播报 / 跳端 / 回主页",
+          "tones": [
+            [
+              784,
+              784,
+              40
+            ],
+            [
+              1047,
+              1175,
+              70
+            ]
+          ],
+          "sfx_kind": "NAV_CONFIRM"
+        }
+      }
+    },
+    "clawd": {
+      "label": "Clawd（8-bit 电子音，无女声）",
+      "cues": {
+        "nav_chirp": {
+          "desc": "导航啁啾",
+          "tones": [
+            [
+              1047,
+              1397,
+              28
+            ]
+          ],
+          "sfx_kind": "NAV_TICK"
+        },
+        "new_event": {
+          "desc": "新事件通知",
+          "tones": [
+            [
+              659,
+              659,
+              42
+            ],
+            [
+              988,
+              988,
+              56
+            ]
+          ],
+          "sfx_kind": "NEW_EVENT"
+        },
+        "approval": {
+          "desc": "审批到达",
+          "tones": [
+            [
+              880,
+              880,
+              50
+            ],
+            [
+              1175,
+              1175,
+              50
+            ],
+            [
+              1568,
+              1568,
+              78
+            ]
+          ],
+          "sfx_kind": "APPROVAL_ARRIVE"
+        },
+        "accept": {
+          "desc": "通过 / 做成",
+          "tones": [
+            [
+              523,
+              523,
+              42
+            ],
+            [
+              659,
+              659,
+              42
+            ],
+            [
+              784,
+              784,
+              42
+            ],
+            [
+              1047,
+              1047,
+              82
+            ]
+          ],
+          "sfx_kind": "ACCEPT"
+        },
+        "deny": {
+          "desc": "拒绝 / 报错",
+          "tones": [
+            [
+              370,
+              277,
+              70
+            ],
+            [
+              277,
+              165,
+              105
+            ]
+          ],
+          "sfx_kind": "DENY"
+        },
+        "low_batt": {
+          "desc": "低电量告警",
+          "tones": [
+            [
+              440,
+              392,
+              65
+            ],
+            [
+              330,
+              220,
+              105
+            ]
+          ],
+          "sfx_kind": "LOW_BATT"
+        },
+        "setting_ok": {
+          "desc": "设置项确认",
+          "tones": [
+            [
+              784,
+              784,
+              34
+            ],
+            [
+              1568,
+              1568,
+              54
+            ]
+          ],
+          "sfx_kind": "SETTING_OK"
+        },
+        "tap_click": {
+          "desc": "点按·普通（hello, world）",
+          "tones": [
+            [
+              988,
+              988,
+              44
+            ],
+            [
+              1319,
+              1319,
+              78
+            ]
+          ],
+          "anim": "CLICK"
+        },
+        "tap_happy": {
+          "desc": "点按·开心（LGTM）——更亮上扬，已与 tap_click 分开",
+          "tones": [
+            [
+              1047,
+              1047,
+              40
+            ],
+            [
+              1568,
+              1568,
+              46
+            ],
+            [
+              2093,
+              2093,
+              70
+            ]
+          ],
+          "anim": "CLICK_HAPPY"
+        },
+        "tap_shy": {
+          "desc": "点按·害羞 / 挠痒（小鸭调试）",
+          "tones": [
+            [
+              587,
+              880,
+              44
+            ],
+            [
+              784,
+              1175,
+              58
+            ]
+          ],
+          "anim": "CLICK_SHY"
+        },
+        "tap_angry": {
+          "desc": "点按·生气（rm -rf）",
+          "tones": [
+            [
+              440,
+              294,
+              52
+            ],
+            [
+              330,
+              196,
+              75
+            ]
+          ],
+          "anim": "CLICK_ANGRY"
+        },
+        "tap_wake": {
+          "desc": "点按·惊醒（Ctrl+C）",
+          "tones": [
+            [
+              659,
+              659,
+              45
+            ],
+            [
+              1319,
+              1319,
+              95
+            ]
+          ],
+          "anim": "WAKE_UP"
+        },
+        "tap_giggle": {
+          "_note": "与 tap_shy 同音，原 sfx.cpp 里 CLICK_SHY/CLICK_GIGGLE 共用一条",
+          "desc": "点按·挠痒（小鸭调试）",
+          "tones": [
+            [
+              587,
+              880,
+              44
+            ],
+            [
+              784,
+              1175,
+              58
+            ]
+          ],
+          "anim": "CLICK_GIGGLE"
+        },
+        "nav_confirm": {
+          "desc": "导航确认：发消息 / 录音上传 / 播报 / 跳端 / 回主页",
+          "tones": [
+            [
+              1047,
+              1047,
+              36
+            ],
+            [
+              1568,
+              1760,
+              64
+            ]
+          ],
+          "sfx_kind": "NAV_CONFIRM"
+        }
+      }
+    }
+  },
+  "groups": [
+    {
+      "id": "01_nav",
+      "title": "纯导航（翻页 / 切 Tab / 展开 dock / 同步 / 取消配网 / 跳电脑端）",
+      "variants": [
+        {
+          "label": "nova.nav_chirp",
+          "pet": "nova",
+          "cue": "nav_chirp"
+        },
+        {
+          "label": "clawd.nav_chirp",
+          "pet": "clawd",
+          "cue": "nav_chirp"
+        }
+      ]
+    },
+    {
+      "id": "02_list",
+      "title": "列表重绘（榜单 / 设置 / Token 页）",
+      "variants": [
+        {
+          "label": "nova.nav_chirp",
+          "pet": "nova",
+          "cue": "nav_chirp"
+        },
+        {
+          "label": "clawd.nav_chirp",
+          "pet": "clawd",
+          "cue": "nav_chirp"
+        }
+      ]
+    },
+    {
+      "id": "03_chat",
+      "title": "聊天动作（发消息成功 / 播放 TTS）",
+      "variants": [
+        {
+          "label": "nova.nav_chirp",
+          "pet": "nova",
+          "cue": "nav_chirp"
+        },
+        {
+          "label": "clawd.nav_chirp",
+          "pet": "clawd",
+          "cue": "nav_chirp"
+        },
+        {
+          "label": "nova.new_event",
+          "pet": "nova",
+          "cue": "new_event"
+        },
+        {
+          "label": "clawd.new_event",
+          "pet": "clawd",
+          "cue": "new_event"
+        }
+      ]
+    },
+    {
+      "id": "04_tap_pet",
+      "title": "点空白让宠物跑动",
+      "variants": [
+        {
+          "label": "nova.nav_chirp",
+          "pet": "nova",
+          "cue": "nav_chirp"
+        },
+        {
+          "label": "clawd.nav_chirp",
+          "pet": "clawd",
+          "cue": "nav_chirp"
+        }
+      ]
+    },
+    {
+      "id": "05_record",
+      "title": "录音上传完成",
+      "variants": [
+        {
+          "label": "nova.nav_chirp",
+          "pet": "nova",
+          "cue": "nav_chirp"
+        },
+        {
+          "label": "clawd.nav_chirp",
+          "pet": "clawd",
+          "cue": "nav_chirp"
+        }
+      ]
+    },
+    {
+      "id": "06_approval",
+      "title": "审批（到达 / 通过 / 拒绝）",
+      "variants": [
+        {
+          "label": "nova.approval",
+          "pet": "nova",
+          "cue": "approval"
+        },
+        {
+          "label": "clawd.approval",
+          "pet": "clawd",
+          "cue": "approval"
+        },
+        {
+          "label": "nova.accept",
+          "pet": "nova",
+          "cue": "accept"
+        },
+        {
+          "label": "clawd.accept",
+          "pet": "clawd",
+          "cue": "accept"
+        },
+        {
+          "label": "nova.deny",
+          "pet": "nova",
+          "cue": "deny"
+        },
+        {
+          "label": "clawd.deny",
+          "pet": "clawd",
+          "cue": "deny"
+        }
+      ]
+    },
+    {
+      "id": "07_settings",
+      "title": "设置项确认",
+      "variants": [
+        {
+          "label": "nova.setting_ok",
+          "pet": "nova",
+          "cue": "setting_ok"
+        },
+        {
+          "label": "clawd.setting_ok",
+          "pet": "clawd",
+          "cue": "setting_ok"
+        }
+      ]
+    },
+    {
+      "id": "08_event",
+      "title": "事件（新事件 / 任务完成 / 开机 / 低电）",
+      "variants": [
+        {
+          "label": "nova.new_event",
+          "pet": "nova",
+          "cue": "new_event"
+        },
+        {
+          "label": "clawd.new_event",
+          "pet": "clawd",
+          "cue": "new_event"
+        },
+        {
+          "label": "nova.accept",
+          "pet": "nova",
+          "cue": "accept"
+        },
+        {
+          "label": "clawd.accept",
+          "pet": "clawd",
+          "cue": "accept"
+        },
+        {
+          "label": "nova.low_batt",
+          "pet": "nova",
+          "cue": "low_batt"
+        },
+        {
+          "label": "clawd.low_batt",
+          "pet": "clawd",
+          "cue": "low_batt"
+        }
+      ]
+    },
+    {
+      "id": "09_clawd_tap",
+      "title": "Clawd 点按回应（5 种）",
+      "variants": [
+        {
+          "label": "clawd.tap_click",
+          "pet": "clawd",
+          "cue": "tap_click"
+        },
+        {
+          "label": "clawd.tap_happy",
+          "pet": "clawd",
+          "cue": "tap_happy"
+        },
+        {
+          "label": "clawd.tap_shy",
+          "pet": "clawd",
+          "cue": "tap_shy"
+        },
+        {
+          "label": "clawd.tap_angry",
+          "pet": "clawd",
+          "cue": "tap_angry"
+        },
+        {
+          "label": "clawd.tap_wake",
+          "pet": "clawd",
+          "cue": "tap_wake"
+        }
+      ]
+    }
+  ]
+}

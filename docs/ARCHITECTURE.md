@@ -34,7 +34,7 @@
 | `tools/sim/` | Mac 模拟器：同一套 `ui/` 源码，`-DNOVA_HOST_SIM`，输出 PNG | 像素基线 51 项（49 页 + 2 项局部重绘） |
 | `tools/` | `check_all.sh` 总回归、`power_probe.mjs`、`asr_probe.mjs`、`rec_receiver.mjs`、`usb_shot.py`、`verify_state_payload.mjs`、`pio.sh` | 见 §9 |
 | `assets/pets/nova/` → `data/pets/nova/` | 24 个 `.nva` 动画包（10.4MB，spiffs 分区 12MB）；`tools/prep_data.sh` 打成 LittleFS 镜像 | 改动画名要同步 `nva.h` 枚举与 `page_home` 用法 |
-| `assets/audio/` → `data/audio/` | 17 条 `.adp` 语音（392KB）：boot / run / tap0-2 + 12 条点击·唤醒变体；`node tools/assets/gen_voice.mjs` 用本机听书值守（本地 Qwen3-TTS）重生成；流程见 [VOICE-AUDIO.md](VOICE-AUDIO.md) | 响度锁 RMS≈-20dB、峰值≤-7dB（小喇叭会破）；改文本要同时改 `page_home.cpp` 的台词表 |
+| `assets/audio/` → `data/audio/` | 17 条 `.adp` 语音（392KB）：boot / run / tap0-2 + 12 条点击·唤醒变体；`node tools/assets/gen_voice.mjs` 用本机听书值守（本地 Qwen3-TTS）重生成；流程见 [VOICE-AUDIO.md](VOICE-AUDIO.md) | 响度锁 RMS≈-20dB、峰值≤-7dB（小喇叭会破）；改文本要同时改 `model/pet_profile.h` 的台词表 |
 | `deploy/mosquitto/` | broker 的 docker-compose 与配置 | — |
 | `attic/` | 硬件点屏验证页，不参与编译 | — |
 
@@ -150,6 +150,8 @@ graph TD
 | `model/state.cpp` | 全局态 + 互斥锁 + 整份拷贝 | — | 见 §6-6 |
 | `model/settings.cpp` | NVS 表驱动读写、迁移、`prefs` | log | 键名不可改 |
 | `model/battery_model.h` · `aod_policy.h` | 电量/充电、AOD 纯策略 | 无 Arduino 依赖 | 主机单测直接编译 |
+| `model/pet_profile.h` | 宠物档案：尺寸/镜像/台词/资产路径全在一张表 | 无 Arduino 依赖 | **加宠物只改 `kProfiles[]` 一行**；横向边界由 `walkMaxFrameW` 推导，不再写死 80..288 |
+| `audio/sfx_table.inc` | 音效参数表 | 由 `tools/assets/gen_sfx_cues.py` 生成 | 真源是 `tools/assets/sfx_table.json`，别手改 |
 
 ### 2.2 任务划分
 
@@ -640,5 +642,6 @@ flowchart TD
 | 真机指标 | 串口 `{"cmd":"stat"}`；采样 `node tools/power_probe.mjs --id <ID> --minutes 30` |
 | 录音链路 | `node tools/rec_receiver.mjs`（收片存 WAV + 回 `mic_ack`）；识别对拍 `node tools/asr_probe.mjs` |
 | 机内语音条 | `node tools/assets/gen_voice.mjs [key…]`（本机 Qwen3-TTS + `host-plugin/assets/voice-ref.wav`）→ `assets/audio/*.adp`，再 `bash tools/prep_data.sh` |
+| 电子音效 | 改 `tools/assets/sfx_table.json` → `python3 tools/assets/gen_sfx_cues.py` → `src/audio/sfx_table.inc`；本地试听 `python3 tools/assets/audio_preview.py --play`（按场景分组渲染 WAV，复刻固件合成公式） |
 | 烧录 | `bash tools/pio.sh run -e waveshare-esp32s3-touch-amoled-1-8` |
 | 本文图 | 抽出 mermaid 后 `mmdc -p /tmp/pptr.json -i x.mmd -o x.png -w 1500 -b white`（`pptr` 配置 `{"args":["--no-sandbox"]}`）；`-o /dev/null` 只验语法 |

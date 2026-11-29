@@ -5,40 +5,27 @@
 #include <LittleFS.h>
 #include <string.h>
 
+// 音效参数表（由 tools/assets/gen_sfx_cues.py 从 sfx_table.json 生成）。
+// 改音色只改那个 JSON，本地试听与固件行为自动一致。
+#include "audio/sfx_table.inc"
+
 static bool isQuietTime(uint8_t hour, bool timeValid, bool respectQuiet) {
   return respectQuiet && timeValid && aod::isQuietHour(hour);
 }
 
+// 把一条 cue 的所有音段依次送进音频队列。
+static void playCue(const SfxCueDef& cue, uint8_t volPct) {
+  for (uint8_t i = 0; i < cue.n && i < 4; i++) {
+    const SfxToneDef& t = cue.tones[i];
+    hwTone(t.f0, t.f1, t.durMs, volPct);
+  }
+}
+
 void sfxPlay(SfxKind kind, uint8_t volPct) {
   if (volPct == 0) return;
-  switch (kind) {
-    case SfxKind::NAV_CHIRP:
-      hwTone(980, 1280, 40, volPct);
-      break;
-    case SfxKind::NEW_EVENT:
-      hwTone(587, 587, 55, volPct);
-      hwTone(880, 880, 75, volPct);
-      break;
-    case SfxKind::APPROVAL_ARRIVE:
-      hwTone(659, 659, 60, volPct);
-      hwTone(784, 784, 60, volPct);
-      hwTone(1047, 1047, 90, volPct);
-      break;
-    case SfxKind::ACCEPT:
-      hwTone(523, 1047, 110, volPct);
-      break;
-    case SfxKind::DENY:
-      hwTone(523, 294, 130, volPct);
-      break;
-    case SfxKind::LOW_BATT:
-      hwTone(440, 440, 70, volPct);
-      hwTone(330, 330, 110, volPct);
-      break;
-    case SfxKind::SETTING_OK:
-      hwTone(784, 784, 38, volPct);
-      hwTone(1175, 1175, 58, volPct);
-      break;
-  }
+  const uint8_t idx = (uint8_t)kind;
+  if (idx >= sizeof(kSfxNova) / sizeof(kSfxNova[0])) return;
+  playCue(kSfxNova[idx], volPct);
 }
 
 void sfxPlayPet(SfxKind kind, uint8_t volPct, uint8_t petKind) {
@@ -48,63 +35,20 @@ void sfxPlayPet(SfxKind kind, uint8_t volPct, uint8_t petKind) {
     return;
   }
   // Clawd：8-bit 电子游戏风格短音（纯 hwTone 合成，不走女生人声）
-  switch (kind) {
-    case SfxKind::NAV_CHIRP:
-      hwTone(1047, 1397, 28, volPct);
-      break;
-    case SfxKind::NEW_EVENT:
-      hwTone(659, 659, 42, volPct);
-      hwTone(988, 988, 56, volPct);
-      break;
-    case SfxKind::APPROVAL_ARRIVE:
-      hwTone(880, 880, 50, volPct);
-      hwTone(1175, 1175, 50, volPct);
-      hwTone(1568, 1568, 78, volPct);
-      break;
-    case SfxKind::ACCEPT:
-      hwTone(523, 523, 42, volPct);
-      hwTone(659, 659, 42, volPct);
-      hwTone(784, 784, 42, volPct);
-      hwTone(1047, 1047, 82, volPct);
-      break;
-    case SfxKind::DENY:
-      hwTone(370, 277, 70, volPct);
-      hwTone(277, 165, 105, volPct);
-      break;
-    case SfxKind::LOW_BATT:
-      hwTone(440, 392, 65, volPct);
-      hwTone(330, 220, 105, volPct);
-      break;
-    case SfxKind::SETTING_OK:
-      hwTone(784, 784, 34, volPct);
-      hwTone(1568, 1568, 54, volPct);
-      break;
-  }
+  const uint8_t idx = (uint8_t)kind;
+  if (idx >= sizeof(kSfxClawd) / sizeof(kSfxClawd[0])) return;
+  playCue(kSfxClawd[idx], volPct);
 }
 
 void sfxPlayClawdReaction(uint8_t animKey, uint8_t volPct, uint8_t hour, bool timeValid, bool respectQuiet) {
   if (volPct == 0 || isQuietTime(hour, timeValid, respectQuiet)) return;
-  switch ((NvaAnimKey)animKey) {
-    case NvaAnimKey::WAKE_UP:
-      hwTone(659, 659, 45, volPct);
-      hwTone(1319, 1319, 95, volPct);
-      break;
-    case NvaAnimKey::CLICK_ANGRY:
-      hwTone(440, 294, 52, volPct);
-      hwTone(330, 196, 75, volPct);
-      break;
-    case NvaAnimKey::CLICK_SHY:
-    case NvaAnimKey::CLICK_GIGGLE:
-      hwTone(587, 880, 44, volPct);
-      hwTone(784, 1175, 58, volPct);
-      break;
-    case NvaAnimKey::CLICK_HAPPY:
-    case NvaAnimKey::CLICK:
-    default:
-      hwTone(988, 988, 44, volPct);
-      hwTone(1319, 1319, 78, volPct);
-      break;
+  // 按枚举值查表（表是生成的），没配的动作落回 CLICK —— 加动作只改 JSON。
+  const SfxCueDef* fallback = nullptr;
+  for (const SfxReactionDef& r : kSfxClawdReactions) {
+    if (r.anim == animKey) { playCue(r.cue, volPct); return; }
+    if (r.anim == (uint8_t)NvaAnimKey::CLICK) fallback = &r.cue;
   }
+  if (fallback) playCue(*fallback, volPct);
 }
 
 void sfxPlayClawdEvent(const char* evt, uint8_t volPct, uint8_t hour, bool timeValid, bool respectQuiet) {

@@ -4,7 +4,11 @@
 特性（按 docs/CLAWD-HANDOFF.md 约束实现）：
   1. 解析 pack.json，在 144x144 标准画布按 box.x/box.y 复原每一帧；
   2. 以 anchor.x (72) 为中心对称裁边，底部统一对齐画布底边 (144) 以确保切动作不横跳/穿地；
-  3. 使用 NEAREST 最近邻缩放保留硬朗像素边（默认 1.5x -> 最大 207x216，满足 NVA2 <= 49,280 像素及 <240px DMA 快传路径）；
+  3. 缩放倍数用 NEAREST 最近邻，保住硬朗像素边。默认 1.5x（最大 207x216）：
+     `floor(j/1.5)` 的列分配是 [0,0,1,2,2,3,4,4,...]，偶数源列拉 1 列、奇数源列拉 2 列，
+     同一段水平色块在屏上会交替出现 1px/2px 宽——倾斜边缘能看出轻微不均，这是 1.5x 非整数比
+     的固有代价。实测真机 1x（最大 138x144）边缘最干净，但角色明显小一圈，取舍后仍选 1.5x。
+     若要更大只能上整数倍 2x，会让 21 个动作超过 MAX_FRAME_PIXELS，需同步抬上限并接受掉出 DMA 快传路径；
   4. 按固定整型 fps（默认 10 fps = 100ms）重采样可变帧时长；
   5. 直接复用源调色板（<= 255 色免重新量化失真）并写 NVA2 XOR 差分 + zlib-9。
 
@@ -22,7 +26,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 DEFAULT_FPS = 10
-DEFAULT_SCALE = 1.5
+DEFAULT_SCALE = 1.5   # 1.5x 是体量与 1x 锐度之间的折中，取舍见文件头
 KEYFRAME_INTERVAL = 25
 MAX_FRAME_PIXELS = 220 * 224
 ALPHA_CUTOFF = 128  # Clawd is pixel art with hard binary alpha
@@ -140,7 +144,7 @@ def crop_anchor_aligned(
 
 
 def scale_nearest(crops: list[np.ndarray], scale: float) -> tuple[list[np.ndarray], int, int]:
-    """最近邻缩放，且宽高保证为偶数（兼容硬件偶数窗口习惯）。"""
+    """最近邻缩放，宽高保证为偶数（兼容硬件偶数窗口习惯）。"""
     sh, sw = crops[0].shape[:2]
     dw = max(2, int(round(sw * scale)))
     dh = max(2, int(round(sh * scale)))
@@ -284,7 +288,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True, help="解压后的克码人生 Clawd 目录（含 pack.json）")
     ap.add_argument("--out", required=True, help="输出 .nva 目录")
-    ap.add_argument("--scale", type=float, default=DEFAULT_SCALE, help="缩放倍数（默认 1.5）")
+    ap.add_argument("--scale", type=float, default=DEFAULT_SCALE,
+                    help="缩放倍数（默认 1.5；1.0 = 原生锐利但偏小，2.0 会超 MAX_FRAME_PIXELS）")
     ap.add_argument("--fps", type=int, default=DEFAULT_FPS, help="输出帧率（默认 10）")
     ap.add_argument("--preview", action="store_true", help="导出预览条与 24 动作总览拼图")
     ap.add_argument("--only", default="", help="逗号分隔，只转指定固件槽位")

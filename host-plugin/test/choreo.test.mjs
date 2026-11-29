@@ -3,7 +3,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { normalizeChoreo } from '../lib/ai.js';
+import { normalizeChoreo, petBounds } from '../lib/ai.js';
 
 // 顺序必须与 src/anim/nva.h 的 NvaAnimKey、src/net/proto.cpp 的 kAnimNames 逐项一致。
 const ALL_ANIMS = [
@@ -123,5 +123,30 @@ describe('choreo 24 动作：白名单、回退与防重复', () => {
       ALL_ANIMS,
       'src/net/proto.cpp 的 kAnimNames 与契约不一致',
     );
+  });
+});
+
+// ── 宠物边界一致性 ────────────────────────────────────────────────────
+// host 侧的 PET_WALK_MAX_FRAME_W 必须与固件 src/model/pet_profile.h 的
+// walkMaxFrameW 同步。两边一旦漂移，AI 排出的坐标会被设备单方面钳掉，
+// 表现为「模型说走到 290，实际停在 288」这种无声的位移偏差。
+describe('pet bounds stay in sync with firmware pet_profile.h', () => {
+  const WALK_MAX_FRAME_W = { nova: 158, clawd: 135 };
+
+  for (const [pet, w] of Object.entries(WALK_MAX_FRAME_W)) {
+    const kind = pet === 'clawd' ? 1 : 0;
+    const half = Math.ceil(w / 2);
+    it(`${pet} clamps to [${half + 1}, ${368 - half - 1}]`, () => {
+      const b = petBounds(kind);
+      assert.equal(b.min, half + 1);
+      assert.equal(b.max, 368 - half - 1);
+      assert.equal(normalizeChoreo({ mood: 'a', steps: [{ x: -999, anim: 'idle' }] }, { pet: kind }).steps[0].x, b.min);
+      assert.equal(normalizeChoreo({ mood: 'a', steps: [{ x: 9999, anim: 'idle' }] }, { pet: kind }).steps[0].x, b.max);
+    });
+  }
+
+  it('nova keeps the historical [80, 288] window', () => {
+    const b = petBounds(0);
+    assert.deepEqual({ min: b.min, max: b.max }, { min: 80, max: 288 });
   });
 });

@@ -47,6 +47,9 @@ run_step "junit"    bash -c 'cd host-plugin && npm test'
 # node --test 的 TAP 汇总行是 "# tests 35"，旧正则按 "ℹ tests" 匹配导致这一栏一直为空。
 JUNIT_N=$(echo "$OUT" | grep -E '^# tests [0-9]+' | grep -oE '[0-9]+' | head -1)
 
+# 音效参数表必须是 JSON 的忠实投影：改了 sfx_table.json 忘了跑生成器会在这里拦住。
+run_step "sfx table" python3 tools/assets/gen_sfx_cues.py --check
+
 run_step "sim"      bash tools/sim/check.sh
 
 # 烧屏巡检只警告，不计入失败。
