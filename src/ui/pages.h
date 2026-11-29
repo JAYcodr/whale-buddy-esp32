@@ -194,6 +194,14 @@ int pageTokensStageDamage(const NovaState& st, ui::Rect* out, int maxRects);
 
 bool pageHomeHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSettings& cfg, ui::Rect* out);
 bool pageQuotaHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSettings& cfg, ui::Rect* out);
+// 值班簿 P4 四页的增量刷新：动画期间整页只重画进帧缓冲，推屏只推这一帧真变过的块。
+// -1 = 该页没有增量表（整块推）；0 = 本帧没变；N>0 = out 前 N 块。
+bool pageQuotaIsAnimating(const NovaState& st);
+int  pageQuotaDamage(const NovaState& st, ui::Rect* out, int maxRects);
+bool pageDetailIsAnimating(const NovaState& st);
+int  pageDetailDamage(const NovaState& st, ui::Rect* out, int maxRects);
+bool pageChatIsAnimating(const NovaState& st);
+int  pageChatDamage(const NovaState& st, ui::Rect* out, int maxRects);
 bool pageRankHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSettings& cfg, ui::Rect* out);
 bool pageDetailHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSettings& cfg, ui::Rect* out);
 bool pageSettingsHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSettings& cfg, ui::Rect* out);

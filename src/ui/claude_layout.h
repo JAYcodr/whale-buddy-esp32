@@ -81,6 +81,90 @@ constexpr int16_t altBase       = 372;     // 「转电脑端处理」
 constexpr int16_t foldRule      = 384;
 constexpr int16_t foldBase      = 404;
 
+// ── 额度页（pages.html 的 drawQuota / brickBar）──────────────────────────
+// 22 格 × 13px + 21 × 2px 缝 = 328 = X1 - X0：整数像素，零抖动、零粘连。
+// 卡片高度由内容撑开（余额 77 / 双条 135 / 单条 83），全部从 quoCardTop 累加，
+// 最后一张卡落在 quoRuleBot 之前——稿子里三张卡正好收在 377。
+constexpr int16_t quoRuleTop    = 78;
+constexpr int16_t quoCardTop    = 82;      // 第一张卡上沿（也等于 78 线下的留白）
+constexpr int16_t quoCardGap    = 11;      // 卡上沿 → 名字基线的垂直距离（再 -12 见 page 内）
+constexpr int16_t quoNameLift   = 12;      // 名字基线 = cardTop + 11 + 12 = +23
+constexpr int16_t quoBalBase    = 69;      // 余额数字基线（cardTop + 69）
+constexpr int16_t quoBalH       = 77;      // 余额卡总高
+constexpr int16_t quoBarTop     = 50;      // 第一条砖槽 y = cardTop + 50
+constexpr int16_t quoBarPitch   = 52;      // 条间距（标签 42 / 砖 50 / 重置 73）
+constexpr int16_t quoWinH       = 135;     // 双条卡总高
+constexpr int16_t quoWin1H      = 83;      // 单条卡总高
+constexpr int16_t quoNaH        = 60;      // 「无数据」卡（稿子没有这个状态，自定）
+constexpr int16_t quoCells      = 22;
+constexpr int16_t quoCellW      = 13;
+constexpr int16_t quoCellGap    = 2;
+constexpr int16_t quoCellH      = 7;
+constexpr int16_t quoBarInset   = 2;       // 砖槽左缘相对 X0 的缩进
+constexpr int16_t quoRuleBot    = 398;
+constexpr int16_t quoFootBase   = 418;
+constexpr int16_t quoFootIndent = 12;      // 页脚注释相对 ⎿ 的缩进
+
+// ── 榜单页（pages.html 的 drawRank）────────────────────────────────────
+constexpr int16_t rkRuleTop     = 78;
+constexpr int16_t rkFirstY      = 94;      // 第一行行基准（名基线 = +4，分数 = +5）
+constexpr int16_t rkRowH        = 37;
+constexpr int16_t rkRankX       = 37;      // 序号左缘
+constexpr int16_t rkNameX       = 60;      // 模型名左缘（砖条同起点）
+constexpr int16_t rkStarX       = 25;
+constexpr int16_t rkCaretX      = 22;
+constexpr int16_t rkMarkYOff    = -1;      // 星/尖角相对名基线的 y
+constexpr int16_t rkBarYOff     = 12;      // 砖条相对名基线的 y
+constexpr int16_t rkCells       = 14;
+constexpr int16_t rkCellW       = 5;
+constexpr int16_t rkCellGap     = 2;
+constexpr int16_t rkCellH       = 4;
+constexpr int16_t rkVendorX     = 172;
+constexpr int16_t rkScoreLift   = 5;       // 分数基线 = 名基线 + 5
+constexpr int16_t rkRowsMax     = 8;       // 稿子一屏 8 行（TOP 8/24）
+constexpr int16_t rkRuleBot     = 398;
+constexpr int16_t rkFootBase    = 418;
+constexpr int16_t rkFootIndent  = 12;
+constexpr int16_t rkNoteHitX    = 200;     // 右上角「维度」切换热区（眉标备注那一带）
+
+// ── 设备心跳页（pages.html 的 drawDetail）──────────────────────────────
+constexpr int16_t dtRuleTop     = 78;
+constexpr int16_t dtLabelBase   = 100;
+constexpr int16_t dtValBase     = 134;
+constexpr int16_t dtMidX        = X0 + 116;
+constexpr int16_t dtRuleA       = 152;
+constexpr int16_t dtLogTop      = 176;
+constexpr int16_t dtLogStep     = 26;
+constexpr int16_t dtLogGuideX   = X0 + 48;
+constexpr int16_t dtLogTimeX    = X0;
+constexpr int16_t dtLogMsgX     = X0 + 60;
+constexpr int16_t dtLogMax      = 7;       // 176..332 七行（稿子同）
+// 稿子这条线在 y=368（= UI_H - 80）。绕开裸数字是「裸 368」门禁的要求，不是几何变了。
+constexpr int16_t dtRuleB       = UI_H - 80;
+constexpr int16_t dtClawdCX     = 310;     // 离线打盹的 Clawd 中心
+constexpr int16_t dtClawdY      = 366;     // 它的脚底线（贴着 dtRuleB 那条细线上方）
+constexpr int16_t dtNetBase     = 392;
+constexpr int16_t dtMemBase     = 418;
+constexpr int16_t dtFootBase    = 440;
+
+// ── 语音页（pages.html 的 drawChat）────────────────────────────────────
+constexpr int16_t chRuleTop     = 78;
+constexpr int16_t chListTop     = 98;
+constexpr int16_t chNameStep    = 22;      // 会话名 → 第一条 step
+constexpr int16_t chStepStep    = 19;
+constexpr int16_t chWaitStep    = 20;      // 「等你拍板」多占一行
+constexpr int16_t chSessGap     = 12;
+constexpr int16_t chSessMax     = 3;
+constexpr int16_t chRuleRecv    = 286;
+constexpr int16_t chRecvBase    = 308;
+constexpr int16_t chRecvTextBase= 332;
+constexpr int16_t chBtnY        = 350;
+constexpr int16_t chBtnH        = 46;
+constexpr int16_t chHintBase    = 418;
+constexpr int16_t chBars        = 12;      // 录音态声波砖柱
+constexpr int16_t chBarW        = 4;
+constexpr int16_t chBarGap      = 3;
+
 // ── Token 砖堆页（tokens.html 的 LD 块，注意已与 v2.1 打磨后的值对齐）──
 // 顶部留 30px 空中走廊：heroBase 130 起，峰值标与站在砖顶的 Clawd 不许顶破发丝线。
 constexpr int16_t tokHeroBase   = 130;

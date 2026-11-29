@@ -305,6 +305,15 @@ void pollSerialCommands(UiNav& nav, bool& needFull,
               novaStateWithLock([](NovaState& s) { s.dockExpanded = false; });
             }
             s_pendingInteract = true;
+          } else if (strcmp(cmd, "theme") == 0) {
+            // 验收用：直接切主题（setting 落盘 + 立即 applyTheme），省掉戳设置页的来回。
+            const int tv = doc["v"] | settingsGet().uiTheme;
+            if (tv >= 0 && tv <= 2) {
+              settingsApplyAction(UiAction::SET_THEME, tv);
+              nav.applyTheme((ui::UiTheme)tv, millis());
+              needFull = true;
+              s_pendingInteract = true;
+            }
           } else if (strcmp(cmd, "tap") == 0) {
             // 真机验收用：把手动戳屏变成可重放的命令。
             // UI 任务里才拿得到 nav / handleAction，这里只放下坐标。
@@ -2298,6 +2307,20 @@ void uiTaskFn(void*) {
     }
     wasTokensAnim = tokensAnim;
 
+    // 值班簿 P4 三页的增量刷新：扫光（额度）/ 呼吸标记（心跳）/ 声波砖柱（语音）。
+    // 和 Token 页同一条纪律——整页画进帧缓冲，只推这一帧真变过的像素。
+    const UiPage p4PageNow = nav.currentPage();
+    const bool p4Page = (!aodActive && !st.approvalActive && !st.wifiApMode &&
+                         ui::isClaudeTheme() &&
+                         (p4PageNow == UiPage::QUOTA || p4PageNow == UiPage::DETAIL ||
+                          p4PageNow == UiPage::CHAT));
+    bool p4Anim = false;
+    if (p4Page) {
+      if (p4PageNow == UiPage::QUOTA) p4Anim = pageQuotaIsAnimating(st);
+      else if (p4PageNow == UiPage::DETAIL) p4Anim = pageDetailIsAnimating(st);
+      else if (p4PageNow == UiPage::CHAT) p4Anim = pageChatIsAnimating(st);
+    }
+
     if (screenOff || dimmedForNap || aodActive) {
       cancelPress();
     } else if (pressPhase == PressPhase::FADE_IN) {
@@ -2332,10 +2355,15 @@ void uiTaskFn(void*) {
     // 鱼又是 ±2.6px / 4s 的慢速微动，30 fps 和 60 fps 肉眼没差别，锁 30 换稳定。
     const uint8_t baseFps = settingsEffectiveFps(snap.battery.usbPresent);
     const uint8_t tokensFps = baseFps > 30 ? 30 : baseFps;
+    // 心跳页的呼吸是 8 档量化（约 5Hz），10fps 就够；扫光/声波要连贯，给 30fps。
+    const uint8_t p4Fps = (p4PageNow == UiPage::DETAIL) ? 10 : 30;
     uint8_t targetFps = animPage
                           ? baseFps
                           : (tokensAnim ? tokensFps
-                                        : (interactive ? 60 : (st.approvalActive ? 30 : 10)));
+                                        : (p4Anim ? p4Fps
+                                                  : (interactive
+                                                       ? 60
+                                                       : (st.approvalActive ? 30 : 10))));
     if (screenOff || dimmedForNap) targetFps = 5;
     else if (aodActive && aodFade == AodFade::NONE) {
       targetFps = aodAnimate ? (snap.battery.usbPresent ? 5 : 2) : 4;
@@ -2435,6 +2463,26 @@ void uiTaskFn(void*) {
         needTokensSettle = false;
         frame++;
         fpsFrames++;
+      } else if (p4Anim) {
+        int64_t t0 = esp_timer_get_time();
+        nav.draw(*canvas, st, cfg, frame, nowMs);
+        ui::Rect dmg[8];
+        int nd = -1;
+        if (p4PageNow == UiPage::QUOTA) nd = pageQuotaDamage(st, dmg, 8);
+        else if (p4PageNow == UiPage::DETAIL) nd = pageDetailDamage(st, dmg, 8);
+        else if (p4PageNow == UiPage::CHAT) nd = pageChatDamage(st, dmg, 8);
+        if (nd > 0) {
+          for (int i = 0; i < nd; i++) {
+            hwDisplayPushRect(dmg[i].x, dmg[i].y, dmg[i].w, dmg[i].h);
+          }
+        } else if (nd < 0) {
+          hwDisplayPush();   // 没有增量表的主题照旧整帧推（保险，不指望走到）
+        }
+        lastPushUs = (uint32_t)(esp_timer_get_time() - t0);
+        if (nd != 0) {
+          frame++;
+          fpsFrames++;
+        }
       } else if (st.approvalActive) {
         int64_t t0 = esp_timer_get_time();
         pageApprovalDrawBar(*canvas, st, nowMs);

@@ -37,10 +37,10 @@ REF2SIM = {
     "tokens-normal": "page_claude_tokens",
     "tokens-selected": "page_claude_tokens_selected",
     "tokens-intro": "page_claude_tokens_intro",
-    "page-quota": "page_quota",
-    "page-rank": "page_rank",
-    "page-detail": "page_detail",
-    "page-chat": "page_chat",
+    "page-quota": "page_claude_quota",
+    "page-rank": "page_claude_rank",
+    "page-detail": "page_claude_detail",
+    "page-chat": "page_claude_chat",
 }
 
 # 不参与比对的矩形（x, y, w, h）：时钟显示的是抓图那一刻的真实时间，电池百分比

@@ -531,6 +531,36 @@ inline void star(NovaCanvas& c, int16_t cx, int16_t cy, int16_t r, uint16_t col)
   polyFill(c, cx, cy, vx, vy, N, r, col);
 }
 
+// 空心八芒星：16 边形按 1px 折线描边（稿子 starOutline 是 canvas stroke，线宽 1）。
+// 榜单里第 2 名往后都用它——实心星只留给第一名。
+inline void starOutline(NovaCanvas& c, int16_t cx, int16_t cy, int16_t r, uint16_t col) {
+  if (r < 2) r = 2;
+  constexpr int N = 16;
+  int px[N], py[N];
+  for (int i = 0; i < N; i++) {
+    const float ang = -1.5707963f + (float)i * 0.39269908f;
+    const float rr = (i & 1) ? (float)r * 0.40f : (float)r;
+    px[i] = (int)lroundf((float)cx + cosf(ang) * rr);
+    py[i] = (int)lroundf((float)cy + sinf(ang) * rr);
+  }
+  for (int i = 0; i < N; i++) {
+    int x0 = px[i], y0 = py[i];
+    const int x1 = px[(i + 1) % N], y1 = py[(i + 1) % N];
+    const int dx = (x1 > x0) ? (x1 - x0) : (x0 - x1);
+    const int dy = -((y1 > y0) ? (y1 - y0) : (y0 - y1));
+    const int sx = (x0 < x1) ? 1 : -1;
+    const int sy = (y0 < y1) ? 1 : -1;
+    int err = dx + dy;
+    while (true) {
+      c.fillRect((int16_t)x0, (int16_t)y0, 1, 1, col);
+      if (x0 == x1 && y0 == y1) break;
+      const int e2 = 2 * err;
+      if (e2 >= dy) { err += dy; x0 += sx; }
+      if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+  }
+}
+
 // 等待态的警示三角：底边 1.05r、顶点在正上方。
 inline void warnTri(NovaCanvas& c, int16_t cx, int16_t cy, int16_t r, uint16_t col) {
   if (r < 2) r = 2;
@@ -698,7 +728,7 @@ inline void footer(NovaCanvas& c, int activeDot, int totalDots, const char* sig,
 // 眉标：星（或等待三角）+ ASCII 标记 + `· 中文` + 右侧备注
 inline void eyebrow(NovaCanvas& c, const char* tag, const char* zh, const char* note,
                     uint16_t markCol, bool warnMark, const AaFont* noteFont = nullptr,
-                    int16_t dx = 0, int16_t dy = 0) {
+                    int16_t dx = 0, int16_t dy = 0, uint16_t noteCol = 0) {
   const Palette& T = ui::claude::T();
   if (warnMark) {
     warnTri(c, (int16_t)(eyebrowStarX + dx), (int16_t)(eyebrowStarY + dy), eyebrowStarR, markCol);
@@ -716,8 +746,10 @@ inline void eyebrow(NovaCanvas& c, const char* tag, const char* zh, const char* 
     drawText(c, fontCjk14(), x, (int16_t)(eyebrowBase + dy), buf, T.dim, T.bg);
   }
   if (note && note[0]) {
+    // 稿子的眉标备注走 pf16（din17 里没有中文，靠 fallback 会漏掉宽度差）；
+    // noteCol 留给「离线」这类要变色的备注，0 = 默认 muted。
     textRight(c, noteFont ? noteFont : fontAscii14(), (int16_t)(X1 + dx),
-              (int16_t)(eyebrowBase + dy), note, T.muted, T.bg);
+              (int16_t)(eyebrowBase + dy), note, noteCol ? noteCol : T.muted, T.bg);
   }
 }
 
