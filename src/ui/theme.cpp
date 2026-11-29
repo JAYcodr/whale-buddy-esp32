@@ -15,7 +15,7 @@ namespace ui {
 
 static UiTheme s_activeTheme = UiTheme::OCEAN;
 
-static constexpr ThemeSpec kThemeSpecs[2] = {
+static constexpr ThemeSpec kThemeSpecs[3] = {
   {
     UiTheme::OCEAN,
     "深海原版",
@@ -48,14 +48,34 @@ static constexpr ThemeSpec kThemeSpecs[2] = {
     tide::WHITE_DIM,
     tide::WHITE_LINE,
   },
+  // 值班簿：顶栏压缩到 46px 发丝线，没有滑屏分割线（整屏统一底色）。
+  // bgNight 与 bgPrimary 同值——AOD 的纯黑由 main 的 AOD 路径单独接管，不靠主题。
+  {
+    UiTheme::CLAUDE,
+    "值班簿",
+    46,
+    0,
+    false,
+    { 0, 46,  UI_W, 40 },
+    { 0, 400, UI_W, UI_H - 400 },
+    claude::kCarbon.bg,
+    claude::kCarbon.bg,
+    claude::kCarbon.bg,
+    claude::kCarbon.bg,
+    claude::kCarbon.ink,
+    claude::kCarbon.dim,
+    claude::kCarbon.line,
+  },
 };
 
 UiTheme activeTheme() { return s_activeTheme; }
 void setActiveTheme(UiTheme t) {
-  s_activeTheme = (t == UiTheme::TIDE) ? UiTheme::TIDE : UiTheme::OCEAN;
+  s_activeTheme = (t == UiTheme::TIDE)  ? UiTheme::TIDE
+                : (t == UiTheme::CLAUDE) ? UiTheme::CLAUDE
+                                         : UiTheme::OCEAN;
 }
 const ThemeSpec& themeSpecFor(UiTheme t) {
-  return kThemeSpecs[(t == UiTheme::TIDE) ? 1 : 0];
+  return kThemeSpecs[(t == UiTheme::TIDE) ? 1 : (t == UiTheme::CLAUDE) ? 2 : 0];
 }
 
 const AaFont* fontCjk14()   { return &g_fontPf16; }

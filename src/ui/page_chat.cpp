@@ -1269,6 +1269,11 @@ bool pageChatCanStartHold(const NovaState& st) {
 }
 
 void pageChatDraw(NovaCanvas& c, const NovaState& st) {
+  // 值班簿：P4 换成语音看板。
+  if (ui::isClaudeTheme()) {
+    ui::claude::stub(c, st, 5, "CHAT", "语音看板");
+    return;
+  }
   if (ui::isTideTheme()) {
     if (st.recState == 1) {
       tide_draw::drawRecordingOverlayTide(c, st);

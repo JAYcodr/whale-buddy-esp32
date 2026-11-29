@@ -399,6 +399,9 @@ static void mutateTokensEmpty(NovaState& st, NovaSettings&) {
   st.nTokenDays = 0;
 }
 
+// 值班簿主题：把 cfg.uiTheme 设成 2，case 循环会在绘制前同步 activeTheme。
+static void mutateClaudeTheme(NovaState&, NovaSettings& cfg) { cfg.uiTheme = 2; }
+
 static void mutateAodTime(NovaState& st, NovaSettings&) {
   st.hour = 23; st.minute = 41; st.second = 0;
 }
@@ -650,6 +653,13 @@ int main(int argc, char** argv) {
     { "home_coding", UiPage::HOME, false, 0, 6500, mutateHomeCoding, nullptr, false, 0, 0, (int8_t)NvaAnimKey::CODING, 16 },
     { "home_yawn", UiPage::HOME, false, 0, 6500, mutateHomeYawn, nullptr, false, 0, 0, (int8_t)NvaAnimKey::YAWN, 22 },
     { "home_sleep_zzz", UiPage::HOME, false, 0, 6500, mutateHomeSleepZzz, nullptr, false, 0, 0, (int8_t)NvaAnimKey::SLEEP, 18 },
+    // 值班簿（CLAUDE）底盘：P1 只验顶栏/眉标/页脚三件套与翻页零跳动。
+    { "claude_home", UiPage::HOME, false, 0, 6500, mutateClaudeTheme, nullptr },
+    { "claude_tokens", UiPage::TOKENS, false, 0, 6500, mutateClaudeTheme, nullptr },
+    { "claude_quota", UiPage::QUOTA, false, 0, 6500, mutateClaudeTheme, nullptr },
+    { "claude_rank", UiPage::RANK, false, 0, 6500, mutateClaudeTheme, nullptr },
+    { "claude_detail", UiPage::DETAIL, false, 0, 6500, mutateClaudeTheme, nullptr },
+    { "claude_chat", UiPage::CHAT, false, 0, 6500, mutateClaudeTheme, nullptr },
   };
 
   for (const auto& cs : cases) {
@@ -663,6 +673,7 @@ int main(int argc, char** argv) {
     st.apTtlMs = 8000;
     st.apArrivedMs = 1000;
     if (cs.mutate) cs.mutate(st, cfg);
+    ui::setActiveTheme((ui::UiTheme)cfg.uiTheme);
     pageSettingsSetTab(cs.settingsTab);
     if (cs.openId)    pageSettingsDebugOpen(cs.openId);
     if (cs.confirmId) pageSettingsDebugConfirm(cs.confirmId);

@@ -213,6 +213,11 @@ void drawQuotaTide(NovaCanvas& c, const NovaState& st) {
 }  // namespace
 
 void pageQuotaDraw(NovaCanvas& c, const NovaState& st) {
+  // 值班簿：P4 换成砖槽额度卡。
+  if (ui::isClaudeTheme()) {
+    ui::claude::stub(c, st, 2, "QUOTA", "订阅额度");
+    return;
+  }
   if (ui::isTideTheme()) {
     drawQuotaTide(c, st);
     return;

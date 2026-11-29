@@ -138,6 +138,11 @@ void drawDetailTide(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg)
 }  // namespace
 
 void pageDetailDraw(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg) {
+  // 值班簿：P4 换成事件日志时间轴。
+  if (ui::isClaudeTheme()) {
+    ui::claude::stub(c, st, 4, "HEARTBEAT", "设备心跳");
+    return;
+  }
   if (ui::isTideTheme()) {
     drawDetailTide(c, st, cfg);
     return;

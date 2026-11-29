@@ -1236,6 +1236,11 @@ void drawDockDetail(NovaCanvas& c, const NovaState& st) {
 }
 
 void pageHomeDraw(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, uint32_t frame) {
+  // 值班簿：P1 只落底盘（顶栏/眉标/页脚），body 在 P3 换成新舞台。
+  if (ui::isClaudeTheme()) {
+    ui::claude::stub(c, st, 1, "HOME", "值班主屏");
+    return;
+  }
   // AP 配网态在两种主题下都走原版绘制（契约要求 AP 二维码保持原样不动像素）。
   if (ui::isTideTheme() && !(st.wifiApMode && !st.wifiConnected)) {
     drawHomeTide(c, st, cfg, frame);

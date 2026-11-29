@@ -669,6 +669,11 @@ void pageTokensDrawHud(NovaCanvas& c, const NovaState& st) {
 }
 
 void pageTokensDraw(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
+  // 值班簿：P2 换成砖堆账本；现在先给底盘占位。
+  if (ui::isClaudeTheme()) {
+    ui::claude::stub(c, st, 0, "TOKEN", "用量账本");
+    return;
+  }
   if (ui::isTideTheme()) {
     drawTokensTide(c, st, nowMs);
     return;

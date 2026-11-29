@@ -1,8 +1,11 @@
 #pragma once
 #include "model/battery_model.h"
+#include "model/settings.h"
 #include "model/state.h"
 #include "ui/aafont.h"
 #include "ui/canvas.h"
+#include "ui/claude_layout.h"
+#include "ui/claude_palette.h"
 #include "ui/easing.h"
 #include "ui/icons.h"
 #include <math.h>
@@ -11,17 +14,20 @@
 
 namespace ui {
 
-// 全局主题轻状态：OCEAN = 深海原版（默认，51 项基线零变更），
-// TIDE = 深蓝潮汐（仅亮屏启用，AOD 恒回纯黑）。main.cpp 在 settingsLoad /
-// SET_THEME / RESTORE_DEFAULTS 之后同步；各页面用 isTideTheme() 分支。
+// 全局主题轻状态：OCEAN = 深海原版（老视觉，留作回滚），
+// TIDE = 深蓝潮汐（当前默认），CLAUDE = 值班簿（v2.1 新视觉，逐页迁移中）。
+// AOD 恒回纯黑，与主题无关。main.cpp 在 settingsLoad / SET_THEME /
+// RESTORE_DEFAULTS 之后同步；各页面用 isTideTheme() / isClaudeTheme() 分支。
 enum class UiTheme : uint8_t {
-  OCEAN = 0,
-  TIDE  = 1,
+  OCEAN  = 0,
+  TIDE   = 1,
+  CLAUDE = 2,
 };
 
 UiTheme activeTheme();
 void    setActiveTheme(UiTheme t);
 inline bool isTideTheme() { return activeTheme() == UiTheme::TIDE; }
+inline bool isClaudeTheme() { return activeTheme() == UiTheme::CLAUDE; }
 
 struct Rect {
   int16_t x, y, w, h;
@@ -447,7 +453,276 @@ inline int16_t burnOffsetY(uint8_t step) {
   return DY[(step / 5) % 5];
 }
 
+// ── 值班簿：图形原子 ───────────────────────────────────────────────────
+// 设计稿里的 ✷ ❯ ⎿ ▲ ● 都不在真机字库里（Din 只有 0x20-0x39 和 ￥），
+// 一律矢量画。星/三角按 1:1 求值成行掩码缓存，避免每帧做点内测试。
+namespace claude {
+
+inline void hline(NovaCanvas& c, int16_t x, int16_t y, int16_t w, uint16_t col) {
+  if (w <= 0) return;
+  c.fillRect(x, y, w, 1, col);
+}
+
+inline void vline(NovaCanvas& c, int16_t x, int16_t y, int16_t h, uint16_t col) {
+  if (h <= 0) return;
+  c.fillRect(x, y, 1, h, col);
+}
+
+inline void dot(NovaCanvas& c, int16_t cx, int16_t cy, int16_t r, uint16_t col) {
+  aaFillCircle(c, cx, cy, r, col);
+}
+
+// 多边形填充：每像素 4x4 子采样，>=2 个（即 >=12.5% 覆盖）算 ink。
+// 参数是拿设计稿的星形掩码反解出来的（IoU=1.000，r=6 / 内径 0.40）：
+// 单样品或 2x2 采样会把 8 条臂吃成断点，或者把中心糊成方块。
+// 浏览器端靠 AA 撑起细臂的视觉重量，这里用覆盖率阈值近似同一效果。
+inline void polyFill(NovaCanvas& c, int16_t cx, int16_t cy, const float* vx, const float* vy,
+                     int n, int16_t r, uint16_t col) {
+  constexpr int kSub = 4;          // 每边子采样数
+  constexpr int kMinHits = 2;      // 覆盖阈值（kSub*kSub 里的最少命中数）
+  const int span = 2 * r + 1;
+  for (int y = 0; y < span; y++) {
+    int runStart = -1;
+    for (int x = 0; x <= span; x++) {
+      bool inked = false;
+      if (x < span) {
+        int hits = 0;
+        for (int sy = 0; sy < kSub; sy++) {
+          const float py = (float)(y - r) + ((float)sy + 0.5f) / (float)kSub;
+          for (int sx = 0; sx < kSub; sx++) {
+            const float px = (float)(x - r) + ((float)sx + 0.5f) / (float)kSub;
+            bool in = false;
+            for (int i = 0, j = n - 1; i < n; j = i++) {
+              if (((vy[i] > py) != (vy[j] > py)) &&
+                  (px < (vx[j] - vx[i]) * (py - vy[i]) / (vy[j] - vy[i]) + vx[i])) {
+                in = !in;
+              }
+            }
+            if (in && ++hits >= kMinHits) { inked = true; break; }
+          }
+          if (inked) break;
+        }
+      }
+      if (inked && runStart < 0) runStart = x;
+      if (!inked && runStart >= 0) {
+        c.fillRect((int16_t)(cx - r + runStart), (int16_t)(cy - r + y),
+                   (int16_t)(x - runStart), 1, col);
+        runStart = -1;
+      }
+    }
+  }
+}
+
+// 八芒星：16 顶点（外 r / 内 0.34r），首点在正上方，与稿子 star() 同一几何。
+inline void star(NovaCanvas& c, int16_t cx, int16_t cy, int16_t r, uint16_t col) {
+  if (r < 2) r = 2;
+  constexpr int N = 16;
+  float vx[N], vy[N];
+  for (int i = 0; i < N; i++) {
+    const float ang = -1.5707963f + (float)i * 0.39269908f;   // -pi/2 + i*pi/8
+    const float rr = (i & 1) ? (float)r * 0.40f : (float)r;
+    vx[i] = cosf(ang) * rr;
+    vy[i] = sinf(ang) * rr;
+  }
+  polyFill(c, cx, cy, vx, vy, N, r, col);
+}
+
+// 等待态的警示三角：底边 1.05r、顶点在正上方。
+inline void warnTri(NovaCanvas& c, int16_t cx, int16_t cy, int16_t r, uint16_t col) {
+  if (r < 2) r = 2;
+  const float vx[3] = { 0.0f, (float)r * 1.05f, -(float)r * 1.05f };
+  const float vy[3] = { -(float)r, (float)r * 0.85f, (float)r * 0.85f };
+  polyFill(c, cx, cy, vx, vy, 3, r, col);
+}
+
+// ❯ 右尖角：两条 1px 斜线，行高 s，总宽 s（与稿子同一算法）。
+inline void caret(NovaCanvas& c, int16_t x, int16_t y, int16_t s, uint16_t col) {
+  for (int16_t i = 0; i < s; i++) {
+    c.fillRect((int16_t)(x + i), (int16_t)(y - (s - 1) + i), 1, 1, col);
+    c.fillRect((int16_t)(x + i), (int16_t)(y + (s - 1) - i), 1, 1, col);
+  }
+}
+
+// ⎿ 转录拐角：竖线 + 折向右
+inline void elbow(NovaCanvas& c, int16_t x, int16_t y, int16_t len, uint16_t col) {
+  vline(c, x, y, len, col);
+  hline(c, x, (int16_t)(y + len), len, col);
+}
+
+// 1px 幽灵描边框
+inline void ghostBox(NovaCanvas& c, int16_t x, int16_t y, int16_t w, int16_t h, uint16_t col) {
+  if (w <= 0 || h <= 0) return;
+  hline(c, x, y, w, col);
+  hline(c, x, (int16_t)(y + h - 1), w, col);
+  vline(c, x, y, h, col);
+  vline(c, (int16_t)(x + w - 1), y, h, col);
+}
+
+// 水平点线：2 亮 2 暗，用作日均参考线与占位槽
+inline void dottedH(NovaCanvas& c, int16_t x, int16_t y, int16_t w, uint16_t col) {
+  for (int16_t i = 0; i < w; i += 4) {
+    const int16_t seg = (int16_t)((i + 2 <= w) ? 2 : (w - i));
+    c.fillRect((int16_t)(x + i), y, seg, 1, col);
+  }
+}
+
+// ── 顶栏 / 页脚 ────────────────────────────────────────────────────────
+// 网络状态文案与配色：阈值与老 drawTopBar 完全一致，但这里单独实现一份——
+// 老路径一个字节都不能动（sim 基线靠它守着），等 P5 删旧主题时再合并。
+inline void netStatus(const NovaState& st, char* buf, size_t cap, uint16_t* col) {
+  const Palette& T = ui::claude::T();
+  uint16_t c = T.muted;
+  if (st.wifiApMode && !st.wifiConnected) {
+    c = T.warn;
+    snprintf(buf, cap, "配网");
+  } else if (st.wifiConnected && st.mqttConnected) {
+    const bool stale = (st.lastMqttRxMs > 0 && st.nowMs > st.lastMqttRxMs &&
+                        (st.nowMs - st.lastMqttRxMs) > 45000);
+    const bool waitingHost = (st.lastMqttRxMs == 0);
+    if (stale) {
+      c = T.warn;
+      uint32_t staleSec = (st.nowMs - st.lastMqttRxMs) / 1000;
+      if (staleSec > 999) staleSec = 999;
+      snprintf(buf, cap, "滞后%us", (unsigned)staleSec);
+    } else if (waitingHost) {
+      c = T.warn;
+      snprintf(buf, cap, "等主机");
+    } else {
+      c = T.ok;
+      snprintf(buf, cap, "在线");
+    }
+  } else if (st.wifiConnected) {
+    c = T.warn;
+    snprintf(buf, cap, "无MQTT");
+  } else {
+    c = T.warn;
+    snprintf(buf, cap, "离线");
+  }
+  if (col) *col = c;
+}
+
+// 22x9 像素电池 + 2x3 正极帽 + 1px 描边；充电时填充转绿、中央留 3 行反色小闪电。
+inline void battery(NovaCanvas& c, int16_t pct, bool usb) {
+  const Palette& T = ui::claude::T();
+  if (pct > 100) pct = 100;
+  const bool low = (pct <= 15);
+  const int16_t bx = (int16_t)(X1 - battW - 2);
+  const int16_t by = battY;
+
+  char pctStr[10];
+  snprintf(pctStr, sizeof(pctStr), "%u%%", (unsigned)pct);
+  drawTextRight(c, fontAscii14(), (int16_t)(bx - battPctGap), battPctBase, pctStr,
+                low ? T.danger : (usb ? T.ok : T.muted), T.bg);
+
+  const uint16_t frame = usb ? T.ok : T.line2;
+  ghostBox(c, bx, by, battW, battH, frame);
+  c.fillRect((int16_t)(bx + battW), (int16_t)(by + battCapOffY), battCapW, battCapH, frame);
+
+  const int16_t innerW = (int16_t)(battW - 4);
+  int16_t fillW = (int16_t)((innerW * pct + 50) / 100);
+  if (fillW < 0) fillW = 0;
+  if (fillW > innerW) fillW = innerW;
+  if (fillW > 0) {
+    c.fillRect((int16_t)(bx + 2), (int16_t)(by + 2), fillW, (int16_t)(battH - 4),
+               low ? T.danger : (usb ? T.ok : T.dim));
+  }
+  if (usb) {
+    const int16_t mx = (int16_t)(bx + 10);
+    c.fillRect(mx, (int16_t)(by + 3), 2, 1, T.bg);
+    c.fillRect((int16_t)(mx - 1), (int16_t)(by + 4), 4, 1, T.bg);
+    c.fillRect(mx, (int16_t)(by + 5), 2, 1, T.bg);
+  }
+}
+
+// 顶栏：时钟 / 严格居中的网络状态 / 电池 / 46px 通栏发丝线。页点在页脚，不在这。
+inline void topBar(NovaCanvas& c, const NovaState& st) {
+  const Palette& T = ui::claude::T();
+  const int16_t ox = burnOffsetX(st.burnInStep);
+  const int16_t oy = burnOffsetY(st.burnInStep);
+  c.fillRect(0, 0, UI_W, (int16_t)(topRule + 1), T.bg);
+
+  char clockBuf[8];
+  snprintf(clockBuf, sizeof(clockBuf), "%02u:%02u", st.hour, st.minute);
+  drawText(c, fontNum24(), (int16_t)(X0 + ox), (int16_t)(clockBase + oy), clockBuf, T.ink, T.bg);
+
+  char netBuf[20];
+  uint16_t netCol = T.muted;
+  netStatus(st, netBuf, sizeof(netBuf), &netCol);
+  const TextMetrics nm = measureText(c, fontCjk14(), netBuf);
+  const int16_t totalW = (int16_t)(2 * netDotR + 1 + netGap + nm.w);
+  const int16_t sx = (int16_t)(CX - totalW / 2 + ox);
+  aaFillCircle(c, (int16_t)(sx + netDotR), (int16_t)(netCy + oy), netDotR, netCol);
+  drawText(c, fontCjk14(), (int16_t)(sx + 2 * netDotR + 1 + netGap),
+           (int16_t)(netTextBase + oy), netBuf, netCol == T.ok ? T.dim : netCol, T.bg);
+
+  battery(c, st.battPct, st.usbPresent);
+  hline(c, 0, (int16_t)(topRule + oy), UI_W, T.line);
+}
+
+// 页脚：6 个页点（当前页 19px 长条）+ 右端签名，三页同一 y 才能翻页零跳动。
+inline void footer(NovaCanvas& c, int activeDot, int totalDots, const char* sig) {
+  const Palette& T = ui::claude::T();
+  int16_t x = X0;
+  for (int i = 0; i < totalDots; i++) {
+    const bool on = (i == activeDot);
+    const int16_t w = on ? footActiveW : footDotW;
+    c.fillRect(x, footDotsY, w, footDotH, on ? T.accent : T.line2);
+    x = (int16_t)(x + w + footGap);
+  }
+  if (sig && sig[0]) {
+    drawTextRight(c, fontAscii14(), X1, footBase, sig, T.muted, T.bg);
+  }
+}
+
+// 眉标：星（或等待三角）+ ASCII 标记 + `· 中文` + 右侧备注
+inline void eyebrow(NovaCanvas& c, const char* tag, const char* zh, const char* note,
+                    uint16_t markCol, bool warnMark) {
+  const Palette& T = ui::claude::T();
+  if (warnMark) {
+    warnTri(c, eyebrowStarX, eyebrowStarY, eyebrowStarR, markCol);
+  } else {
+    star(c, eyebrowStarX, eyebrowStarY, eyebrowStarR, markCol);
+  }
+  int16_t x = (int16_t)(eyebrowTextX);
+  if (tag && tag[0]) {
+    drawText(c, fontAscii14(), x, eyebrowBase, tag, markCol, T.bg);
+    x = (int16_t)(x + measureText(c, fontAscii14(), tag).w + eyebrowSubGap);
+  }
+  if (zh && zh[0]) {
+    char buf[64];
+    snprintf(buf, sizeof(buf), "· %s", zh);
+    drawText(c, fontCjk14(), x, eyebrowBase, buf, T.dim, T.bg);
+  }
+  if (note && note[0]) {
+    drawTextRight(c, fontAscii14(), X1, eyebrowBase, note, T.muted, T.bg);
+  }
+}
+
+// 迁移占位体：新顶栏 + 眉标 + 一行说明 + 新页脚。P2–P4 逐页把 body 换成真内容。
+// 页点下标与 nav 环同序（TOKENS 0 / HOME 1 / QUOTA 2 / RANK 3 / DETAIL 4 / CHAT 5）。
+inline const char* sigForPet(uint8_t petKind) {
+  return (petKind == 1) ? "cc-clawd" : "cc-nova";
+}
+
+inline void stub(NovaCanvas& c, const NovaState& st, int activeDot, const char* tag,
+                 const char* zh) {
+  const Palette& T = ui::claude::T();
+  c.fillRect(0, 0, UI_W, UI_H, T.bg);
+  topBar(c, st);
+  eyebrow(c, tag, zh, "v2.1", T.accent, false);
+  drawTextCentered(c, fontCjk14(), CX, 224, "视觉迁移中", T.muted, T.bg);
+  footer(c, activeDot, 6, sigForPet(settingsGet().petKind));
+}
+
+}  // namespace claude
+
 inline void drawTopBar(NovaCanvas& c, const NovaState& st, int activeDot, int totalDots = 6) {
+  // 值班簿：页点不在顶栏（挪到页脚），所以 activeDot 在这里被忽略，
+  // 调用方在同一帧末尾再调 claude::footer()。
+  if (isClaudeTheme()) {
+    claude::topBar(c, st);
+    return;
+  }
   c.fillRect(0, 0, UI_W, 60, COL_BG);
   const int16_t ox = burnOffsetX(st.burnInStep);
   const int16_t oy = burnOffsetY(st.burnInStep);

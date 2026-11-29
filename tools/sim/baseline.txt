@@ -47,5 +47,11 @@ page_chat_mute a487db14
 page_home_coding cc13f023
 page_home_yawn a5eb1077
 page_home_sleep_zzz a8515181
+page_claude_home 33bbed47
+page_claude_tokens 8374b9ce
+page_claude_quota 9215bac2
+page_claude_rank 79dc9f27
+page_claude_detail e2227cad
+page_claude_chat a0225b89
 page_tokens_local ok
 page_home_stage_local ok

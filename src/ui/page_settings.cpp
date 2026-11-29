@@ -107,8 +107,8 @@ const char* const kPwrLbl[]     = { "自适应", "长续航", "灵动" };
 const uint16_t    kPwrVal[]     = { 0, 1, 2 };
 const char* const kMicGainLbl[] = { "18 dB", "24 dB", "30 dB", "36 dB", "42 dB" };
 const uint16_t    kMicGainVal[] = { 18, 24, 30, 36, 42 };
-const char* const kThemeLbl[] = { "深海原版", "深蓝潮汐" };
-const uint16_t    kThemeVal[] = { 0, 1 };
+const char* const kThemeLbl[] = { "深海原版", "深蓝潮汐", "值班簿" };
+const uint16_t    kThemeVal[] = { 0, 1, 2 };
 const char* const kPetLbl[]   = { "诺瓦", "Clawd" };
 const uint16_t    kPetVal[]   = { 0, 1 };
 
@@ -122,7 +122,7 @@ constexpr ChoiceSet kSets[] = {
   { kHomeLbl,    kHomeVal,    3 },   // 6 默认首页
   { kPwrLbl,     kPwrVal,     3 },   // 7 功耗档
   { kMicGainLbl, kMicGainVal, 5 },   // 8 麦克风增益
-  { kThemeLbl,   kThemeVal,   2 },   // 9 界面风格
+  { kThemeLbl,   kThemeVal,   3 },   // 9 界面风格
   { kPetLbl,     kPetVal,     2 },   // 10 桌面宠物
 };
 

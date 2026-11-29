@@ -729,6 +729,11 @@ void pageRankDrawList(NovaCanvas& c, const NovaState& st) {
 
 void pageRankDraw(NovaCanvas& c, const NovaState& st) {
   s_lastNRows = st.nRows;
+  // 值班簿：P4 换成 14×5 像素砖条。
+  if (ui::isClaudeTheme()) {
+    ui::claude::stub(c, st, 3, "RANK", "编程榜");
+    return;
+  }
   if (ui::isTideTheme()) {
     drawRankTide(c, st);
     return;
