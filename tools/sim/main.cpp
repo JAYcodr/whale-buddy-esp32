@@ -406,10 +406,67 @@ static void mutateClaudeTheme(NovaState& st, NovaSettings& cfg) {
   // 页面内部（页脚签名）走的是 settingsGet()，模拟器里是另一份全局设置，一起同步。
   settingsMut().uiTheme = 2;
   settingsMut().petKind = 1;
+  // 参考图里的主角是 Clawd：主循环默认加载 assets/pets/nova，这里切一次就够。
+  static bool s_clawdRoot = false;
+  if (!s_clawdRoot && nvaPetHasAssets("assets/pets/clawd")) {
+    s_clawdRoot = nvaSwitchRoot("assets/pets/clawd");
+  }
   // 参考图都是「未插电 92%」，这里对齐同一状态，否则电池颜色/闪电标记会和稿子不一致，
   // 差异图里会多出一块假阳性。
   st.usbPresent = false;
   st.battPct = 92;
+}
+
+// 值班簿主屏三态：数据对齐 ref/home-standby / home-active / home-wait。
+static void mutateClaudeHomeStandby(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTheme(st, cfg);
+  st.run = 0;
+  st.wait = 0;
+  st.sess = 2;
+  st.ctxPct = 42;
+  st.activeModel[0] = '\0';
+  std::strcpy(st.sessTitle, "空闲中");
+  st.lastTool[0] = '\0';
+  std::strcpy(st.msg, "点空白处让克码跑过去");
+}
+
+static void mutateClaudeHomeActive(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTheme(st, cfg);
+  st.run = 1;
+  st.wait = 0;
+  st.sess = 3;
+  st.ctxPct = 62;
+  std::strcpy(st.activeModel, "GPT-6.2 ASTRA");   // 对齐 ref 的大写
+  st.battPct = 78;          // 对齐 ref：插电 78%
+  st.usbPresent = true;
+  st.charging = true;
+  std::strcpy(st.sessTitle, "issue 核查与复盘");
+  std::strcpy(st.lastTool, "bash");
+  std::strcpy(st.msg, "./tools/pio.sh run -e waveshare");
+}
+
+// 审批常态：TTL 15s、已过 3s → 剩 12s，和 ref 上的「12s」对上。
+static void mutateClaudeHomeWait(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTheme(st, cfg);
+  st.run = 1;
+  st.wait = 1;
+  st.sess = 3;
+  st.ctxPct = 81;
+  st.battPct = 64;          // 对齐 ref：未插电 64%
+  std::strcpy(st.sessTitle, "issue 核查与复盘");
+  std::strcpy(st.apTool, "Bash");
+  std::strcpy(st.apReason, "rm -rf recordings/*.wav");
+  st.apTtlMs = 15000;
+  st.apArrivedMs = 6500 - 3000;
+}
+
+// 急态：剩 3s，进度条与倒计时转红。
+static void mutateClaudeHomeWaitUrgent(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeHomeWait(st, cfg);
+  // 用例在 nowMs=12000 时出图：到达 0、TTL 15000 → 剩 3s（claudeTiming 有 nowMs>=apArrivedMs 保护，
+  // 不能靠负数回绕造「已过 12s」）。
+  st.apArrivedMs = 0;
+  st.apTtlMs = 15000;
 }
 
 // 值班簿 Token 页比对用数据：直接取 design-preview/tokens.html 的 DATA.normal，
@@ -716,7 +773,12 @@ int main(int argc, char** argv) {
     { "home_yawn", UiPage::HOME, false, 0, 6500, mutateHomeYawn, nullptr, false, 0, 0, (int8_t)NvaAnimKey::YAWN, 22 },
     { "home_sleep_zzz", UiPage::HOME, false, 0, 6500, mutateHomeSleepZzz, nullptr, false, 0, 0, (int8_t)NvaAnimKey::SLEEP, 18 },
     // 值班簿（CLAUDE）底盘：P1 只验顶栏/眉标/页脚三件套与翻页零跳动。
-    { "claude_home", UiPage::HOME, false, 0, 6500, mutateClaudeTheme, nullptr },
+    { "claude_home", UiPage::HOME, false, 0, 6500, mutateClaudeHomeActive, nullptr, false, 0, 0,
+      (int8_t)NvaAnimKey::CODING, 6 },
+    { "claude_home_standby", UiPage::HOME, false, 0, 6500, mutateClaudeHomeStandby, nullptr, false, 0,
+      0, (int8_t)NvaAnimKey::IDLE, 4 },
+    { "claude_approval", UiPage::HOME, true, 0, 6500, mutateClaudeHomeWait, nullptr },
+    { "claude_approval_urgent", UiPage::HOME, true, 0, 12000, mutateClaudeHomeWaitUrgent, nullptr },
     { "claude_tokens", UiPage::TOKENS, false, 0, 6500, mutateClaudeTokensIdle, nullptr },
     { "claude_tokens_intro", UiPage::TOKENS, false, 0, 6500, mutateClaudeTokensIntro, nullptr },
     { "claude_tokens_selected", UiPage::TOKENS, false, 0, 6500, mutateClaudeTokensSelected,
@@ -766,6 +828,10 @@ int main(int argc, char** argv) {
     std::fprintf(manifest, "page_%s %08x\n", cs.name, h);
     std::printf("wrote %s\n", path.c_str());
   }
+
+  // 值班簿的 case 把 nva 资源根切到了 Clawd；后面的局部重绘/AOD 契约用例按 Nova 写，
+  // 这里还原，避免「换了角色导致包围盒变化」的假阳性。
+  if (nvaPetHasAssets("assets/pets/nova")) nvaSwitchRoot("assets/pets/nova");
 
   // page_tokens_local：局部重绘契约 —— pageTokensDrawStage() 不许碰
   // pageTokensStageRect() 之外的像素。做法：整屏填哨兵，再局部重绘；
@@ -988,6 +1054,8 @@ int main(int argc, char** argv) {
     st.activeModel[0] = '\0';
     st.msg[0] = '\0';
     NovaSettings cfg;
+    cfg.uiTheme = 0;                      // 这个用例按 OCEAN 写，别继承上一个 case 的主题
+    ui::setActiveTheme(ui::UiTheme::OCEAN);
     nav.setPage(UiPage::HOME);
     nvaSetState(NvaAnimKey::SLEEP, false, true);
     for (int i = 0; i < 6; i++) nvaTick(6500u + (uint32_t)i * 120u);
@@ -1541,6 +1609,115 @@ int main(int argc, char** argv) {
       std::fclose(manifest);
       return 1;
     }
+  }
+
+  // claude_approval_bar：值班簿审批页的倒计时条是唯一每帧在动的区域，
+  // 每帧只重画/推送 pageApprovalBarRect() 那一条，变化必须全部落在里面。
+  {
+    NovaState st;
+    populateSample(st);
+    NovaSettings cfg;
+    cfg.uiTheme = 2;
+    ui::setActiveTheme(ui::UiTheme::CLAUDE);
+    st.approvalActive = true;
+    std::strcpy(st.apId, "ap_test");
+    std::strcpy(st.apTool, "Bash");
+    std::strcpy(st.apReason, "rm -rf recordings/*.wav");
+    std::strcpy(st.sessTitle, "issue 核查与复盘");
+    st.apTtlMs = 15000;
+    st.apArrivedMs = 6500;
+    nav.setPage(UiPage::HOME);
+    nav.draw(canvas, st, cfg, 0, 6500);
+
+    uint16_t* fb = canvas.getFramebuffer();
+    std::vector<uint16_t> before(fb, fb + (size_t)UI_W * UI_H);
+    bool ok = true;
+    for (uint32_t t = 6566; t <= 8100 && ok; t += 66) {
+      pageApprovalDrawBar(canvas, st, t);
+      const ui::Rect r = pageApprovalBarRect();
+      for (int y = 0; y < UI_H && ok; y++) {
+        for (int x = 0; x < UI_W; x++) {
+          const size_t idx = (size_t)y * UI_W + x;
+          if (fb[idx] == before[idx]) continue;
+          if (x < r.x || x >= r.x + r.w || y < r.y || y >= r.y + r.h) {
+            std::printf("claude_approval_bar: (%d,%d) changed outside bar rect at %ums\n",
+                        x, y, (unsigned)t);
+            ok = false;
+            break;
+          }
+        }
+      }
+      before.assign(fb, fb + (size_t)UI_W * UI_H);
+    }
+    if (!ok) {
+      std::fclose(manifest);
+      return 1;
+    }
+    std::fprintf(manifest, "claude_approval_bar ok\n");
+  }
+
+  // claude_home_stage_local：值班簿主屏舞台增量契约 —— 跑动/尘土期间，舞台每帧重画的
+  // 变化必须全部落在它返回的脏矩形里（漏报 = 真机残留）。地平线归 chrome，不许被舞台碰。
+  {
+    NovaState st;
+    populateSample(st);
+    st.run = 0;
+    st.wait = 0;
+    NovaSettings cfg;
+    cfg.uiTheme = 2;
+    ui::setActiveTheme(ui::UiTheme::CLAUDE);
+    nav.setPage(UiPage::HOME);
+    pageHomeOnEnter(0);
+    nvaSetState(NvaAnimKey::IDLE, false, true);
+    for (int i = 0; i < 4; i++) nvaTick(6500u + (uint32_t)i * 120u);
+
+    uint16_t* fb = canvas.getFramebuffer();
+    nav.draw(canvas, st, cfg, 0, 6500);
+    std::vector<uint16_t> before(fb, fb + (size_t)UI_W * UI_H);
+
+    pageHomeTap(300, 200, st);            // 点舞台空白 → 碎步跑过去 + 落地尘土
+    std::vector<ui::Rect> seen;
+    bool ok = true;
+    for (int f = 1; f <= 40 && ok; f++) {
+      st.nowMs = 6500u + (uint32_t)f * 33u;
+      int16_t dx = 0, dy = 0, dw = 0, dh = 0;
+      pageHomeDrawStage(canvas, st, cfg, (uint32_t)f, &dx, &dy, &dw, &dh);
+      if (dw <= 0 || dh <= 0) {
+        std::printf("claude_home_stage_local: empty dirty rect at frame %d\n", f);
+        ok = false;
+        break;
+      }
+      if (dy < 76 || dy + dh > 297) {
+        std::printf("claude_home_stage_local: dirty rect out of stage bounds (%d,%d %dx%d)\n",
+                    dx, dy, dw, dh);
+        ok = false;
+        break;
+      }
+      seen.push_back({ dx, dy, dw, dh });
+      for (int y = 0; y < UI_H && ok; y++) {
+        for (int x = 0; x < UI_W; x++) {
+          const size_t idx = (size_t)y * UI_W + x;
+          if (fb[idx] == before[idx]) continue;
+          bool in = false;
+          for (const ui::Rect& r : seen) {
+            if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) { in = true; break; }
+          }
+          if (!in) {
+            std::printf("claude_home_stage_local: (%d,%d) changed outside dirty rects at frame %d\n",
+                        x, y, f);
+            ok = false;
+            break;
+          }
+        }
+      }
+      before.assign(fb, fb + (size_t)UI_W * UI_H);
+      if (seen.size() > 64) seen.erase(seen.begin());
+    }
+    if (!ok) {
+      std::fclose(manifest);
+      return 1;
+    }
+    std::fprintf(manifest, "claude_home_stage_local ok\n");
   }
 
   std::fclose(manifest);

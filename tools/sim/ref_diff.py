@@ -31,8 +31,9 @@ SIM_DIR = ROOT / "tools" / "sim" / "out"
 
 # 参考图 → 模拟器 case 名。价值在于「同一个状态」：改设计时先看这张表对不对。
 REF2SIM = {
-    "home-standby": "page_home",
-    "home-wait": "page_approval",
+    "home-standby": "page_claude_home_standby",
+    "home-active": "page_claude_home",
+    "home-wait": "page_claude_approval",
     "tokens-normal": "page_claude_tokens",
     "tokens-selected": "page_claude_tokens_selected",
     "tokens-intro": "page_claude_tokens_intro",
@@ -50,6 +51,14 @@ IGNORE_RECTS = [
     (262, 18, 68, 28),   # 92% 百分比文字
 ]
 
+# 逐张参考图额外的忽略区。主屏舞台里固件放的是真 nva 精灵（和稿子的定格 PNG 不是同一张图），
+# 艺术差异会把整页差异率顶到 15%+，掩盖坐标漂移；所以只比舞台以外的排版，
+# 地平线（y=296）留在比对范围内。
+REF_IGNORE = {
+    "home-standby": [(0, 76, 368, 220)],
+    "home-active": [(0, 76, 368, 220)],
+}
+
 # 差异热点用行/列直方图定位，便于一眼看出是整体偏移还是局部漏画。
 HOTSPOTS = 3
 
@@ -61,7 +70,7 @@ def load_flat(path, size):
     return im
 
 
-def diff_pair(ref_path, sim_path, size, tol):
+def diff_pair(ref_path, sim_path, size, tol, extra_ignore=None):
     ref = load_flat(ref_path, size)
     sim = load_flat(sim_path, size)
     rp, sp = ref.load(), sim.load()
@@ -70,8 +79,9 @@ def diff_pair(ref_path, sim_path, size, tol):
     diffs = 0
     row_hits = [0] * size[1]
     col_hits = [0] * size[0]
+    ignore_all = list(IGNORE_RECTS) + list(extra_ignore or [])
     def ignored(x, y):
-        for ix, iy, iw, ih in IGNORE_RECTS:
+        for ix, iy, iw, ih in ignore_all:
             if ix <= x < ix + iw and iy <= y < iy + ih:
                 return True
         return False
@@ -147,7 +157,8 @@ def main():
         if not sim_path.exists():
             skipped.append(f"{ref_name}<-{sim_name}")
             continue
-        ref, sim, mask, ratio, rows, cols = diff_pair(ref_path, sim_path, size, args.tol)
+        ref, sim, mask, ratio, rows, cols = diff_pair(ref_path, sim_path, size, args.tol,
+                                                     REF_IGNORE.get(ref_name))
         rows_b = top_bands(rows, HOTSPOTS)
         cols_b = top_bands(cols, HOTSPOTS)
         flag = "OK  " if ratio < 0.05 else ("WARN" if ratio < 0.15 else "BAD ")

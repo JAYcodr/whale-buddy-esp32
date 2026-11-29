@@ -80,6 +80,10 @@ void pageHomeSetContinuousMove(uint8_t mode);  // 0=none, 1=crab_walk, 2=happy_r
 void pageHomeBookmarkAdvance(const NovaState& st, bool advanceChoreo);
 uint8_t pageHomeChoreoIdx();
 void pageHomeShowBubble(const char* txt, uint32_t durMs, uint32_t nowMs);
+// 审批结论回执：审批页点完立刻关掉，回执只能落在主屏会话行（值班簿主题）。
+void pageHomeSetDecision(const char* text, uint8_t kind, uint32_t nowMs);
+// 回执到点自清；返回 true 的那一帧调用方要整帧重绘，否则旧回执会一直挂在会话行。
+bool pageHomeTakeDecisionExpired(uint32_t nowMs);
 UiAction pageHomeTap(int16_t x, int16_t y, const NovaState& st);
 void pageHomeOnEnter(uint32_t nowMs);
 void pageHomeOnExit();

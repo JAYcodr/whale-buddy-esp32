@@ -47,7 +47,10 @@ page_chat_mute a487db14
 page_home_coding cc13f023
 page_home_yawn a5eb1077
 page_home_sleep_zzz a8515181
-page_claude_home 3f556b3f
+page_claude_home ca124139
+page_claude_home_standby 5bf80d29
+page_claude_approval 0828bc86
+page_claude_approval_urgent d254f625
 page_claude_tokens 4c485972
 page_claude_tokens_intro 67b53175
 page_claude_tokens_selected 9447e468
@@ -61,3 +64,5 @@ claude_tokens_damage ok
 claude_tokens_anim ok
 claude_tokens_damage_tap ok
 page_home_stage_local ok
+claude_approval_bar ok
+claude_home_stage_local ok

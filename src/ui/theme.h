@@ -575,6 +575,15 @@ inline void dottedH(NovaCanvas& c, int16_t x, int16_t y, int16_t w, uint16_t col
   }
 }
 
+// 右对齐：按「笔位推进宽度」对齐，和稿子 text(...,'right') 同义。
+// 共享的 drawTextRight 是按墨迹右缘对齐，遇到右侧带负边距的字形（A / X 这类）会差 1px；
+// 老主题不能动，所以值班簿用自己这一个。
+inline void textRight(NovaCanvas& c, const AaFont* font, int16_t rightX, int16_t baselineY,
+                      const char* s, uint16_t fg, uint16_t bg) {
+  if (!s || !s[0]) return;
+  drawText(c, font, (int16_t)(rightX - (int16_t)textAdvance(c, font, s)), baselineY, s, fg, bg);
+}
+
 // ── 顶栏 / 页脚 ────────────────────────────────────────────────────────
 // 网络状态文案与配色：阈值与老 drawTopBar 完全一致，但这里单独实现一份——
 // 老路径一个字节都不能动（sim 基线靠它守着），等 P5 删旧主题时再合并。
@@ -621,8 +630,8 @@ inline void battery(NovaCanvas& c, int16_t pct, bool usb, int16_t dx = 0, int16_
 
   char pctStr[10];
   snprintf(pctStr, sizeof(pctStr), "%u%%", (unsigned)pct);
-  drawTextRight(c, fontAscii14(), (int16_t)(bx - battPctGap), (int16_t)(battPctBase + dy), pctStr,
-                low ? T.danger : (usb ? T.ok : T.muted), T.bg);
+  textRight(c, fontAscii14(), (int16_t)(bx - battPctGap), (int16_t)(battPctBase + dy), pctStr,
+            low ? T.danger : (usb ? T.ok : T.muted), T.bg);
 
   const uint16_t frame = usb ? T.ok : T.line2;
   ghostBox(c, bx, by, battW, battH, frame);
@@ -682,7 +691,7 @@ inline void footer(NovaCanvas& c, int activeDot, int totalDots, const char* sig,
     x = (int16_t)(x + w + footGap);
   }
   if (sig && sig[0]) {
-    drawTextRight(c, fontAscii14(), (int16_t)(X1 + dx), (int16_t)(footBase + dy), sig, T.muted, T.bg);
+    textRight(c, fontAscii14(), (int16_t)(X1 + dx), (int16_t)(footBase + dy), sig, T.muted, T.bg);
   }
 }
 
@@ -707,8 +716,8 @@ inline void eyebrow(NovaCanvas& c, const char* tag, const char* zh, const char* 
     drawText(c, fontCjk14(), x, (int16_t)(eyebrowBase + dy), buf, T.dim, T.bg);
   }
   if (note && note[0]) {
-    drawTextRight(c, noteFont ? noteFont : fontAscii14(), (int16_t)(X1 + dx),
-                  (int16_t)(eyebrowBase + dy), note, T.muted, T.bg);
+    textRight(c, noteFont ? noteFont : fontAscii14(), (int16_t)(X1 + dx),
+              (int16_t)(eyebrowBase + dy), note, T.muted, T.bg);
   }
 }
 

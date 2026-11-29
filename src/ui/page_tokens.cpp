@@ -765,9 +765,9 @@ void tokDrawHero(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy) {
   } else {
     snprintf(tag, sizeof(tag), "今日 · %s", d.date[0] ? d.date : "--");
   }
-  ui::drawTextRight(c, ui::fontCjk14(), (int16_t)(cl::X1 + ox),
-                    (int16_t)(cl::tokHeroBase - 18 + oy), tag,
-                    sel ? T.accentInk : T.muted, T.bg);
+  cl::textRight(c, ui::fontCjk14(), (int16_t)(cl::X1 + ox),
+                (int16_t)(cl::tokHeroBase - 18 + oy), tag,
+                sel ? T.accentInk : T.muted, T.bg);
 
   char fnum[16];
   const char* funit = "";
@@ -1248,8 +1248,8 @@ void tokDrawReadout(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy) 
   }
   ui::drawText(c, ui::fontCjk14(), (int16_t)(cl::X0 + 12 + ox),
                (int16_t)(cl::tokReadoutBase + oy), left, leftCol, T.bg);
-  ui::drawTextRight(c, ui::fontCjk14(), (int16_t)(cl::X1 + ox),
-                    (int16_t)(cl::tokReadoutBase + oy), right, rightCol, T.bg);
+  cl::textRight(c, ui::fontCjk14(), (int16_t)(cl::X1 + ox),
+                (int16_t)(cl::tokReadoutBase + oy), right, rightCol, T.bg);
 }
 
 void tokDrawEmpty(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy) {

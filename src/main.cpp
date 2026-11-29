@@ -1280,6 +1280,7 @@ void uiTaskFn(void*) {
           oneShotActive = true;
           oneShotSafetyEndMs = nowMs + 13500u;
           nvaSetState(oneShotKey, true, true);
+          pageHomeSetDecision("已批准执行 · 继续运行", 0, nowMs);
           playPetSfx(SfxKind::ACCEPT, cfg.soundPct);
           playTransition(TransKind::POP_OUT, 170);
           break;
@@ -1293,6 +1294,7 @@ void uiTaskFn(void*) {
           oneShotActive = true;
           oneShotSafetyEndMs = nowMs + 8500u;
           nvaSetState(oneShotKey, true, true);
+          pageHomeSetDecision("已拒绝拦截 · 已回报宿主", 1, nowMs);
           playPetSfx(SfxKind::DENY, cfg.soundPct);
           playTransition(TransKind::POP_OUT, 170);
           break;
@@ -1306,6 +1308,7 @@ void uiTaskFn(void*) {
           oneShotActive = true;
           oneShotSafetyEndMs = nowMs + 13500u;
           nvaSetState(oneShotKey, true, true);
+          pageHomeSetDecision("已转交电脑端确认", 2, nowMs);
           playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
           playTransition(TransKind::POP_OUT, 170);
           break;
@@ -1998,7 +2001,8 @@ void uiTaskFn(void*) {
         battChanged || powerStateChanged || detailPowerChanged ||
         (!aodActive && st.lastMqttRxMs != lastMqttRxSeen) || isStale != lastStaleFlag ||
         staleBucket != lastStaleShownSec || quotaBucket != lastQuotaBucket ||
-        burnStep != lastBurnStep || curRestPose != lastRestPose) {
+        burnStep != lastBurnStep || curRestPose != lastRestPose ||
+        pageHomeTakeDecisionExpired(nowMs)) {
       lastStateGen      = st.stateGen;
       lastQuotaGen      = st.quotaGen;
       lastRankGen       = st.rankGen;
