@@ -402,10 +402,66 @@ static void mutateTokensEmpty(NovaState& st, NovaSettings&) {
 // 值班簿主题：把 cfg.uiTheme 设成 2，case 循环会在绘制前同步 activeTheme。
 static void mutateClaudeTheme(NovaState& st, NovaSettings& cfg) {
   cfg.uiTheme = 2;
+  cfg.petKind = 1;   // 设计稿页脚签的是 cc-clawd；比对时别让签名变成内容差异
+  // 页面内部（页脚签名）走的是 settingsGet()，模拟器里是另一份全局设置，一起同步。
+  settingsMut().uiTheme = 2;
+  settingsMut().petKind = 1;
   // 参考图都是「未插电 92%」，这里对齐同一状态，否则电池颜色/闪电标记会和稿子不一致，
   // 差异图里会多出一块假阳性。
   st.usbPresent = false;
   st.battPct = 92;
+}
+
+// 值班簿 Token 页比对用数据：直接取 design-preview/tokens.html 的 DATA.normal，
+// 否则 ref_diff 里每一根柱子/每一个数字都不同，差异率没有诊断价值。
+static void seedDesignTokens(NovaState& st) {
+  static constexpr const char* kDates[14] = {
+    "11-16", "11-17", "11-18", "11-19", "11-20", "11-21", "11-22",
+    "11-23", "11-24", "11-25", "11-26", "11-27", "11-28", "11-29"
+  };
+  static constexpr uint64_t kVals[14] = {
+    142000000ULL, 86000000ULL,  61000000ULL,  103000000ULL, 215000000ULL,
+    661000000ULL, 328000000ULL, 94000000ULL,  72000000ULL,  186000000ULL,
+    242000000ULL, 115000000ULL, 58000000ULL,  248000000ULL
+  };
+  st.nTokenDays = 14;
+  for (int i = 0; i < 14; i++) {
+    std::strcpy(st.tokenDays[i].date, kDates[i]);
+    st.tokenDays[i].tokens = kVals[i];
+  }
+  st.tokenTotal = 2611000000ULL;
+  st.tokenAvgOverride = 0;      // 日均按 days 自己算，和稿子同口径
+  st.tokenSpanDays = 14;
+  st.tokenCachePct = 97.4f;
+}
+
+// 入场已结束（t=3000）：画的是常态砖堆 + 站在今日砖顶的 Clawd。
+static void mutateClaudeTokensIdle(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTheme(st, cfg);
+  seedDesignTokens(st);
+  pageTokensOnEnter(6500 - 3000);
+}
+
+// 入场中途（t=520）：几列还在长、Clawd 从右上落下，对应 ref/tokens-intro.png。
+static void mutateClaudeTokensIntro(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTheme(st, cfg);
+  seedDesignTokens(st);
+  pageTokensOnEnter(6500 - 520);   // 与 ref/tokens-intro.png 同一帧（试射 480..540 取差异最小）
+}
+
+// 选中 11-18（6100 万）：对照 ref/tokens-selected.png，跳跃已落地。
+static void mutateClaudeTokensSelected(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTheme(st, cfg);
+  seedDesignTokens(st);
+  pageTokensOnEnter(6500 - 3000);
+  pageTokensTap(78, 300, st, 6500 - 1500);
+}
+
+static void cleanupClaudeTokensSelect() { pageTokensOnEnter(0); }
+
+static void mutateClaudeTokensEmpty(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTheme(st, cfg);
+  st.nTokenDays = 0;
 }
 
 static void mutateAodTime(NovaState& st, NovaSettings&) {
@@ -661,7 +717,11 @@ int main(int argc, char** argv) {
     { "home_sleep_zzz", UiPage::HOME, false, 0, 6500, mutateHomeSleepZzz, nullptr, false, 0, 0, (int8_t)NvaAnimKey::SLEEP, 18 },
     // 值班簿（CLAUDE）底盘：P1 只验顶栏/眉标/页脚三件套与翻页零跳动。
     { "claude_home", UiPage::HOME, false, 0, 6500, mutateClaudeTheme, nullptr },
-    { "claude_tokens", UiPage::TOKENS, false, 0, 6500, mutateClaudeTheme, nullptr },
+    { "claude_tokens", UiPage::TOKENS, false, 0, 6500, mutateClaudeTokensIdle, nullptr },
+    { "claude_tokens_intro", UiPage::TOKENS, false, 0, 6500, mutateClaudeTokensIntro, nullptr },
+    { "claude_tokens_selected", UiPage::TOKENS, false, 0, 6500, mutateClaudeTokensSelected,
+      cleanupClaudeTokensSelect },
+    { "claude_tokens_empty", UiPage::TOKENS, false, 0, 6500, mutateClaudeTokensEmpty, nullptr },
     { "claude_quota", UiPage::QUOTA, false, 0, 6500, mutateClaudeTheme, nullptr },
     { "claude_rank", UiPage::RANK, false, 0, 6500, mutateClaudeTheme, nullptr },
     { "claude_detail", UiPage::DETAIL, false, 0, 6500, mutateClaudeTheme, nullptr },
@@ -714,6 +774,8 @@ int main(int argc, char** argv) {
     NovaState st;
     populateSample(st);
     NovaSettings cfg;
+    cfg.uiTheme = 0;
+    ui::setActiveTheme(ui::UiTheme::OCEAN);
     nav.setPage(UiPage::TOKENS);
     pageTokensOnEnter(6500);
 
@@ -752,6 +814,168 @@ int main(int argc, char** argv) {
       return 1;
     }
     std::fprintf(manifest, "page_tokens_local ok\n");
+  }
+
+  // claude_tokens_damage：值班簿舞台增量契约 —— 先整帧出图，再把时间推进、只重画舞台；
+  // 前后两帧的差异必须全部落在 pageTokensStageDamage() 报过的矩形里。
+  // 漏报一块 = 真机上那块永远停在旧画面（HANDOFF「浮层被局部重绘覆盖」同类坑）。
+  {
+    NovaState st;
+    populateSample(st);
+    NovaSettings cfg;
+    cfg.uiTheme = 2;
+    ui::setActiveTheme(ui::UiTheme::CLAUDE);
+    seedDesignTokens(st);
+    nav.setPage(UiPage::TOKENS);
+    pageTokensOnEnter(6500);
+
+    uint16_t* fb = canvas.getFramebuffer();
+    pageTokensDraw(canvas, st, 6500);
+    std::vector<uint16_t> before(fb, fb + (size_t)UI_W * UI_H);
+
+    const uint32_t kSteps[] = { 6560, 6900, 7060, 7400, 7760, 7900 };
+    bool ok = true;
+    for (uint32_t atMs : kSteps) {
+      pageTokensDrawStage(canvas, st, cfg, atMs);
+      ui::Rect dmg[8];
+      const int nd = pageTokensStageDamage(st, dmg, 8);
+      size_t outside = 0;
+      int firstX = -1, firstY = -1;
+      for (int y = 0; y < UI_H && ok; y++) {
+        for (int x = 0; x < UI_W; x++) {
+          const size_t idx = (size_t)y * UI_W + x;
+          if (fb[idx] == before[idx]) continue;
+          bool in = false;
+          for (int k = 0; k < nd; k++) {
+            if (x >= dmg[k].x && x < dmg[k].x + dmg[k].w &&
+                y >= dmg[k].y && y < dmg[k].y + dmg[k].h) {
+              in = true;
+              break;
+            }
+          }
+          if (!in) {
+            if (outside == 0) { firstX = x; firstY = y; }
+            outside++;
+          }
+        }
+      }
+      if (outside != 0) {
+        std::printf("claude_tokens_damage: %zu pixels changed outside damage rects at %ums "
+                    "(first %d,%d; rects=%d)\n", outside, (unsigned)atMs, firstX, firstY, nd);
+        ok = false;
+        break;
+      }
+      before.assign(fb, fb + (size_t)UI_W * UI_H);
+    }
+    if (!ok) {
+      std::fclose(manifest);
+      return 1;
+    }
+    std::fprintf(manifest, "claude_tokens_damage ok\n");
+  }
+
+  // claude_tokens_anim：入场 970ms 内 IsAnimating 为真，落定后自停；到点才为眨眼再启一次。
+  {
+    NovaState st;
+    populateSample(st);
+    NovaSettings cfg;
+    cfg.uiTheme = 2;
+    ui::setActiveTheme(ui::UiTheme::CLAUDE);
+    seedDesignTokens(st);
+    nav.setPage(UiPage::TOKENS);
+    pageTokensOnEnter(6500);
+
+    pageTokensDraw(canvas, st, 6500);
+    bool introAlwaysAnim = true;
+    bool quietMidIdle = true;
+    bool blinkSeen = false;
+    bool quietAfterBlink = true;
+    for (uint32_t at = 6530; at <= 9000; at += 33) {
+      pageTokensDrawStage(canvas, st, cfg, at);
+      const bool anim = pageTokensIsAnimating(st, cfg, at);
+      const uint32_t t = at - 6500;
+      if (t < 900 && !anim) introAlwaysAnim = false;
+      if (t >= 1200 && t < 1500 && anim) quietMidIdle = false;
+      if (t >= 1550 && t < 1850 && anim) blinkSeen = true;
+      if (t >= 2200 && t < 2400 && anim) quietAfterBlink = false;
+    }
+    if (!introAlwaysAnim || !quietMidIdle || !blinkSeen || !quietAfterBlink) {
+      std::printf("claude_tokens_anim: intro=%d quietMid=%d blink=%d quietAfter=%d\n",
+                  (int)introAlwaysAnim, (int)quietMidIdle, (int)blinkSeen,
+                  (int)quietAfterBlink);
+      std::fclose(manifest);
+      return 1;
+    }
+    std::fprintf(manifest, "claude_tokens_anim ok\n");
+  }
+
+  // claude_tokens_damage_tap：点选后的增量路径 —— 按设备顺序（HUD → 舞台）重画的结果
+  // 必须和「重新整帧画一遍」逐像素一致；相邻两帧的差异也必须落在推屏矩形里。
+  {
+    NovaState st;
+    populateSample(st);
+    NovaSettings cfg;
+    cfg.uiTheme = 2;
+    ui::setActiveTheme(ui::UiTheme::CLAUDE);
+    seedDesignTokens(st);
+    nav.setPage(UiPage::TOKENS);
+    pageTokensOnEnter(6500);
+    pageTokensDraw(canvas, st, 6500);
+
+    uint16_t* fb = canvas.getFramebuffer();
+    for (uint32_t at = 6530; at <= 7900; at += 33) pageTokensDrawStage(canvas, st, cfg, at);
+
+    const size_t fbPx = (size_t)UI_W * UI_H;
+    std::vector<uint16_t> prev(fb, fb + fbPx);
+    std::vector<uint16_t> partial(fbPx);
+    const ui::ThemeSpec& ts = ui::activeThemeSpec();
+    bool ok = true;
+    pageTokensTap(140, 300, st, 7900);   // 点峰值列（11-21）——顺便验峰值标消失的那块
+
+    for (uint32_t at = 7930; at <= 8600 && ok; at += 33) {
+      pageTokensDrawHud(canvas, st);          // 设备顺序：先 HUD
+      pageTokensDrawStage(canvas, st, cfg, at);
+      ui::Rect dmg[8];
+      const int nd = pageTokensStageDamage(st, dmg, 8);
+      partial.assign(fb, fb + fbPx);
+
+      // 1) 增量路径 == 整帧重画
+      pageTokensDraw(canvas, st, at);
+      for (size_t i = 0; i < fbPx; i++) {
+        if (partial[i] == fb[i]) continue;
+        std::printf("claude_tokens_damage_tap: partial != full at %ums pixel (%zu,%zu) "
+                    "%04x vs %04x\n", (unsigned)at, i % UI_W, i / UI_W, partial[i], fb[i]);
+        ok = false;
+        break;
+      }
+      if (!ok) break;
+
+      // 2) 帧间差异 ⊆ 舞台增量 ∪ HUD 两条带
+      for (size_t i = 0; i < fbPx && ok; i++) {
+        if (partial[i] == prev[i]) continue;
+        const int16_t x = (int16_t)(i % UI_W);
+        const int16_t y = (int16_t)(i / UI_W);
+        bool in = ts.tokensHudTopRect.contains(x, y) || ts.tokensHudBotRect.contains(x, y);
+        for (int k = 0; k < nd && !in; k++) {
+          if (x >= dmg[k].x && x < dmg[k].x + dmg[k].w &&
+              y >= dmg[k].y && y < dmg[k].y + dmg[k].h) {
+            in = true;
+          }
+        }
+        if (!in) {
+          std::printf("claude_tokens_damage_tap: %ums pixel (%d,%d) changed outside "
+                      "damage/hud\n", (unsigned)at, x, y);
+          ok = false;
+        }
+      }
+      prev.swap(partial);
+    }
+    if (!ok) {
+      std::fclose(manifest);
+      return 1;
+    }
+    std::fprintf(manifest, "claude_tokens_damage_tap ok\n");
+    pageTokensOnEnter(0);
   }
 
   // page_home_stage_local：主屏舞台局部重绘契约 —— Zzz / 火花 / 气泡 / 防烧屏偏移

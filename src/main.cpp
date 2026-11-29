@@ -2414,8 +2414,19 @@ void uiTaskFn(void*) {
         }
         pageTokensDrawStage(*canvas, st, cfg, nowMs);
         const ui::Rect tr = pageTokensStageRect();
+        // 值班簿有舞台增量表：逐块推真正变过的像素（整屏一次 25–40ms，30fps 撑不住）。
+        ui::Rect dmg[8];
+        const int nd = pageTokensStageDamage(st, dmg, 8);
+        // 按下高亮按整块舞台补画（它只作用于 pressedRect，重叠才动），
+        // 推屏仍按增量块走。
         syncPressAfterDraw(tr);
-        hwDisplayPushRect(tr.x, tr.y, tr.w, tr.h);
+        if (nd > 0) {
+          for (int i = 0; i < nd; i++) {
+            hwDisplayPushRect(dmg[i].x, dmg[i].y, dmg[i].w, dmg[i].h);
+          }
+        } else if (nd < 0) {
+          hwDisplayPushRect(tr.x, tr.y, tr.w, tr.h);
+        }
         lastPushUs = (uint32_t)(esp_timer_get_time() - t0);
         needTokensSettle = false;
         frame++;

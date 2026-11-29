@@ -183,6 +183,11 @@ ui::Rect pageRankListRect();
 ui::Rect pageTokensStageRect();
 ui::Rect pageApprovalBarRect();
 
+// 值班簿 Token 页的舞台增量矩形：返回这一帧真正变过的像素块个数。
+// -1 = 当前主题没有增量表（调用方按 pageTokensStageRect() 整块推）；
+//  0 = 这一帧没变；>0 = out 里前 N 块要逐块推屏。
+int pageTokensStageDamage(const NovaState& st, ui::Rect* out, int maxRects);
+
 bool pageHomeHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSettings& cfg, ui::Rect* out);
 bool pageQuotaHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSettings& cfg, ui::Rect* out);
 bool pageRankHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSettings& cfg, ui::Rect* out);

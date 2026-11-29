@@ -91,6 +91,10 @@ struct TextMetrics {
 };
 
 TextMetrics measureText(NovaCanvas& c, const AaFont* font, const char* s);
+
+// 笔位推进宽度（= 各字形前增值之和）。measureText().w 是墨迹宽度，
+// 两者差左右边距；排版里「数字后面接单位」必须用推进宽度，和设计稿 text() 返回值同义。
+uint16_t textAdvance(NovaCanvas& c, const AaFont* font, const char* s);
 void drawText(NovaCanvas& c, const AaFont* font, int16_t x, int16_t baselineY,
               const char* s, uint16_t fg, uint16_t bg = COL_BG);
 void drawIcon(NovaCanvas& c, const AaIcon& icon, int16_t x, int16_t y, uint16_t fg);
@@ -558,10 +562,15 @@ inline void ghostBox(NovaCanvas& c, int16_t x, int16_t y, int16_t w, int16_t h, 
   vline(c, (int16_t)(x + w - 1), y, h, col);
 }
 
-// 水平点线：2 亮 2 暗，用作日均参考线与占位槽
-inline void dottedH(NovaCanvas& c, int16_t x, int16_t y, int16_t w, uint16_t col) {
-  for (int16_t i = 0; i < w; i += 4) {
-    const int16_t seg = (int16_t)((i + 2 <= w) ? 2 : (w - i));
+// 水平点线：默认 2 亮 2 暗（占位槽）；日均参考线稿子是 setLineDash([2,4])，传 on=2/off=4。
+inline void dottedH(NovaCanvas& c, int16_t x, int16_t y, int16_t w, uint16_t col,
+                    int16_t on = 2, int16_t off = 2) {
+  if (on <= 0 || off < 0) return;
+  const int16_t period = (int16_t)(on + off);
+  if (period <= 0) return;
+  for (int16_t i = 0; i < w; i += period) {
+    int16_t seg = (int16_t)((i + on <= w) ? on : (w - i));
+    if (seg <= 0) break;
     c.fillRect((int16_t)(x + i), y, seg, 1, col);
   }
 }
@@ -602,16 +611,17 @@ inline void netStatus(const NovaState& st, char* buf, size_t cap, uint16_t* col)
 }
 
 // 22x9 像素电池 + 2x3 正极帽 + 1px 描边；充电时填充转绿、中央留 3 行反色小闪电。
-inline void battery(NovaCanvas& c, int16_t pct, bool usb) {
+// dx/dy 跟防烧屏偏移：电池是固定元素里最该挪的那类，别让它钉在原地。
+inline void battery(NovaCanvas& c, int16_t pct, bool usb, int16_t dx = 0, int16_t dy = 0) {
   const Palette& T = ui::claude::T();
   if (pct > 100) pct = 100;
   const bool low = (pct <= 15);
-  const int16_t bx = (int16_t)(X1 - battW - 2);
-  const int16_t by = battY;
+  const int16_t bx = (int16_t)(X1 - battW - 2 + dx);
+  const int16_t by = (int16_t)(battY + dy);
 
   char pctStr[10];
   snprintf(pctStr, sizeof(pctStr), "%u%%", (unsigned)pct);
-  drawTextRight(c, fontAscii14(), (int16_t)(bx - battPctGap), battPctBase, pctStr,
+  drawTextRight(c, fontAscii14(), (int16_t)(bx - battPctGap), (int16_t)(battPctBase + dy), pctStr,
                 low ? T.danger : (usb ? T.ok : T.muted), T.bg);
 
   const uint16_t frame = usb ? T.ok : T.line2;
@@ -655,46 +665,50 @@ inline void topBar(NovaCanvas& c, const NovaState& st) {
   drawText(c, fontCjk14(), (int16_t)(sx + 2 * netDotR + 1 + netGap),
            (int16_t)(netTextBase + oy), netBuf, netCol == T.ok ? T.dim : netCol, T.bg);
 
-  battery(c, st.battPct, st.usbPresent);
+  battery(c, st.battPct, st.usbPresent, ox, oy);
   hline(c, 0, (int16_t)(topRule + oy), UI_W, T.line);
 }
 
 // 页脚：6 个页点（当前页 19px 长条）+ 右端签名，三页同一 y 才能翻页零跳动。
-inline void footer(NovaCanvas& c, int activeDot, int totalDots, const char* sig) {
+// dx/dy 给值页面的防烧屏偏移用（默认 0，P1 的占位体不受影响）。
+inline void footer(NovaCanvas& c, int activeDot, int totalDots, const char* sig,
+                   int16_t dx = 0, int16_t dy = 0) {
   const Palette& T = ui::claude::T();
-  int16_t x = X0;
+  int16_t x = (int16_t)(X0 + dx);
   for (int i = 0; i < totalDots; i++) {
     const bool on = (i == activeDot);
     const int16_t w = on ? footActiveW : footDotW;
-    c.fillRect(x, footDotsY, w, footDotH, on ? T.accent : T.line2);
+    c.fillRect(x, (int16_t)(footDotsY + dy), w, footDotH, on ? T.accent : T.line2);
     x = (int16_t)(x + w + footGap);
   }
   if (sig && sig[0]) {
-    drawTextRight(c, fontAscii14(), X1, footBase, sig, T.muted, T.bg);
+    drawTextRight(c, fontAscii14(), (int16_t)(X1 + dx), (int16_t)(footBase + dy), sig, T.muted, T.bg);
   }
 }
 
 // 眉标：星（或等待三角）+ ASCII 标记 + `· 中文` + 右侧备注
 inline void eyebrow(NovaCanvas& c, const char* tag, const char* zh, const char* note,
-                    uint16_t markCol, bool warnMark) {
+                    uint16_t markCol, bool warnMark, const AaFont* noteFont = nullptr,
+                    int16_t dx = 0, int16_t dy = 0) {
   const Palette& T = ui::claude::T();
   if (warnMark) {
-    warnTri(c, eyebrowStarX, eyebrowStarY, eyebrowStarR, markCol);
+    warnTri(c, (int16_t)(eyebrowStarX + dx), (int16_t)(eyebrowStarY + dy), eyebrowStarR, markCol);
   } else {
-    star(c, eyebrowStarX, eyebrowStarY, eyebrowStarR, markCol);
+    star(c, (int16_t)(eyebrowStarX + dx), (int16_t)(eyebrowStarY + dy), eyebrowStarR, markCol);
   }
-  int16_t x = (int16_t)(eyebrowTextX);
+  int16_t x = (int16_t)(eyebrowTextX + dx);
   if (tag && tag[0]) {
-    drawText(c, fontAscii14(), x, eyebrowBase, tag, markCol, T.bg);
+    drawText(c, fontAscii14(), x, (int16_t)(eyebrowBase + dy), tag, markCol, T.bg);
     x = (int16_t)(x + measureText(c, fontAscii14(), tag).w + eyebrowSubGap);
   }
   if (zh && zh[0]) {
     char buf[64];
     snprintf(buf, sizeof(buf), "· %s", zh);
-    drawText(c, fontCjk14(), x, eyebrowBase, buf, T.dim, T.bg);
+    drawText(c, fontCjk14(), x, (int16_t)(eyebrowBase + dy), buf, T.dim, T.bg);
   }
   if (note && note[0]) {
-    drawTextRight(c, fontAscii14(), X1, eyebrowBase, note, T.muted, T.bg);
+    drawTextRight(c, noteFont ? noteFont : fontAscii14(), (int16_t)(X1 + dx),
+                  (int16_t)(eyebrowBase + dy), note, T.muted, T.bg);
   }
 }
 

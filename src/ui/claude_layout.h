@@ -13,8 +13,11 @@
 namespace ui {
 namespace claude {
 
-constexpr int16_t X0 = UI_SAFE_L;          // 16
-constexpr int16_t X1 = UI_SAFE_R;          // 352
+// 左右栏边距 18px：设计稿三份 HTML 都是 `const W = 368, H = 448, X0 = 18, X1 = 350`，
+// 和平台的 UI_SAFE_L/R（16/352）差 2px。以稿子为准——砖柱、页脚点、签名右缘全靠它对齐，
+// 差这 2px 在 14 列砖柱上会累积成整片差异。
+constexpr int16_t X0 = 18;
+constexpr int16_t X1 = UI_W - 18;          // 350
 constexpr int16_t CX = UI_W / 2;           // 184
 
 // ── 顶栏 ────────────────────────────────────────────────────────────────

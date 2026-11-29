@@ -33,8 +33,9 @@ SIM_DIR = ROOT / "tools" / "sim" / "out"
 REF2SIM = {
     "home-standby": "page_home",
     "home-wait": "page_approval",
-    "tokens-normal": "page_tokens",
-    "tokens-selected": "page_tokens_selected",
+    "tokens-normal": "page_claude_tokens",
+    "tokens-selected": "page_claude_tokens_selected",
+    "tokens-intro": "page_claude_tokens_intro",
     "page-quota": "page_quota",
     "page-rank": "page_rank",
     "page-detail": "page_detail",

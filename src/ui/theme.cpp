@@ -50,14 +50,17 @@ static constexpr ThemeSpec kThemeSpecs[3] = {
   },
   // 值班簿：顶栏压缩到 46px 发丝线，没有滑屏分割线（整屏统一底色）。
   // bgNight 与 bgPrimary 同值——AOD 的纯黑由 main 的 AOD 路径单独接管，不靠主题。
+  // tokensHud* 是「选中日切换」时要重推的两条带：上半 = hero + 副行（92..166，
+  // ruleA 发丝线留在舞台带里），下半 = 读数行（382..418）。
+  // 砖柱/日期由舞台增量矩形自己覆盖，别塞进 HUD。
   {
     UiTheme::CLAUDE,
     "值班簿",
     46,
     0,
     false,
-    { 0, 46,  UI_W, 40 },
-    { 0, 400, UI_W, UI_H - 400 },
+    { 0, 92,  UI_W, 74 },
+    { 0, 382, UI_W, 36 },
     claude::kCarbon.bg,
     claude::kCarbon.bg,
     claude::kCarbon.bg,
@@ -203,6 +206,19 @@ TextMetrics measureText(NovaCanvas& /*c*/, const AaFont* font, const char* s) {
     m.w = (uint16_t)curX;
   }
   return m;
+}
+
+uint16_t textAdvance(NovaCanvas& /*c*/, const AaFont* font, const char* s) {
+  if (!font || !s) return 0;
+  int32_t w = 0;
+  const char* p = s;
+  while (*p) {
+    uint16_t cp = decodeUtf8Cp(p);
+    const AaFont* usedFont = nullptr;
+    const AaGlyph* g = lookupGlyph(font, cp, &usedFont);
+    w += g ? g->xAdv : (font->lineHeight / 2);
+  }
+  return (uint16_t)w;
 }
 
 void drawText(NovaCanvas& c, const AaFont* font, int16_t x, int16_t baselineY,
