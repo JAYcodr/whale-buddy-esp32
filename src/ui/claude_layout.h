@@ -49,25 +49,45 @@ constexpr int16_t footDotW      = 5;
 constexpr int16_t footGap       = 4;
 constexpr int16_t footBase      = 440;
 
-// ── 值班主屏 ────────────────────────────────────────────────────────────
+// ── 值班主屏（home.html 的 L 块）────────────────────────────────────────
 constexpr int16_t stageTop      = 76;
 constexpr int16_t ground        = 296;     // Clawd 脚底线
 constexpr int16_t ledgerLabelBase = 316;
-constexpr int16_t ledgerNumBase   = 354;
+constexpr int16_t ledgerNumBase   = 352;
 constexpr int16_t rule1         = 364;
 constexpr int16_t sessTitleBase = 384;
 constexpr int16_t sessMsgBase   = 406;
 constexpr int16_t rule2         = 416;
 
-// ── Token 砖堆页 ────────────────────────────────────────────────────────
-constexpr int16_t tokHeroBase   = 138;
-constexpr int16_t tokSubBase    = 172;
-constexpr int16_t tokRuleA      = 178;
-constexpr int16_t tokChartTop   = 184;
-constexpr int16_t tokChartBot   = 352;
-constexpr int16_t tokDateBase   = 374;
-constexpr int16_t tokRuleB      = 380;
-constexpr int16_t tokReadoutBase = 406;
+// 审批接管态：命令块 + 双键（拒绝比批准重 32px，重量差是刻意的）
+constexpr int16_t cmdTop        = 80;
+constexpr int16_t cmdBottom     = 292;
+constexpr int16_t cmdLabelBase  = 102;
+constexpr int16_t cmdInnerRule  = 112;
+constexpr int16_t cmdLineBase[3] = { 148, 182, 216 };
+constexpr int16_t cmdHumanBase  = 214;
+constexpr int16_t cmdCountBase  = 262;
+constexpr int16_t cmdBarY       = 277;
+constexpr int16_t cmdBarH       = 5;
+constexpr int16_t btnY          = 302;
+constexpr int16_t btnH          = 48;
+constexpr int16_t btnDenyW      = 174;
+constexpr int16_t btnAllowW     = 142;
+constexpr int16_t btnGap        = 16;
+constexpr int16_t altBase       = 372;     // 「转电脑端处理」
+constexpr int16_t foldRule      = 384;
+constexpr int16_t foldBase      = 404;
+
+// ── Token 砖堆页（tokens.html 的 LD 块，注意已与 v2.1 打磨后的值对齐）──
+// 顶部留 30px 空中走廊：heroBase 130 起，峰值标与站在砖顶的 Clawd 不许顶破发丝线。
+constexpr int16_t tokHeroBase   = 130;
+constexpr int16_t tokSubBase    = 158;
+constexpr int16_t tokRuleA      = 168;
+constexpr int16_t tokChartTop   = 198;
+constexpr int16_t tokChartBot   = 350;
+constexpr int16_t tokDateBase   = 371;
+constexpr int16_t tokRuleB      = 384;
+constexpr int16_t tokReadoutBase = 410;
 
 }  // namespace claude
 }  // namespace ui
