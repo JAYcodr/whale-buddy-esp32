@@ -34,6 +34,31 @@ struct ChatOps {
   bool     (*hitRect)(int16_t x, int16_t y, const NovaState& st, ui::Rect* out);
 };
 
+struct TokensOps {
+  void     (*onEnter)(uint32_t nowMs);
+  bool     (*isAnimating)(const NovaState& st, const NovaSettings& cfg, uint32_t nowMs);
+  void     (*draw)(NovaCanvas& c, const NovaState& st, uint32_t nowMs);
+  void     (*drawStage)(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, uint32_t nowMs);
+  void     (*drawHud)(NovaCanvas& c, const NovaState& st);
+  UiAction (*tap)(int16_t x, int16_t y, const NovaState& st, uint32_t nowMs);
+  bool     (*hitRect)(int16_t x, int16_t y, const NovaState& st, ui::Rect* out);
+  ui::Rect (*stageRect)();
+  int      (*stageDamage)(const NovaState& st, ui::Rect* out, int maxRects);
+  void     (*onExit)();
+  void     (*onThemeChange)();
+};
+
+struct HomeOps {
+  void     (*draw)(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, uint32_t frame);
+  void     (*drawStage)(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, uint32_t frame,
+                        int16_t* outX, int16_t* outY, int16_t* outW, int16_t* outH);
+  ui::Rect (*dockHitRect)(const NovaState& st);
+  void     (*stageHitBounds)(int16_t oy, int16_t* outTop, int16_t* outBot, int16_t* outPetTop);
+  void     (*setDecision)(const char* text, uint8_t kind, uint32_t nowMs);
+  bool     (*takeDecisionExpired)(uint32_t nowMs);
+  void     (*onThemeChange)();
+};
+
 const RankOps& rankOpsOcean();
 const RankOps& rankOpsTide();
 const RankOps& rankOpsClaude();
@@ -45,6 +70,14 @@ const SettingsOps& settingsOpsClaude();
 const ChatOps& chatOpsOcean();
 const ChatOps& chatOpsTide();
 const ChatOps& chatOpsClaude();
+
+const TokensOps& tokensOpsOcean();
+const TokensOps& tokensOpsTide();
+const TokensOps& tokensOpsClaude();
+
+const HomeOps& homeOpsOcean();
+const HomeOps& homeOpsTide();
+const HomeOps& homeOpsClaude();
 
 inline const RankOps& rankOps(UiTheme t) {
   switch (t) {
@@ -67,6 +100,22 @@ inline const ChatOps& chatOps(UiTheme t) {
     case UiTheme::TIDE:   return chatOpsTide();
     case UiTheme::CLAUDE: return chatOpsClaude();
     default:              return chatOpsOcean();
+  }
+}
+
+inline const TokensOps& tokensOps(UiTheme t) {
+  switch (t) {
+    case UiTheme::TIDE:   return tokensOpsTide();
+    case UiTheme::CLAUDE: return tokensOpsClaude();
+    default:              return tokensOpsOcean();
+  }
+}
+
+inline const HomeOps& homeOps(UiTheme t) {
+  switch (t) {
+    case UiTheme::TIDE:   return homeOpsTide();
+    case UiTheme::CLAUDE: return homeOpsClaude();
+    default:              return homeOpsOcean();
   }
 }
 

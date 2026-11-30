@@ -1,0 +1,162 @@
+#include "ui/themes/theme_ops.h"
+#include "ui/themes/tokens_shared.h"
+#include "ui/tide_palette.h"
+
+#include <stdio.h>
+
+namespace ui::themes {
+
+using namespace ui::themes::tokens_shared;
+
+namespace {
+
+constexpr int16_t TIDE_HUD_TOP_BOT  = 166;
+constexpr int16_t TIDE_FOOT_LINE_Y  = 356;
+
+void drawWhaleSchoolTide(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg,
+                         uint32_t nowMs) {
+  c.fillRect(0, kPushTop, UI_W, kPushH, ui::tide::BG_TEAL);
+  if (st.nTokenDays == 0) return;
+
+  TokensState& ts = tokensState();
+  const uint64_t maxV = findMaxDayTokens(st);
+  const float bobScale = computeBobScale(st, cfg, nowMs);
+  const uint8_t n = (st.nTokenDays > MAX_TOKEN_DAYS) ? MAX_TOKEN_DAYS : st.nTokenDays;
+  if (ts.selIdx >= (int)n) ts.selIdx = -1;
+
+  const uint16_t fishCol = ui::blend565(ui::tide::BG_TEAL, ui::tide::WHITE, 232);
+
+  for (uint8_t i = 0; i < n; i++) {
+    const bool isToday = (i == (uint8_t)(n - 1));
+    const bool isPeak  = (st.tokenDays[i].tokens == maxV);
+    const float selT   = whaleSelT(i, nowMs);
+    const bool inverted = (ts.selIdx >= 0) ? (ts.selIdx == (int)i) : isToday;
+    const uint16_t col   = inverted ? ui::tide::SURF_DARK : fishCol;
+    const uint16_t eyeCol = inverted ? ui::tide::WHITE : ui::tide::BG_TEAL;
+
+    WhaleGeom g = computeWhaleGeom(st, i, maxV, nowMs, bobScale);
+    const float sc = whalePulseScale(i, nowMs);
+    g.w *= sc;
+    g.h *= sc;
+    drawWhale(c, g, col, isToday, isPeak, selT, eyeCol, true);
+  }
+}
+
+void drawTokensHudTide(NovaCanvas& c, const NovaState& st) {
+  const uint16_t bg  = ui::tide::BG_TEAL;
+  const uint16_t dim = ui::tide::dimOn(bg);
+  c.fillRect(0, 38, UI_W, TIDE_HUD_TOP_BOT - 38, bg);
+
+  if (st.nTokenDays == 0) {
+    ui::drawTextCentered(c, ui::fontCjk16(), UI_W / 2, 92, "暂未收到 Token 统计",
+                         ui::tide::WHITE, bg);
+    ui::drawTextCentered(c, ui::fontCjk14(), UI_W / 2, 122, "等待宿主端推送每日鲸群用量",
+                         dim, bg);
+    return;
+  }
+
+  TokensState& ts = tokensState();
+  const uint8_t n = (st.nTokenDays > MAX_TOKEN_DAYS) ? MAX_TOKEN_DAYS : st.nTokenDays;
+  if (ts.selIdx >= (int)n) ts.selIdx = -1;
+  const uint64_t maxV = findMaxDayTokens(st);
+  const int showIdx = (ts.selIdx >= 0) ? ts.selIdx : ((int)n - 1);
+  const TokenDay& focusDay = st.tokenDays[showIdx];
+
+  char dateLbl[32];
+  snprintf(dateLbl, sizeof(dateLbl), "%s · %s",
+           focusDay.date[0] ? focusDay.date : "--",
+           (ts.selIdx >= 0) ? "选中用量" : "今日消耗");
+  ui::drawText(c, ui::fontCjk14(), UI_SAFE_L, 62, dateLbl, dim, bg);
+
+  char tag[16];
+  bool peakTag = (focusDay.tokens == maxV && maxV > 0);
+  if (peakTag) snprintf(tag, sizeof(tag), "PEAK");
+  else if (ts.selIdx >= 0) snprintf(tag, sizeof(tag), "%s", focusDay.date[0] ? focusDay.date : "--");
+  else snprintf(tag, sizeof(tag), "TODAY");
+  ui::TextMetrics tm = ui::measureText(c, ui::fontAscii14(), tag);
+  const int16_t tagW = (int16_t)(tm.w + 18);
+  const int16_t tagX = (int16_t)(UI_SAFE_R - tagW);
+  c.fillRect(tagX, 46, tagW, 24, ui::tide::SURF_DARK);
+  ui::drawTextCenteredInRect(c, ui::fontAscii14(), { tagX, 46, tagW, 24 },
+                             tag, ui::tide::WHITE, ui::tide::SURF_DARK);
+
+  char heroNum[24];
+  const char* heroUnit = "";
+  formatTokenCompact(focusDay.tokens, heroNum, sizeof(heroNum), &heroUnit);
+  ui::drawText(c, ui::fontNum92(), UI_SAFE_L, 144, heroNum, ui::tide::WHITE, bg);
+  if (heroUnit[0]) {
+    ui::TextMetrics nm = ui::measureText(c, ui::fontNum92(), heroNum);
+    ui::drawText(c, ui::fontCjk16(), (int16_t)(UI_SAFE_L + nm.w + 8), 140,
+                 heroUnit, dim, bg);
+  }
+}
+
+void drawTokensFootTide(NovaCanvas& c, const NovaState& st) {
+  const uint16_t bg  = ui::tide::BG_TEAL;
+  const uint16_t dim = ui::tide::dimOn(bg);
+  c.fillRect(0, TIDE_FOOT_LINE_Y - 2, UI_W, UI_H - (TIDE_FOOT_LINE_Y - 2), bg);
+  c.fillRect(0, TIDE_FOOT_LINE_Y, UI_W, 2, ui::tide::TEAL_LINE);
+
+  const uint8_t n = (st.nTokenDays > MAX_TOKEN_DAYS) ? MAX_TOKEN_DAYS : st.nTokenDays;
+  uint64_t avgV = st.tokenAvgOverride;
+  if (avgV == 0 && n > 0) {
+    uint64_t sum = 0;
+    for (uint8_t i = 0; i < n; i++) sum += st.tokenDays[i].tokens;
+    avgV = sum / n;
+  }
+
+  char avgStr[24];
+  const char* avgUnit = "";
+  formatTokenCompact(avgV, avgStr, sizeof(avgStr), &avgUnit);
+
+  char avgLine[48];
+  snprintf(avgLine, sizeof(avgLine), "日均 %s%s", avgStr, avgUnit);
+  char cacheLine[32];
+  snprintf(cacheLine, sizeof(cacheLine), "缓存 %.1f%%", st.tokenCachePct);
+
+  ui::drawText(c, ui::fontCjk16(), UI_SAFE_L, 396, avgLine, ui::tide::WHITE, bg);
+  ui::drawTextRight(c, ui::fontCjk16(), UI_SAFE_R, 396, cacheLine, ui::tide::WHITE, bg);
+
+  const TokensState& ts = tokensState();
+  char hint[64];
+  if (ts.selIdx >= 0) {
+    snprintf(hint, sizeof(hint), "已选 %s · 再点恢复今日",
+             st.tokenDays[ts.selIdx].date[0] ? st.tokenDays[ts.selIdx].date : "--");
+  } else {
+    snprintf(hint, sizeof(hint), "%u 条鲸一起游 · 点鲸鱼看精确用量", (unsigned)n);
+  }
+  ui::drawText(c, ui::fontCjk14(), UI_SAFE_L, 424, hint, dim, bg);
+}
+
+void drawTokensTide(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
+  c.fillScreen(ui::tide::BG_TEAL);
+  ui::tide::drawTopStrip(c, st, 0, ui::tide::BG_TEAL);
+  drawTokensHudTide(c, st);
+  drawWhaleSchoolTide(c, st, settingsGet(), nowMs);
+  drawTokensFootTide(c, st);
+}
+
+void drawHudTide(NovaCanvas& c, const NovaState& st) {
+  drawTokensHudTide(c, st);
+  drawTokensFootTide(c, st);
+}
+
+const TokensOps kTideTokensOps = {
+  whaleOnEnter,
+  whaleIsAnimating,
+  drawTokensTide,
+  drawWhaleSchoolTide,
+  drawHudTide,
+  whaleTap,
+  whaleHitRect,
+  whaleStageRect,
+  whaleStageDamage,
+  whaleOnExit,
+  whaleOnThemeChange,
+};
+
+}  // namespace
+
+const TokensOps& tokensOpsTide() { return kTideTokensOps; }
+
+}  // namespace ui::themes
