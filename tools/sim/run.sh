@@ -5,7 +5,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 OUT_DIR="$ROOT/tools/sim/out"
-BUILD_DIR="$ROOT/tools/sim/build"
+EXTRA_FLAGS=()
+if [ "${NOVA_SIM_ASAN:-0}" = "1" ]; then
+  BUILD_DIR="$ROOT/tools/sim/build/asan"
+  EXTRA_FLAGS=(-g -fsanitize=address,undefined -fno-omit-frame-pointer)
+else
+  BUILD_DIR="$ROOT/tools/sim/build"
+fi
 mkdir -p "$OUT_DIR" "$BUILD_DIR"
 
 GFX_SRC="$ROOT/lib/GFX_Library_for_Arduino/src"
@@ -13,10 +19,10 @@ AAFONT_CPP="$ROOT/src/ui/aafont_data.cpp"
 AAFONT_O="$BUILD_DIR/aafont_data.o"
 
 if [ ! -f "$AAFONT_O" ] || [ "$AAFONT_CPP" -nt "$AAFONT_O" ]; then
-  clang++ -std=c++17 -O2 -funsigned-char -DNOVA_HOST_SIM -I"$ROOT/src" -c "$AAFONT_CPP" -o "$AAFONT_O"
+  clang++ -std=c++17 -O2 -funsigned-char ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} -DNOVA_HOST_SIM -I"$ROOT/src" -c "$AAFONT_CPP" -o "$AAFONT_O"
 fi
 
-clang++ -std=c++17 -O2 -funsigned-char -DNOVA_HOST_SIM \
+clang++ -std=c++17 -O2 -funsigned-char ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} -DNOVA_HOST_SIM \
   -I"$ROOT/tools/sim/compat" \
   -I"$ROOT/src" \
   -I"$GFX_SRC" \

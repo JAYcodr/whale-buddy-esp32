@@ -27,5 +27,9 @@ struct TransPillOpts {
 };
 
 bool transBuffers(uint16_t** from, uint16_t** to);
+// 合成单个归一化进度 u∈[0,1] 的转场帧到 canvas；真机循环与主机模拟器共用。
+void transComposeFrame(Arduino_Canvas& canvas, const uint16_t* from, const uint16_t* to,
+                       TransKind kind, float u, const TransPillOpts* pills = nullptr,
+                       bool copyFixedBand = true);
 void transRun(Arduino_Canvas& canvas, const uint16_t* from, const uint16_t* to,
               TransKind kind, uint32_t ms, const TransPillOpts* pills = nullptr);

@@ -26,7 +26,6 @@ constexpr int kPopSinkPx = 14;
 uint16_t* s_transFrom = nullptr;
 uint16_t* s_transTo   = nullptr;
 
-#ifndef NOVA_HOST_SIM
 inline uint16_t dimPixel(uint16_t c, uint32_t scale) {
   uint32_t r = (((c & 0xF800u) * scale) >> 8) & 0xF800u;
   uint32_t g = (((c & 0x07E0u) * scale) >> 8) & 0x07E0u;
@@ -115,7 +114,6 @@ void blendFrame(uint16_t* dst, const uint16_t* from, const uint16_t* to,
     }
   }
 }
-#endif
 
 }  // namespace
 
@@ -137,6 +135,144 @@ bool transBuffers(uint16_t** from, uint16_t** to) {
   *from = s_transFrom;
   *to   = s_transTo;
   return true;
+}
+
+void transComposeFrame(Arduino_Canvas& canvas, const uint16_t* from, const uint16_t* to,
+                       TransKind kind, float u, const TransPillOpts* pills,
+                       bool copyFixedBand) {
+  uint16_t* fb = canvas.getFramebuffer();
+  const size_t pxCount = (size_t)UI_W * UI_H;
+  const size_t fbBytes = pxCount * sizeof(uint16_t);
+  if (!fb || !from || !to) {
+    if (fb && to) memcpy(fb, to, fbBytes);
+    return;
+  }
+
+  u = ease::clamp01(u);
+  if (u >= 1.0f) {
+    memcpy(fb, to, fbBytes);
+    return;
+  }
+
+  // 水平滑屏策略由主题描述符决定：OCEAN 冻结顶栏并启用圆点跟随，
+  // TIDE/CLAUDE 按 ThemeSpec::slideSplitY 决定是否整屏平滑横移。
+  const ui::ThemeSpec& ts = ui::activeThemeSpec();
+  const bool usePillFollow = (ts.pillFollowSlide && pills && pills->fromDot >= 0 && pills->toDot >= 0 &&
+                              pills->totalDots > 0 &&
+                              (kind == TransKind::SLIDE_LEFT || kind == TransKind::SLIDE_RIGHT));
+  const int16_t slideSplitY = ts.pillFollowSlide
+                                ? (usePillFollow ? kSlidePillSplitY : kSlideSplitY)
+                                : ts.slideSplitY;
+  if (copyFixedBand && (kind == TransKind::SLIDE_LEFT || kind == TransKind::SLIDE_RIGHT) &&
+      slideSplitY > 0) {
+    memcpy(fb, to, (size_t)slideSplitY * UI_W * sizeof(uint16_t));
+  }
+
+  // 进入类模态用 outQuart（收尾更柔）；水平滑屏默认 outCubic，启用 NOVA_SLIDE_EASE_QUART 切至 outQuart。
+#ifdef NOVA_SLIDE_EASE_QUART
+  const bool useQuart = (kind == TransKind::POP_IN ||
+                         kind == TransKind::SLIDE_LEFT || kind == TransKind::SLIDE_RIGHT);
+#else
+  const bool useQuart = (kind == TransKind::POP_IN);
+#endif
+  const float ease = useQuart ? ease::outQuart(u) : ease::outCubic(u);
+
+  switch (kind) {
+    case TransKind::SLIDE_LEFT:
+    case TransKind::SLIDE_RIGHT: {
+      int offset = (int)(ease * UI_W + 0.5f);
+      if (offset < 0) offset = 0;
+      if (offset > UI_W) offset = UI_W;
+      int keepFrom = UI_W - offset;
+      bool enterFromRight = (kind == TransKind::SLIDE_LEFT);
+      for (int y = slideSplitY; y < UI_H; y++) {
+        uint16_t* dstRow = fb + (size_t)y * UI_W;
+        const uint16_t* srcFrom = from + (size_t)y * UI_W;
+        const uint16_t* srcTo   = to   + (size_t)y * UI_W;
+        if (enterFromRight) {
+          if (keepFrom > 0) {
+            memcpy(dstRow, srcFrom + offset, (size_t)keepFrom * sizeof(uint16_t));
+          }
+          if (offset > 0) {
+            memcpy(dstRow + keepFrom, srcTo, (size_t)offset * sizeof(uint16_t));
+          }
+        } else {
+          if (offset > 0) {
+            memcpy(dstRow, srcTo + keepFrom, (size_t)offset * sizeof(uint16_t));
+          }
+          if (keepFrom > 0) {
+            memcpy(dstRow + offset, srcFrom, (size_t)keepFrom * sizeof(uint16_t));
+          }
+        }
+      }
+      if (usePillFollow) {
+        ui::drawPagePillsSlide(canvas, (int16_t)(UI_W / 2 + pills->ox),
+                               (int16_t)(52 + pills->oy),
+                               pills->fromDot, pills->toDot, pills->totalDots, u);
+      }
+      break;
+    }
+    case TransKind::SHEET_UP: {
+      int offset = (int)(ease * UI_H + 0.5f);
+      if (offset < 0) offset = 0;
+      if (offset > UI_H) offset = UI_H;
+      int splitY = UI_H - offset;
+      int32_t scale = 256 - (int32_t)(ease * (float)kDimSpan + 0.5f);
+      if (scale < kDimMinScale) scale = kDimMinScale;
+      if (scale > 256) scale = 256;
+      if (splitY > 0) dimRows(fb, from, splitY, scale);
+      if (offset > 0) {
+        memcpy(fb + (size_t)splitY * UI_W, to, (size_t)offset * UI_W * sizeof(uint16_t));
+      }
+      break;
+    }
+    case TransKind::SHEET_DOWN: {
+      int offset = (int)(ease * UI_H + 0.5f);
+      if (offset < 0) offset = 0;
+      if (offset > UI_H) offset = UI_H;
+      int remainFrom = UI_H - offset;
+      int32_t scale = kDimMinScale + (int32_t)(ease * (float)kDimSpan + 0.5f);
+      if (scale < kDimMinScale) scale = kDimMinScale;
+      if (scale > 256) scale = 256;
+      if (offset > 0) dimRows(fb, to, offset, scale);
+      if (remainFrom > 0) {
+        memcpy(fb + (size_t)offset * UI_W, from,
+               (size_t)remainFrom * UI_W * sizeof(uint16_t));
+      }
+      break;
+    }
+    case TransKind::FADE: {
+      int alpha5 = (int)(ease * 32.0f + 0.5f);
+      if (alpha5 < 0) alpha5 = 0;
+      if (alpha5 > 32) alpha5 = 32;
+      blendFrame(fb, from, to, pxCount, (uint32_t)alpha5);
+      break;
+    }
+    case TransKind::POP_IN:
+    case TransKind::POP_OUT: {
+      int alpha5 = (int)(ease * 32.0f + 0.5f);
+      if (alpha5 < 0) alpha5 = 0;
+      if (alpha5 > 32) alpha5 = 32;
+      const bool popIn = (kind == TransKind::POP_IN);
+      // POP_IN：目标帧整体下移 off 行后逐渐归位；POP_OUT：源帧逐渐下沉 off 行。
+      // 逐行取偏移后的源行再做与 FADE 相同的 alpha 混合，开销与 FADE 持平。
+      const int off = popIn ? (int)((1.0f - ease) * kPopRisePx + 0.5f)
+                            : (int)(ease * kPopSinkPx + 0.5f);
+      for (int y = 0; y < UI_H; y++) {
+        int fy = y, ty = y;
+        if (popIn) {
+          ty = y - off;          // 目标帧内容出现在下方 off 行处
+          if (ty < 0) ty = 0;    // 顶部空出的行复用第 0 行（纯背景）
+        } else {
+          fy = y - off;
+          if (fy < 0) fy = 0;
+        }
+        blendFrame(fb + (size_t)y * UI_W, from + (size_t)fy * UI_W,
+                   to + (size_t)ty * UI_W, UI_W, (uint32_t)alpha5);
+      }
+      break;
+    }
+  }
 }
 
 void transRun(Arduino_Canvas& canvas, const uint16_t* from, const uint16_t* to,
@@ -161,8 +297,6 @@ void transRun(Arduino_Canvas& canvas, const uint16_t* from, const uint16_t* to,
     return;
   }
 
-  // 水平滑屏策略由主题描述符决定：OCEAN 冻结顶栏并启用圆点跟随，
-  // TIDE 各页底色不同且顶栏 38px，由 ThemeSpec 指定整屏（y=0..UI_H）平滑横移。
   const ui::ThemeSpec& ts = ui::activeThemeSpec();
   const bool usePillFollow = (ts.pillFollowSlide && pills && pills->fromDot >= 0 && pills->toDot >= 0 &&
                               pills->totalDots > 0 &&
@@ -184,112 +318,7 @@ void transRun(Arduino_Canvas& canvas, const uint16_t* from, const uint16_t* to,
     if (elapsedUs < 0) elapsedUs = 0;
 
     float u = (float)elapsedUs / (float)durUs;
-    // 进入类模态用 outQuart（收尾更柔）；水平滑屏默认 180ms outCubic，启用 NOVA_SLIDE_EASE_QUART 切至 200ms outQuart。
-#ifdef NOVA_SLIDE_EASE_QUART
-    const bool useQuart = (kind == TransKind::POP_IN ||
-                           kind == TransKind::SLIDE_LEFT || kind == TransKind::SLIDE_RIGHT);
-#else
-    const bool useQuart = (kind == TransKind::POP_IN);
-#endif
-    float ease = useQuart ? ease::outQuart(u) : ease::outCubic(u);
-
-    switch (kind) {
-      case TransKind::SLIDE_LEFT:
-      case TransKind::SLIDE_RIGHT: {
-        int offset = (int)(ease * UI_W + 0.5f);
-        if (offset < 0) offset = 0;
-        if (offset > UI_W) offset = UI_W;
-        int keepFrom = UI_W - offset;
-        bool enterFromRight = (kind == TransKind::SLIDE_LEFT);
-        for (int y = slideSplitY; y < UI_H; y++) {
-          uint16_t* dstRow = fb + (size_t)y * UI_W;
-          const uint16_t* srcFrom = from + (size_t)y * UI_W;
-          const uint16_t* srcTo   = to   + (size_t)y * UI_W;
-          if (enterFromRight) {
-            if (keepFrom > 0) {
-              memcpy(dstRow, srcFrom + offset, (size_t)keepFrom * sizeof(uint16_t));
-            }
-            if (offset > 0) {
-              memcpy(dstRow + keepFrom, srcTo, (size_t)offset * sizeof(uint16_t));
-            }
-          } else {
-            if (offset > 0) {
-              memcpy(dstRow, srcTo + keepFrom, (size_t)offset * sizeof(uint16_t));
-            }
-            if (keepFrom > 0) {
-              memcpy(dstRow + offset, srcFrom, (size_t)keepFrom * sizeof(uint16_t));
-            }
-          }
-        }
-        if (usePillFollow) {
-          ui::drawPagePillsSlide(canvas, (int16_t)(UI_W / 2 + pills->ox),
-                                 (int16_t)(52 + pills->oy),
-                                 pills->fromDot, pills->toDot, pills->totalDots, u);
-        }
-        break;
-      }
-      case TransKind::SHEET_UP: {
-        int offset = (int)(ease * UI_H + 0.5f);
-        if (offset < 0) offset = 0;
-        if (offset > UI_H) offset = UI_H;
-        int splitY = UI_H - offset;
-        int32_t scale = 256 - (int32_t)(ease * (float)kDimSpan + 0.5f);
-        if (scale < kDimMinScale) scale = kDimMinScale;
-        if (scale > 256) scale = 256;
-        if (splitY > 0) dimRows(fb, from, splitY, scale);
-        if (offset > 0) {
-          memcpy(fb + (size_t)splitY * UI_W, to, (size_t)offset * UI_W * sizeof(uint16_t));
-        }
-        break;
-      }
-      case TransKind::SHEET_DOWN: {
-        int offset = (int)(ease * UI_H + 0.5f);
-        if (offset < 0) offset = 0;
-        if (offset > UI_H) offset = UI_H;
-        int remainFrom = UI_H - offset;
-        int32_t scale = kDimMinScale + (int32_t)(ease * (float)kDimSpan + 0.5f);
-        if (scale < kDimMinScale) scale = kDimMinScale;
-        if (scale > 256) scale = 256;
-        if (offset > 0) dimRows(fb, to, offset, scale);
-        if (remainFrom > 0) {
-          memcpy(fb + (size_t)offset * UI_W, from,
-                 (size_t)remainFrom * UI_W * sizeof(uint16_t));
-        }
-        break;
-      }
-      case TransKind::FADE: {
-        int alpha5 = (int)(ease * 32.0f + 0.5f);
-        if (alpha5 < 0) alpha5 = 0;
-        if (alpha5 > 32) alpha5 = 32;
-        blendFrame(fb, from, to, pxCount, (uint32_t)alpha5);
-        break;
-      }
-      case TransKind::POP_IN:
-      case TransKind::POP_OUT: {
-        int alpha5 = (int)(ease * 32.0f + 0.5f);
-        if (alpha5 < 0) alpha5 = 0;
-        if (alpha5 > 32) alpha5 = 32;
-        const bool popIn = (kind == TransKind::POP_IN);
-        // POP_IN：目标帧整体下移 off 行后逐渐归位；POP_OUT：源帧逐渐下沉 off 行。
-        // 逐行取偏移后的源行再做与 FADE 相同的 alpha 混合，开销与 FADE 持平。
-        const int off = popIn ? (int)((1.0f - ease) * kPopRisePx + 0.5f)
-                              : (int)(ease * kPopSinkPx + 0.5f);
-        for (int y = 0; y < UI_H; y++) {
-          int fy = y, ty = y;
-          if (popIn) {
-            ty = y - off;          // 目标帧内容出现在下方 off 行处
-            if (ty < 0) ty = 0;    // 顶部空出的行复用第 0 行（纯背景）
-          } else {
-            fy = y - off;
-            if (fy < 0) fy = 0;
-          }
-          blendFrame(fb + (size_t)y * UI_W, from + (size_t)fy * UI_W,
-                     to + (size_t)ty * UI_W, UI_W, (uint32_t)alpha5);
-        }
-        break;
-      }
-    }
-
+    transComposeFrame(canvas, from, to, kind, u, pills, false);
     hwDisplayPush();
   }
 

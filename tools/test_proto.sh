@@ -8,10 +8,33 @@ STUBS="$ROOT/tools/test_stubs"
 AJ_SRC="$ROOT/.pio/libdeps/waveshare-esp32s3-touch-amoled-1-8/ArduinoJson/src"
 mkdir -p "$BUILD_DIR"
 
-if [ ! -d "$AJ_SRC" ]; then
-  AJ_SRC="$(ls -d "$ROOT"/.pio/libdeps/*/ArduinoJson/src 2>/dev/null | head -n 1)"
+find_arduinojson() {
+  local base="$1"
+  local cand="$base/.pio/libdeps/waveshare-esp32s3-touch-amoled-1-8/ArduinoJson/src"
+  if [ -d "$cand" ]; then
+    echo "$cand"
+    return 0
+  fi
+  cand="$(ls -d "$base"/.pio/libdeps/*/ArduinoJson/src 2>/dev/null | head -n 1 || true)"
+  if [ -n "$cand" ] && [ -d "$cand" ]; then
+    echo "$cand"
+    return 0
+  fi
+  return 1
+}
+
+if ! AJ_SRC="$(find_arduinojson "$ROOT")"; then
+  # git worktree 下不会复制 .pio/libdeps，回退查找主仓库的依赖目录。
+  COMMON_GIT="$(git -C "$ROOT" rev-parse --git-common-dir 2>/dev/null || true)"
+  if [ -n "$COMMON_GIT" ]; then
+    case "$COMMON_GIT" in
+      /*) MAIN_ROOT="$(cd "$COMMON_GIT/.." && pwd)" ;;
+      *)  MAIN_ROOT="$(cd "$ROOT/$COMMON_GIT/.." && pwd)" ;;
+    esac
+    AJ_SRC="$(find_arduinojson "$MAIN_ROOT" || true)"
+  fi
 fi
-if [ -z "$AJ_SRC" ] || [ ! -d "$AJ_SRC" ]; then
+if [ -z "${AJ_SRC:-}" ] || [ ! -d "$AJ_SRC" ]; then
   echo "未找到 ArduinoJson；请先跑 tools/pio.sh run 生成 .pio/libdeps" >&2
   exit 1
 fi
