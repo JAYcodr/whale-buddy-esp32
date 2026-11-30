@@ -1794,6 +1794,28 @@ void drawAodTimeLine(NovaCanvas& c, const char* hh, const char* mm, int16_t base
 int16_t s_aodPrevX0 = 100, s_aodPrevY0 = 230, s_aodPrevX1 = 268, s_aodPrevY1 = 420;
 bool    s_aodHasPrevBox = false;
 
+// 借现有 AOD 低频刷新节拍（~5 次/分，零额外唤醒）给诺瓦画一颗轻呼吸 z。
+// 严格落在宠物脏矩形 [cx-hw, cx+hw] × [bottomY-fh, bottomY] 内。
+void drawAodNovaBreathZ(NovaCanvas& c, int16_t cx, int16_t bottomY, int16_t hw, int16_t fh,
+                        uint32_t nowMs) {
+  if (settingsGet().petKind != (uint8_t)PetKind::NOVA || hw <= 14 || fh <= 24) return;
+  const uint8_t step = (uint8_t)((nowMs / 4000u) % 3u);
+  static constexpr uint16_t kZCols[3] = {
+    rgb565(110, 170, 235),
+    rgb565(170, 215, 255),
+    rgb565(80, 130, 185),
+  };
+  const uint16_t col = kZCols[step];
+  const int16_t zx = (int16_t)(cx + hw - 14);
+  const int16_t zy = (int16_t)(bottomY - fh + 6 - (int16_t)step * 2);
+  const int16_t sz = (step == 1) ? 7 : 6;
+  c.fillRect(zx, zy, sz, 1, col);
+  for (int16_t k = 1; k < sz - 1; k++) {
+    c.fillRect((int16_t)(zx + sz - 1 - k), (int16_t)(zy + k), 1, 1, col);
+  }
+  c.fillRect(zx, (int16_t)(zy + sz - 1), sz, 1, col);
+}
+
 void pageHomeDrawAod(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
   c.fillScreen(ui::COL_BG);
 
@@ -1836,6 +1858,7 @@ void pageHomeDrawAod(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
   }
   const int16_t hw = nvaFrameWidth() / 2 + 2;
   const int16_t fh = nvaFrameHeight();
+  drawAodNovaBreathZ(c, cx, bottomY, hw, fh, nowMs);
   s_aodPrevX0 = (int16_t)(cx - hw);
   s_aodPrevX1 = (int16_t)(cx + hw);
   s_aodPrevY0 = (int16_t)(bottomY - fh - 2);
@@ -1860,6 +1883,12 @@ void pageHomeDrawAod(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
     snprintf(statusBuf, sizeof(statusBuf), "会话 %u · 今日 %s", (unsigned)st.sess, today);
   } else {
     snprintf(statusBuf, sizeof(statusBuf), "会话 %u · 待命中", (unsigned)st.sess);
+  }
+  if (st.run > 0) {
+    const ui::TextMetrics tm = ui::measureText(c, ui::fontCjk14(), statusBuf);
+    const int16_t dotX = (int16_t)(UI_W / 2 + ox - (int16_t)tm.w / 2 - 10);
+    const uint16_t runDot = (((nowMs / 6000u) & 1u) == 0u) ? ui::COL_MINT : rgb565(56, 150, 105);
+    ui::aaFillCircle(c, dotX, (int16_t)(433 + oy), 3, runDot);
   }
   ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(UI_W / 2 + ox), (int16_t)(438 + oy),
                        statusBuf, ui::COL_MUTED, ui::COL_BG);
@@ -1900,6 +1929,8 @@ void pageHomeDrawAodPet(NovaCanvas& c, const NovaState& st, uint32_t nowMs,
   c.fillRect(uX0, uY0, (int16_t)(uX1 - uX0), (int16_t)(uY1 - uY0), ui::COL_BG);
   if (!nvaDraw(c, cx, bottomY, false, 1.0f)) {
     ui::aaFillCircle(c, cx, (int16_t)(400 + oy), 34, rgb565(20, 32, 52));
+  } else {
+    drawAodNovaBreathZ(c, cx, bottomY, hw, fh, nowMs);
   }
 
   if (outDx) *outDx = uX0;

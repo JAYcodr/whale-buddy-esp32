@@ -348,9 +348,12 @@ void handleAction(ActionCtx& ctx, const UiAction& act, int slideDir, int swipeOr
       break;
     case UiAction::TOKENS_REDRAW:
       ctx.rl.needFull = false;
-      ctx.rl.needTokensHud = true;
+      ctx.rl.needTokensHud = (act.value != -2);
       ctx.rl.needTokensSettle = true;
-      playPetSfx(SfxKind::NAV_TICK, cfg.soundPct);
+      if (act.value == -2 && cfg.petKind == (uint8_t)PetKind::CLAWD)
+        sfxPlayClawdReaction((uint8_t)NvaAnimKey::CLICK_HAPPY, cfg.soundPct,
+                             st.hour, st.timeValid, cfg.quietHours);
+      else playPetSfx(SfxKind::NAV_TICK, cfg.soundPct);
       break;
     case UiAction::DOCK_TOGGLE:
       novaStateWithLock([](NovaState& s) { s.dockExpanded = !s.dockExpanded; });

@@ -636,14 +636,17 @@ constexpr uint32_t kTokLandMs       = 720;
 constexpr uint32_t kTokSquashMs     = 90;
 constexpr uint32_t kTokReboundMs    = 160;
 constexpr int16_t  kTokReboundPx    = 6;
+constexpr uint32_t kTokWaveStartMs  = kTokLandMs + kTokSquashMs + kTokReboundMs;
+constexpr uint32_t kTokWaveCycleMs  = 2600;
 constexpr uint32_t kTokBlinkFirstMs = 600;
 constexpr uint32_t kTokBlinkMs      = 110;
+constexpr uint32_t kTokDoubleGapMs  = 110;
 constexpr uint32_t kTokHopCrouchMs  = 60;
 constexpr uint32_t kTokHopLandMs    = 80;
 constexpr uint32_t kTokDustLifeMs   = 320;
 constexpr uint8_t  kTokDustPerHit   = 5;
 constexpr uint8_t  kTokDustMax      = 8;
-constexpr uint8_t  kTokDmgMax       = 10;
+constexpr uint8_t  kTokDmgMax       = 12;
 
 inline uint8_t tokDays(const NovaState& st) {
   return (st.nTokenDays > MAX_TOKEN_DAYS) ? (uint8_t)MAX_TOKEN_DAYS : st.nTokenDays;
@@ -712,6 +715,37 @@ int16_t tokColTotalH(const TokenDay& d, const TokMetrics& m) {
 
 int16_t tokColTopY(const TokenDay& d, const TokMetrics& m) {
   return (int16_t)(cl::tokChartBot - tokColTotalH(d, m));
+}
+
+// 音频波形循环推高：入场完成后，从左到右循环扫过一道高斯波峰 + 轻微律动。
+// 电脑有任务在跑（st.run > 0）时波速加快、幅度略高；0-token 列保持贴底。
+int16_t tokColWaveLiftPx(const NovaState& st, uint8_t i, uint8_t n, const TokMetrics& m,
+                         uint32_t tSinceEnter) {
+  if (n == 0 || i >= n || st.tokenDays[i].tokens == 0) return 0;
+  if (tSinceEnter < kTokWaveStartMs) return 0;
+  const uint32_t wt = tSinceEnter - kTokWaveStartMs;
+  const uint32_t cycleMs = (st.run > 0) ? 1800u : kTokWaveCycleMs;
+  const float u = (float)(wt % cycleMs) / (float)cycleMs;
+  const float wavePos = -0.22f + u * 1.44f;
+  const float colPos = (n > 1) ? ((float)i / (float)(n - 1)) : 0.5f;
+  const float dist = colPos - wavePos;
+  const float bell = expf(-(dist * dist) / (2.0f * 0.13f * 0.13f));
+  const float ripple = 0.5f + 0.5f * sinf((float)wt * 0.0042f - colPos * 5.2f);
+  const float amp = bell * 0.85f + ripple * 0.15f;
+  const int16_t baseH = tokColTotalH(st.tokenDays[i], m);
+  const int16_t maxAvail = (int16_t)((cl::tokChartBot - cl::tokChartTop) - baseH);
+  if (maxAvail <= 0) return 0;
+  const float scale = (st.run > 0) ? 1.40f : 1.25f;
+  int16_t lift = (int16_t)lroundf(amp * ((float)m.step * scale));
+  if (lift > maxAvail) lift = maxAvail;
+  return (lift > 0) ? lift : 0;
+}
+
+int16_t tokColAnimTopY(const NovaState& st, uint8_t i, uint8_t n, const TokMetrics& m,
+                       uint32_t tSinceEnter) {
+  const int16_t baseH = tokColTotalH(st.tokenDays[i], m);
+  const int16_t lift = tokColWaveLiftPx(st, i, n, m, tSinceEnter);
+  return (int16_t)(cl::tokChartBot - (baseH + lift));
 }
 
 uint64_t tokSumTokens(const NovaState& st) {
@@ -816,6 +850,7 @@ struct TokAnim {
   TokPhase phase;
   bool     introDusted;
   int8_t   lastIdx;
+  int8_t   clawdIdx;
   bool     hopActive;
   uint32_t hopStart;
   uint16_t hopDur;
@@ -823,6 +858,9 @@ struct TokAnim {
   int16_t  hopFrom, hopTo;
   uint32_t blinkUntil;
   uint32_t nextBlink;
+  uint8_t  blinkCombo;
+  uint32_t nextIdleHopMs;
+  uint32_t lastSparkMs;
   uint32_t landAt;
   uint8_t  nDust;
   TokDust  dust[kTokDustMax];
@@ -858,6 +896,7 @@ void tokAnimRestart(uint32_t nowMs) {
   s_tok.advancedMs = nowMs;
   s_tok.phase = TokPhase::INTRO;
   s_tok.lastIdx = -1;
+  s_tok.clawdIdx = -1;
   s_tok.rng = 0x3D27u;
 }
 
@@ -865,6 +904,7 @@ void tokAnimClear() {
   memset(&s_tok, 0, sizeof(s_tok));   // started=false：下一帧按当时的 nowMs 起算入场
   s_tok.phase = TokPhase::INTRO;
   s_tok.lastIdx = -1;
+  s_tok.clawdIdx = -1;
   s_tok.rng = 0x3D27u;
 }
 
@@ -876,6 +916,18 @@ void tokSpawnDust(int16_t cx, int16_t baseY, uint32_t nowMs) {
     d.y  = (float)baseY - tokRand01() * 3.0f;
     d.vx = (tokRand01() - 0.5f) * 2.6f;
     d.vy = -tokRand01() * 1.6f - 0.4f;
+    d.t0 = nowMs;
+  }
+}
+
+void tokSpawnSpark(int16_t cx, int16_t topY, uint32_t nowMs) {
+  for (uint8_t k = 0; k < 2; k++) {
+    TokDust& d = (s_tok.nDust < kTokDustMax) ? s_tok.dust[s_tok.nDust++]
+                                             : s_tok.dust[k % kTokDustMax];
+    d.x  = (float)cx + (tokRand01() * 10.0f - 5.0f);
+    d.y  = (float)topY - 2.0f;
+    d.vx = (tokRand01() - 0.5f) * 0.9f;
+    d.vy = -1.0f - tokRand01() * 0.9f;
     d.t0 = nowMs;
   }
 }
@@ -901,13 +953,51 @@ void tokDustPos(const TokDust& d, uint32_t nowMs, float* x, float* y, float* alp
 }
 
 void tokAnchor(const NovaState& st, const TokGeom& g, const TokMetrics& m,
-               int* outIdx, float* outX, float* outY) {
+               uint32_t nowMs, int* outIdx, float* outX, float* outY) {
   const uint8_t n = tokDays(st);
-  int idx = (s_selIdx >= 0 && s_selIdx < (int)n) ? s_selIdx : (int)n - 1;
+  const int homeIdx = (s_selIdx >= 0 && s_selIdx < (int)n) ? s_selIdx : ((int)n - 1);
+  int idx = (s_tok.clawdIdx >= 0 && s_tok.clawdIdx < (int)n) ? (int)s_tok.clawdIdx : homeIdx;
   if (idx < 0) idx = 0;
+  const uint32_t t = (s_tok.started && nowMs >= s_tok.t0) ? (nowMs - s_tok.t0) : 0u;
   *outIdx = idx;
   *outX = tokCxF(g, idx);
-  *outY = (float)tokColTopY(st.tokenDays[idx], m) - 2.0f;
+  *outY = (float)tokColAnimTopY(st, (uint8_t)idx, n, m, t) - 2.0f;
+}
+
+void tokBeginHop(const NovaState& st, const TokGeom& g, const TokMetrics& m,
+                 uint32_t nowMs, int fromIdx, int targetIdx, float fxx, float fyy) {
+  const uint8_t n = tokDays(st);
+  if (n == 0) return;
+  const uint32_t t = (s_tok.started && nowMs >= s_tok.t0) ? (nowMs - s_tok.t0) : 0u;
+  const float txx = tokCxF(g, targetIdx);
+  const float tyy = (float)tokColAnimTopY(st, (uint8_t)targetIdx, n, m, t) - 2.0f;
+
+  const int span = (targetIdx > fromIdx) ? (targetIdx - fromIdx) : (fromIdx - targetIdx);
+  int dur = 200 + 18 * span;
+  if (dur < 240) dur = 240;
+  if (dur > 440) dur = 440;
+
+  int lo = (fromIdx < targetIdx) ? fromIdx : targetIdx;
+  int hi = (fromIdx < targetIdx) ? targetIdx : fromIdx;
+  float highest = (fyy < tyy) ? fyy : tyy;
+  for (int k = lo; k <= hi && k < (int)n; k++) {
+    const float top = (float)tokColAnimTopY(st, (uint8_t)k, n, m, t);
+    if (top < highest) highest = top;
+  }
+  float apex = ((fyy < tyy) ? fyy : tyy) - highest + 26.0f;
+  if (apex < 22.0f) apex = 22.0f;
+
+  s_tok.hopActive = true;
+  s_tok.phase = TokPhase::HOP;
+  s_tok.hopStart = nowMs;
+  s_tok.hopDur = (uint16_t)dur;
+  s_tok.fx = fxx;
+  s_tok.fy = fyy;
+  s_tok.tx = txx;
+  s_tok.ty = tyy;
+  s_tok.apex = apex;
+  s_tok.hopFrom = (int16_t)fromIdx;
+  s_tok.hopTo = (int16_t)targetIdx;
 }
 
 // 一帧只推进一次；同 nowMs 重复调用直接返回（全量重绘 + 局部重绘可能撞同一帧）。
@@ -921,6 +1011,7 @@ void tokAdvance(const NovaState& st, uint32_t nowMs) {
     s_tok.phase = TokPhase::INTRO;
     s_tok.introDusted = false;
     s_tok.lastIdx = -1;
+    s_tok.clawdIdx = -1;
     s_tok.nDust = 0;
   }
   if (s_tok.advancedMs == nowMs) return;
@@ -932,7 +1023,7 @@ void tokAdvance(const NovaState& st, uint32_t nowMs) {
   const TokMetrics m = tokMetricsFor(st);
   int idx = 0;
   float ax = 0.0f, ay = 0.0f;
-  tokAnchor(st, g, m, &idx, &ax, &ay);
+  tokAnchor(st, g, m, nowMs, &idx, &ax, &ay);
 
   const uint32_t t = (nowMs >= s_tok.t0) ? (nowMs - s_tok.t0) : 0u;
 
@@ -941,15 +1032,25 @@ void tokAdvance(const NovaState& st, uint32_t nowMs) {
       s_tok.introDusted = true;
       tokSpawnDust((int16_t)lroundf(ax), (int16_t)lroundf(ay), nowMs);
     }
-    if (t >= kTokLandMs + kTokSquashMs + kTokReboundMs) {
+    if (t >= kTokWaveStartMs) {
       s_tok.phase = TokPhase::IDLE;
       s_tok.lastIdx = (int8_t)idx;
+      s_tok.clawdIdx = (int8_t)idx;
       s_tok.nextBlink = nowMs + kTokBlinkFirstMs;
+      s_tok.nextIdleHopMs = nowMs + 2800u + (uint32_t)(tokRand01() * 1800.0f);
     }
   }
   if (s_tok.phase == TokPhase::IDLE && (int32_t)(nowMs - s_tok.nextBlink) >= 0) {
     s_tok.blinkUntil = nowMs + kTokBlinkMs;
-    s_tok.nextBlink = nowMs + 3000u + (uint32_t)(tokRand01() * 2000.0f);
+    if (s_tok.blinkCombo > 0) {
+      s_tok.blinkCombo = 0;
+      s_tok.nextBlink = nowMs + 2200u + (uint32_t)(tokRand01() * 2000.0f);
+    } else if (tokRand01() < 0.35f) {
+      s_tok.blinkCombo = 1;
+      s_tok.nextBlink = nowMs + kTokBlinkMs + kTokDoubleGapMs;
+    } else {
+      s_tok.nextBlink = nowMs + 2200u + (uint32_t)(tokRand01() * 2000.0f);
+    }
   }
   if (s_tok.hopActive) {
     const uint32_t local = (uint32_t)(nowMs - s_tok.hopStart);
@@ -958,8 +1059,52 @@ void tokAdvance(const NovaState& st, uint32_t nowMs) {
       s_tok.phase = TokPhase::IDLE;
       s_tok.landAt = nowMs;
       s_tok.lastIdx = (int8_t)idx;
-      s_tok.nextBlink = nowMs + 1500u;      // 落地后先别眨眼
+      s_tok.clawdIdx = (int8_t)idx;
+      s_tok.nextBlink = nowMs + 1400u;      // 落地后先别眨眼
       tokSpawnDust((int16_t)lroundf(ax), (int16_t)lroundf(ay), nowMs);
+    }
+  } else if (s_tok.phase == TokPhase::IDLE && n > 1 && s_tok.nextIdleHopMs != 0 &&
+             (int32_t)(nowMs - s_tok.nextIdleHopMs) >= 0) {
+    // 长时间待机时，小小 Clawd 在相邻砖柱之间来回跳一跳，偶尔跳回选中/今日列。
+    const int homeIdx = (s_selIdx >= 0 && s_selIdx < (int)n) ? s_selIdx : ((int)n - 1);
+    int toIdx = idx;
+    if (idx != homeIdx && tokRand01() < 0.55f) {
+      toIdx = homeIdx;
+    } else {
+      static constexpr int8_t kDeltas[4] = { -2, -1, 1, 2 };
+      for (int attempt = 0; attempt < 4; attempt++) {
+        const int cand = idx + kDeltas[(tokRand() + attempt) & 3u];
+        if (cand >= 0 && cand < (int)n && cand != idx) {
+          toIdx = cand;
+          break;
+        }
+      }
+      if (toIdx == idx) toIdx = (idx > 0) ? (idx - 1) : 1;
+    }
+    tokBeginHop(st, g, m, nowMs, idx, toIdx, ax, ay);
+    s_tok.clawdIdx = (int8_t)toIdx;
+    s_tok.lastIdx = (int8_t)toIdx;
+    s_tok.nextIdleHopMs = nowMs + 2800u + (uint32_t)(tokRand01() * 2400.0f);
+  }
+  // 波峰扫过峰值列时，在砖顶冒出 2 颗向上飘散的像素小火花。
+  if (s_tok.phase == TokPhase::IDLE && t >= kTokWaveStartMs &&
+      (uint32_t)(nowMs - s_tok.lastSparkMs) >= 900u) {
+    const uint64_t maxV = tokMaxTokens(st);
+    int peakIdx = 0;
+    for (uint8_t i = 0; i < n; i++) {
+      if (st.tokenDays[i].tokens >= maxV) { peakIdx = (int)i; break; }
+    }
+    if (st.tokenDays[peakIdx].tokens > 0) {
+      const uint32_t wt = t - kTokWaveStartMs;
+      const uint32_t cycleMs = (st.run > 0) ? 1800u : kTokWaveCycleMs;
+      const float u = (float)(wt % cycleMs) / (float)cycleMs;
+      const float wavePos = -0.22f + u * 1.44f;
+      const float colPos = (n > 1) ? ((float)peakIdx / (float)(n - 1)) : 0.5f;
+      if (fabsf(colPos - wavePos) < 0.055f) {
+        s_tok.lastSparkMs = nowMs;
+        const int16_t topY = tokColAnimTopY(st, (uint8_t)peakIdx, n, m, t);
+        tokSpawnSpark((int16_t)lroundf(tokCxF(g, peakIdx)), topY, nowMs);
+      }
     }
   }
   tokPruneDust(nowMs);
@@ -971,7 +1116,7 @@ TokPose tokPose(const NovaState& st, const TokGeom& g, const TokMetrics& m, uint
   if (n == 0) return pose;
   int idx = 0;
   float ax = 0.0f, ay = 0.0f;
-  tokAnchor(st, g, m, &idx, &ax, &ay);
+  tokAnchor(st, g, m, nowMs, &idx, &ax, &ay);
   (void)idx;
   const uint32_t t = (nowMs >= s_tok.t0) ? (nowMs - s_tok.t0) : 0u;
 
@@ -1067,17 +1212,17 @@ inline float tokGrowProgress(uint32_t t, uint8_t i) {
   return ease::outCubic((float)raw / (float)kTokGrowMs);
 }
 
-// 单列：空心砖 + 砖顶 2px 实心盖。p 由入场动画给出（1 = 长完）。
+// 单列：空心砖 + 砖顶 2px 实心盖。p 由入场动画给出（1 = 长完），liftPx 为音频波推高。
 void tokDrawColumn(NovaCanvas& c, const NovaState& st, uint8_t i, const TokGeom& g,
-                   const TokMetrics& m, float p, bool selected, int16_t ox, int16_t oy) {
+                   const TokMetrics& m, float p, int16_t liftPx, bool selected,
+                   int16_t ox, int16_t oy) {
   if (p <= 0.0f) return;
   const ui::claude::Palette& T = cl::T();
   const TokenDay& d = st.tokenDays[i];
-  const float b = tokBricksOf(d.tokens);
-  const int full = (int)floorf(b);
-  const bool half = (b - (float)full) >= 0.5f;
-  const int totalH = full * m.step + (half ? m.step / 2 : 0);
-  const int shownH = (int)lroundf((float)totalH * p);
+  const int16_t totalH = tokColTotalH(d, m);
+  const int16_t shownH = (p >= 1.0f)
+      ? (int16_t)(totalH + liftPx)
+      : (int16_t)lroundf((float)totalH * p);
   const int16_t bx = (int16_t)(tokBxOf(g, i) + ox);
   const uint16_t edge = selected ? T.ink : T.ghost;
 
@@ -1087,13 +1232,13 @@ void tokDrawColumn(NovaCanvas& c, const NovaState& st, uint8_t i, const TokGeom&
     cl::ghostBox(c, bx, y, kTokBw, m.brickH, edge);
   }
   const int rem = shownH - blocksFull * m.step;
-  if (rem > 1 && blocksFull < full + (half ? 1 : 0)) {
+  if (rem > 1) {
     const int h = (rem < m.step - 2) ? rem : (m.step - 2);
     const int16_t yTop = (int16_t)(cl::tokChartBot - blocksFull * m.step - h + oy);
     cl::ghostBox(c, bx, yTop, kTokBw, (int16_t)h, edge);
   }
-  if (p >= 1.0f) {
-    const int16_t capY = (int16_t)(cl::tokChartBot - totalH + oy);
+  if (p >= 1.0f && shownH > 0) {
+    const int16_t capY = (int16_t)(cl::tokChartBot - shownH + oy);
     const int16_t capH = (m.capH < m.brickH) ? m.capH : m.brickH;
     c.fillRect(bx, capY, kTokBw, capH, selected ? T.ink : T.accent);
   }
@@ -1189,12 +1334,13 @@ void tokDrawChart(NovaCanvas& c, const NovaState& st, uint32_t nowMs, const TokG
   for (uint8_t i = 0; i < n; i++) {
     const bool selected = (s_selIdx == (int)i);
     const float p = tokGrowProgress(t, i);
-    tokDrawColumn(c, st, i, g, m, p, selected, ox, oy);
+    const int16_t lift = (p >= 1.0f) ? tokColWaveLiftPx(st, i, n, m, t) : 0;
+    tokDrawColumn(c, st, i, g, m, p, lift, selected, ox, oy);
     if (p >= 1.0f && (int)i == peakIdx && !selected) {
       char num[16];
       const char* unit = "";
       formatTokenCompact(st.tokenDays[i].tokens, num, sizeof(num), &unit);
-      const int16_t top = (int16_t)(tokColTopY(st.tokenDays[i], m) + oy);
+      const int16_t top = (int16_t)(tokColAnimTopY(st, i, n, m, t) + oy);
       ui::drawTextCentered(c, ui::fontAscii14(), (int16_t)(lroundf(tokCxF(g, i)) + ox),
                            (int16_t)(top - 7), num, T.accentInk, T.bg);
     }
@@ -1319,15 +1465,26 @@ void tokDmgAdd(ui::Rect r) {
   }
 }
 
-ui::Rect tokColumnRect(const NovaState& st, const TokGeom& g, int i, const TokMetrics& m,
-                       int16_t ox, int16_t oy) {
+int16_t tokColShownH(const NovaState& st, uint8_t i, uint8_t n, const TokMetrics& m,
+                     uint32_t tSinceEnter) {
+  const float p = tokGrowProgress(tSinceEnter, i);
+  if (p <= 0.0f) return 0;
+  const int16_t totalH = tokColTotalH(st.tokenDays[i], m);
+  if (p >= 1.0f) {
+    return (int16_t)(totalH + tokColWaveLiftPx(st, i, n, m, tSinceEnter));
+  }
+  return (int16_t)lroundf((float)totalH * p);
+}
+
+ui::Rect tokColumnRectH(const NovaState& st, const TokGeom& g, int i, int16_t colH,
+                        int16_t ox, int16_t oy) {
   // 上沿要盖住峰值标（基线 top-7，din17 墨迹顶到 top-19）与选中短横；
   // 峰值列还要左右各放宽 24px——「6.61」这类数字比砖宽，按砖宽切会留半截。
-  const int16_t top = (int16_t)(tokColTopY(st.tokenDays[i], m) + oy);
+  const int16_t top = (int16_t)(cl::tokChartBot - colH + oy);
   const bool peak = (st.tokenDays[i].tokens == tokMaxTokens(st));
   const int16_t pad = peak ? 26 : 2;
   return { (int16_t)(tokBxOf(g, i) - pad + ox), (int16_t)(top - 22),
-           (int16_t)(kTokBw + pad * 2), (int16_t)(cl::tokChartBot - top + 24) };
+           (int16_t)(kTokBw + pad * 2), (int16_t)(colH + 24) };
 }
 
 ui::Rect tokDustBBox(uint32_t nowMs, int16_t ox, int16_t oy) {
@@ -1354,6 +1511,7 @@ ui::Rect tokDustBBox(uint32_t nowMs, int16_t ox, int16_t oy) {
 struct TokSnap {
   bool     valid;
   float    p[MAX_TOKEN_DAYS];
+  int16_t  colH[MAX_TOKEN_DAYS];
   int8_t   sel;
   bool     poseVisible;
   ui::Rect poseBox;
@@ -1371,43 +1529,46 @@ void tokBuildDamage(const NovaState& st, const TokGeom& g, const TokMetrics& m,
   }
   const uint32_t t = (nowMs >= s_tok.t0) ? (nowMs - s_tok.t0) : 0u;
   const uint8_t n = g.n;
+  const uint64_t maxV = tokMaxTokens(st);
   for (uint8_t i = 0; i < n; i++) {
     const float p = tokGrowProgress(t, i);
     const float pp = s_snap.p[i];
-    const int16_t totalH = tokColTotalH(st.tokenDays[i], m);
-    if (p > pp) {
-      const int16_t yPrev = (int16_t)(cl::tokChartBot - lroundf((float)totalH * pp));
-      const int16_t yNow = (int16_t)(cl::tokChartBot - lroundf((float)totalH * p));
-      tokDmgAdd({ (int16_t)(tokBxOf(g, i) - 2 + ox), (int16_t)(yNow - 3 + oy),
-                  (int16_t)(kTokBw + 4), (int16_t)(yPrev - yNow + 5) });
-      // 砖是按 step 取整铺的：整砖块数一变，最底下那块会整体跳 1px（part 块底边在轴上，
-      // 满砖底边在轴上方 1px）。只补顶部增量会留下这一行残影，所以按块数变化补一块。
-      const int blocksNow = (int)lroundf((float)totalH * p) / m.step;
-      const int blocksPrev = (int)lroundf((float)totalH * pp) / m.step;
-      if (blocksNow != blocksPrev) {
-        const int hi = (blocksNow > blocksPrev) ? blocksNow : blocksPrev;
-        const int lo = (blocksNow > blocksPrev) ? blocksPrev : blocksNow;
-        tokDmgAdd({ (int16_t)(tokBxOf(g, i) - 2 + ox),
-                    (int16_t)(cl::tokChartBot - hi * m.step - 1 + oy),
-                    (int16_t)(kTokBw + 4), (int16_t)((hi - lo) * m.step + 4) });
+    const int16_t hNow = tokColShownH(st, i, n, m, t);
+    const int16_t hPrev = s_snap.colH[i];
+    if (hNow != hPrev || (p >= 1.0f && pp < 1.0f)) {
+      const bool peak = (st.tokenDays[i].tokens >= maxV);
+      const int16_t pad = peak ? 26 : 2;
+      const int16_t topPad = peak ? 22 : 4;
+      const int16_t yNow = (int16_t)(cl::tokChartBot - hNow + oy);
+      const int16_t yPrev = (int16_t)(cl::tokChartBot - hPrev + oy);
+      const int16_t yMin = (yNow < yPrev) ? yNow : yPrev;
+      const int16_t yMax = (yNow > yPrev) ? yNow : yPrev;
+      const int blocksNow = hNow / m.step;
+      const int blocksPrev = hPrev / m.step;
+      if (blocksNow != blocksPrev || (p >= 1.0f && pp < 1.0f)) {
+        tokDmgAdd({ (int16_t)(tokBxOf(g, i) - pad + ox), (int16_t)(yMin - topPad),
+                    (int16_t)(kTokBw + pad * 2),
+                    (int16_t)(cl::tokChartBot + oy - (yMin - topPad) + 2) });
+      } else {
+        tokDmgAdd({ (int16_t)(tokBxOf(g, i) - pad + ox), (int16_t)(yMin - topPad),
+                    (int16_t)(kTokBw + pad * 2),
+                    (int16_t)((yMax - yMin) + topPad + m.step + 2) });
       }
-    } else if (p < pp) {
-      tokDmgAdd(tokColumnRect(st, g, i, m, ox, oy));
-    }
-    if (p >= 1.0f && pp < 1.0f) {
-      // 长完的那一帧：实心盖 + 可能冒出来的峰值标（标在砖顶上方 7px 处）
-      const int16_t top = (int16_t)(tokColTopY(st.tokenDays[i], m) + oy);
-      tokDmgAdd({ (int16_t)(tokBxOf(g, i) - 26 + ox), (int16_t)(top - 20),
-                  (int16_t)(kTokBw + 52), 24 });
     }
   }
 
   if (s_snap.sel != (int8_t)s_selIdx) {
     if (s_snap.sel >= 0 && s_snap.sel < (int)n) {
-      tokDmgAdd(tokColumnRect(st, g, s_snap.sel, m, ox, oy));
+      const int16_t hMax = (tokColShownH(st, (uint8_t)s_snap.sel, n, m, t) > s_snap.colH[s_snap.sel])
+          ? tokColShownH(st, (uint8_t)s_snap.sel, n, m, t)
+          : s_snap.colH[s_snap.sel];
+      tokDmgAdd(tokColumnRectH(st, g, s_snap.sel, hMax, ox, oy));
     }
     if (s_selIdx >= 0 && s_selIdx < (int)n) {
-      tokDmgAdd(tokColumnRect(st, g, s_selIdx, m, ox, oy));
+      const int16_t hMax = (tokColShownH(st, (uint8_t)s_selIdx, n, m, t) > s_snap.colH[s_selIdx])
+          ? tokColShownH(st, (uint8_t)s_selIdx, n, m, t)
+          : s_snap.colH[s_selIdx];
+      tokDmgAdd(tokColumnRectH(st, g, s_selIdx, hMax, ox, oy));
     }
     tokDmgAdd({ 0, (int16_t)(cl::tokDateBase - 16 + oy), UI_W, 28 });
   }
@@ -1431,7 +1592,10 @@ void tokStoreSnapshot(const NovaState& st, const TokGeom& g, const TokMetrics& m
                       uint32_t nowMs, int16_t ox, int16_t oy) {
   const uint32_t t = (nowMs >= s_tok.t0) ? (nowMs - s_tok.t0) : 0u;
   const uint8_t n = g.n;
-  for (uint8_t i = 0; i < n; i++) s_snap.p[i] = tokGrowProgress(t, i);
+  for (uint8_t i = 0; i < n; i++) {
+    s_snap.p[i] = tokGrowProgress(t, i);
+    s_snap.colH[i] = tokColShownH(st, i, n, m, t);
+  }
   s_snap.valid = true;
   s_snap.sel = (int8_t)s_selIdx;
   const TokPose pose = tokPose(st, g, m, nowMs);
@@ -1526,38 +1690,15 @@ void tokStartHop(const NovaState& st, const TokGeom& g, const TokMetrics& m,
   const uint8_t n = tokDays(st);
   if (n == 0) return;
   const int targetIdx = (s_selIdx >= 0 && s_selIdx < (int)n) ? s_selIdx : (int)n - 1;
-  const int fromIdx = (s_tok.lastIdx >= 0) ? s_tok.lastIdx : targetIdx;
+  const int fromIdx = (s_tok.clawdIdx >= 0 && s_tok.clawdIdx < (int)n)
+      ? (int)s_tok.clawdIdx
+      : ((s_tok.lastIdx >= 0) ? s_tok.lastIdx : targetIdx);
+  const uint32_t t = (s_tok.started && nowMs >= s_tok.t0) ? (nowMs - s_tok.t0) : 0u;
   const float fxx = pose.visible ? (float)pose.x : tokCxF(g, fromIdx);
-  const float fyy = pose.visible ? (float)pose.y : ((float)tokColTopY(st.tokenDays[fromIdx], m) - 2.0f);
-  const float txx = tokCxF(g, targetIdx);
-  const float tyy = (float)tokColTopY(st.tokenDays[targetIdx], m) - 2.0f;
-
-  const int span = (targetIdx > fromIdx) ? (targetIdx - fromIdx) : (fromIdx - targetIdx);
-  int dur = 200 + 18 * span;
-  if (dur < 240) dur = 240;
-  if (dur > 440) dur = 440;
-
-  int lo = (fromIdx < targetIdx) ? fromIdx : targetIdx;
-  int hi = (fromIdx < targetIdx) ? targetIdx : fromIdx;
-  float highest = (fyy < tyy) ? fyy : tyy;
-  for (int k = lo; k <= hi && k < (int)n; k++) {
-    const float top = (float)tokColTopY(st.tokenDays[k], m);
-    if (top < highest) highest = top;
-  }
-  float apex = ((fyy < tyy) ? fyy : tyy) - highest + 26.0f;
-  if (apex < 22.0f) apex = 22.0f;
-
-  s_tok.hopActive = true;
-  s_tok.phase = TokPhase::HOP;
-  s_tok.hopStart = nowMs;
-  s_tok.hopDur = (uint16_t)dur;
-  s_tok.fx = fxx;
-  s_tok.fy = fyy;
-  s_tok.tx = txx;
-  s_tok.ty = tyy;
-  s_tok.apex = apex;
-  s_tok.hopFrom = (int16_t)fromIdx;
-  s_tok.hopTo = (int16_t)targetIdx;
+  const float fyy = pose.visible
+      ? (float)pose.y
+      : ((float)tokColAnimTopY(st, (uint8_t)fromIdx, n, m, t) - 2.0f);
+  tokBeginHop(st, g, m, nowMs, fromIdx, targetIdx, fxx, fyy);
 }
 
 UiAction tokTapClaude(int16_t x, int16_t y, const NovaState& st, uint32_t nowMs) {
@@ -1567,25 +1708,48 @@ UiAction tokTapClaude(int16_t x, int16_t y, const NovaState& st, uint32_t nowMs)
   const int16_t oy = ui::burnOffsetY(st.burnInStep);
   const int16_t lx = (int16_t)(x - ox);
   const int16_t ly = (int16_t)(y - oy);
+
+  tokAdvance(st, nowMs);                    // 先把状态推到当下，入场中点按不排跳跃
+  const TokGeom g = tokGeomFor(n);
+  const TokMetrics m = tokMetricsFor(st);
+  const TokPose poseBefore = tokPose(st, g, m, nowMs);   // 先取位置：改完 sel 锚点就变了
+
+  // 彩蛋：直接戳中小小 Clawd 本体，原地受惊高跳 + 冒尘土 + 电子音（不改当前选中日）。
+  if (s_tok.phase != TokPhase::INTRO && poseBefore.visible) {
+    const ui::Rect pb = tokPoseBox(poseBefore);
+    if (lx >= pb.x - 6 && lx <= pb.x + pb.w + 6 &&
+        ly >= pb.y - 6 && ly <= pb.y + pb.h + 6) {
+      const int curIdx = (s_tok.clawdIdx >= 0 && s_tok.clawdIdx < (int)n)
+          ? (int)s_tok.clawdIdx
+          : ((s_selIdx >= 0 && s_selIdx < (int)n) ? s_selIdx : (int)n - 1);
+      tokBeginHop(st, g, m, nowMs, curIdx, curIdx, (float)poseBefore.x, (float)poseBefore.y);
+      s_tok.apex = 30.0f;
+      s_tok.hopDur = 320;
+      s_tok.nextIdleHopMs = nowMs + 3500u;
+      tokSpawnDust(poseBefore.x, poseBefore.y, nowMs);
+      return UiAction{ UiAction::TOKENS_REDRAW, -2 };
+    }
+  }
+
   if (ly < (int16_t)(cl::tokChartTop - 12) || ly > (int16_t)(cl::tokDateBase + 8)) {
     return UiAction{};
   }
-  const TokGeom g = tokGeomFor(n);
   const int i = (int)floorf((float)(lx - cl::X0) / g.colW);
   if (i < 0 || i >= (int)n) return UiAction{};
 
-  tokAdvance(st, nowMs);                    // 先把状态推到当下，入场中点按不排跳跃
-  const TokMetrics m = tokMetricsFor(st);
-  const TokPose poseBefore = tokPose(st, g, m, nowMs);   // 先取位置：改完 sel 锚点就变了
   const int prevSel = s_selIdx;
   s_selIdx = (s_selIdx == i) ? -1 : i;
   if (s_selIdx < 0 && prevSel < 0) return UiAction{};
 
   if (s_tok.phase != TokPhase::INTRO) {
     const int targetIdx = (s_selIdx >= 0) ? s_selIdx : (int)n - 1;
-    const int fromIdx = (s_tok.lastIdx >= 0) ? s_tok.lastIdx : targetIdx;
+    const int fromIdx = (s_tok.clawdIdx >= 0 && s_tok.clawdIdx < (int)n)
+        ? (int)s_tok.clawdIdx
+        : ((s_tok.lastIdx >= 0) ? s_tok.lastIdx : targetIdx);
     if (targetIdx != fromIdx || s_tok.hopActive) tokStartHop(st, g, m, nowMs, poseBefore);
+    s_tok.clawdIdx = (int8_t)targetIdx;
     s_tok.lastIdx = (int8_t)targetIdx;
+    s_tok.nextIdleHopMs = nowMs + 3500u;
   }
   return UiAction{ UiAction::TOKENS_REDRAW, s_selIdx };
 }
@@ -1608,8 +1772,9 @@ void pageTokensOnEnter(uint32_t nowMs) {
 bool pageTokensIsAnimating(const NovaState& st, const NovaSettings& cfg, uint32_t nowMs) {
   if (ui::isClaudeTheme()) {
     if (tokDays(st) == 0) return false;
+    if (cfg.powerProfile != PowerProfile::LONG_BATT) return true;
     const uint32_t t = (nowMs >= s_tok.t0) ? (nowMs - s_tok.t0) : 0u;
-    if (s_tok.phase == TokPhase::INTRO) return t < (kTokLandMs + kTokSquashMs + kTokReboundMs);
+    if (s_tok.phase == TokPhase::INTRO) return t < kTokWaveStartMs;
     if (s_tok.hopActive) return true;
     if (s_tok.landAt > 0 && (uint32_t)(nowMs - s_tok.landAt) < kTokHopLandMs) return true;
     if (s_tok.nDust > 0) return true;

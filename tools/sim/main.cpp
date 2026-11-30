@@ -1197,7 +1197,7 @@ int main(int argc, char** argv) {
     pageTokensDraw(canvas, st, 6500);
     std::vector<uint16_t> before(fb, fb + (size_t)UI_W * UI_H);
 
-    const uint32_t kSteps[] = { 6560, 6900, 7060, 7400, 7760, 7900 };
+    const uint32_t kSteps[] = { 6560, 6900, 7060, 7400, 7760, 7900, 8200, 8800, 9600, 10200, 10800 };
     bool ok = true;
     for (uint32_t atMs : kSteps) {
       pageTokensDrawStage(canvas, st, cfg, atMs);
@@ -1238,17 +1238,27 @@ int main(int argc, char** argv) {
     std::fprintf(manifest, "claude_tokens_damage ok\n");
   }
 
-  // claude_tokens_anim：入场 970ms 内 IsAnimating 为真，落定后自停；到点才为眨眼再启一次。
+  // claude_tokens_anim：默认档（非 LONG_BATT）入场后持续循环音频波 + 眨眼/跳跃动画；
+  // LONG_BATT 省电档则保持入场 970ms 后自停、到点才为眨眼再启一次。
   {
     NovaState st;
     populateSample(st);
     NovaSettings cfg;
     cfg.uiTheme = 2;
+    cfg.powerProfile = PowerProfile::ADAPTIVE;
     ui::setActiveTheme(ui::UiTheme::CLAUDE);
     seedDesignTokens(st);
     nav.setPage(UiPage::TOKENS);
     pageTokensOnEnter(6500);
+    pageTokensDraw(canvas, st, 6500);
+    bool adaptiveAlwaysAnim = true;
+    for (uint32_t at = 6530; at <= 9000; at += 33) {
+      pageTokensDrawStage(canvas, st, cfg, at);
+      if (!pageTokensIsAnimating(st, cfg, at)) adaptiveAlwaysAnim = false;
+    }
 
+    cfg.powerProfile = PowerProfile::LONG_BATT;
+    pageTokensOnEnter(6500);
     pageTokensDraw(canvas, st, 6500);
     bool introAlwaysAnim = true;
     bool quietMidIdle = true;
@@ -1263,10 +1273,10 @@ int main(int argc, char** argv) {
       if (t >= 1550 && t < 1850 && anim) blinkSeen = true;
       if (t >= 2200 && t < 2400 && anim) quietAfterBlink = false;
     }
-    if (!introAlwaysAnim || !quietMidIdle || !blinkSeen || !quietAfterBlink) {
-      std::printf("claude_tokens_anim: intro=%d quietMid=%d blink=%d quietAfter=%d\n",
-                  (int)introAlwaysAnim, (int)quietMidIdle, (int)blinkSeen,
-                  (int)quietAfterBlink);
+    if (!adaptiveAlwaysAnim || !introAlwaysAnim || !quietMidIdle || !blinkSeen || !quietAfterBlink) {
+      std::printf("claude_tokens_anim: adaptive=%d intro=%d quietMid=%d blink=%d quietAfter=%d\n",
+                  (int)adaptiveAlwaysAnim, (int)introAlwaysAnim, (int)quietMidIdle,
+                  (int)blinkSeen, (int)quietAfterBlink);
       std::fclose(manifest);
       return 1;
     }

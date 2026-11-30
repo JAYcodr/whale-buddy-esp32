@@ -12,7 +12,8 @@ constexpr double kBalCrit = 2.0;
 bool     s_syncPending = false;
 uint32_t s_syncStartMs = 0;
 uint32_t s_syncGen = 0;
-// 值班簿的扫光窗口：点卡后 650ms 内 22 格逐格扫一遍（稿子 brickBar 的 sweep）。
+uint32_t s_seenQuotaGen = 0;
+// 值班簿的扫光窗口：点卡或新数据推送后 650ms 内 22 格逐格扫一遍（稿子 brickBar 的 sweep）。
 uint32_t s_sweepStartMs = 0;
 float    s_dmgSweep = -10.0f;
 
@@ -302,6 +303,9 @@ void quoBrickBar(NovaCanvas& c, int16_t x, int16_t y, uint8_t pct, uint16_t col,
     const bool hi = (sweep >= 0.0f) && (fabsf((float)i - sweep) <= 1.2f);
     if (i < on) {
       c.fillRect(bx, y, cl::quoCellW, cl::quoCellH, hi ? T.ink : col);
+      if (!hi && pct >= 85 && i == on - 1) {
+        c.fillRect(bx, y, cl::quoCellW, 2, ui::blend565(col, T.ink, 140));
+      }
     } else {
       cl::ghostBox(c, bx, y, cl::quoCellW, cl::quoCellH, hi ? hiOff : slotCol);
     }
@@ -410,6 +414,14 @@ void drawQuotaClaude(NovaCanvas& c, const NovaState& st) {
                          "请确认电脑端 DSH 插件已运行", T.muted, T.bg);
     cl::footer(c, 2, 6, cl::sigForPet(settingsGet().petKind), ox, oy);
     return;
+  }
+
+  if (n > 0 && st.quotaGen != 0) {
+    if (s_seenQuotaGen != 0 && st.quotaGen != s_seenQuotaGen && s_sweepStartMs == 0) {
+      s_sweepStartMs = st.nowMs;
+      s_dmgSweep = -10.0f;
+    }
+    s_seenQuotaGen = st.quotaGen;
   }
 
   const QuoGeom g = quoGeom(st);
@@ -688,6 +700,7 @@ bool pageQuotaHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSetti
 
 void pageQuotaOnExit() {
   s_syncPending = false;
+  s_seenQuotaGen = 0;
   s_sweepStartMs = 0;
   s_dmgSweep = -10.0f;
 }

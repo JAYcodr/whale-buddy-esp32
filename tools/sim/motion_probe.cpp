@@ -444,11 +444,10 @@ ScenarioResult runTokensIntro(const ProbeOpts& opts) {
   pageTokensDraw(canvas, st, 6500);
 
   const int totalSteps = 55;  // 0..1815ms @ 33ms
-  ScenarioRecorder rec("tokens_intro", "值班簿 Token 砖堆 970ms 入场 + 自停 + 眨眼", opts, totalSteps);
+  ScenarioRecorder rec("tokens_intro", "值班簿 Token 砖堆 970ms 入场 + 音频波循环 + 眨眼", opts, totalSteps);
   rec.setBaselineFrame(canvas.getFramebuffer());
 
-  bool settledMid = false;
-  bool blinkSeen = false;
+  bool waveActive = true;
   for (int s = 0; s < totalSteps; s++) {
     const uint32_t dt = (uint32_t)(s + 1) * 33u;
     const uint32_t at = 6500u + dt;
@@ -460,8 +459,7 @@ ScenarioResult runTokensIntro(const ProbeOpts& opts) {
     else if (nd < 0) rects.push_back(pageTokensStageRect());
 
     const bool anim = pageTokensIsAnimating(st, cfg, at);
-    if (dt >= 1150 && dt <= 1450 && !anim) settledMid = true;
-    if (dt >= 1550 && dt <= 1850 && anim) blinkSeen = true;
+    if (!anim) waveActive = false;
 
     const bool key = (dt == 33 || dt == 165 || dt == 330 || dt == 528 ||
                       dt == 726 || dt == 990 || dt == 1254 || dt == 1650);
@@ -471,8 +469,25 @@ ScenarioResult runTokensIntro(const ProbeOpts& opts) {
     }
   }
   pageTokensOnExit();
-  if (!settledMid) rec.fail("animation failed to auto-settle after 970ms intro");
-  if (!blinkSeen) rec.fail("expected idle blink window was not triggered");
+  if (!waveActive) rec.fail("expected continuous wave animation in default power profile");
+
+  // 省电档（LONG_BATT）仍应在 970ms 入场后自停，并在眨眼窗口唤醒。
+  cfg.powerProfile = PowerProfile::LONG_BATT;
+  pageTokensOnEnter(6500);
+  pageTokensDraw(canvas, st, 6500);
+  bool settledMid = false;
+  bool blinkSeen = false;
+  for (int s = 0; s < totalSteps; s++) {
+    const uint32_t dt = (uint32_t)(s + 1) * 33u;
+    const uint32_t at = 6500u + dt;
+    pageTokensDrawStage(canvas, st, cfg, at);
+    const bool anim = pageTokensIsAnimating(st, cfg, at);
+    if (dt >= 1150 && dt <= 1450 && !anim) settledMid = true;
+    if (dt >= 1550 && dt <= 1850 && anim) blinkSeen = true;
+  }
+  pageTokensOnExit();
+  if (!settledMid) rec.fail("LONG_BATT failed to auto-settle after 970ms intro");
+  if (!blinkSeen) rec.fail("LONG_BATT expected idle blink window was not triggered");
   ScenarioResult res = rec.finish();
   res.settled = settledMid;
   if (res.ok && res.activeFrames < 15) {
