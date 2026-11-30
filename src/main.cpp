@@ -17,6 +17,10 @@
 #include "hw/hw.h"
 #include "hw/sdcard.h"
 #include <mbedtls/base64.h>
+#include "model/anim_arbiter.h"
+#include "model/flight_recorder.h"
+#include "model/frame_policy.h"
+#include "model/gesture_injector.h"
 #include "model/pet_profile.h"
 #include "model/settings.h"
 #include "model/state.h"
@@ -154,6 +158,49 @@ volatile bool    s_pendingTap  = false;
 volatile bool    s_pendingInteract = false;  // 串口 tap/page 也算人动了一下
 volatile int16_t s_pendingTapX = 0;
 volatile int16_t s_pendingTapY = 0;
+volatile int8_t  s_pendingTransPage = -1;
+volatile int8_t  s_pendingTransDir  = 0;
+
+// 低侵入环形帧记录仪 + 虚拟手势注入器（仅在 UI 任务访问，零跨任务锁开销）。
+diag::FlightRecorder<256> s_flightRec;
+diag::GestureInjector     s_gestureInj;
+
+int8_t parseSerialPageId(const char* p) {
+  if (!p) return -1;
+  if (strcmp(p, "home") == 0)     return (int8_t)UiPage::HOME;
+  if (strcmp(p, "quota") == 0)    return (int8_t)UiPage::QUOTA;
+  if (strcmp(p, "rank") == 0)     return (int8_t)UiPage::RANK;
+  if (strcmp(p, "detail") == 0)   return (int8_t)UiPage::DETAIL;
+  if (strcmp(p, "settings") == 0) return (int8_t)UiPage::SETTINGS;
+  if (strcmp(p, "tokens") == 0)   return (int8_t)UiPage::TOKENS;
+  if (strcmp(p, "chat") == 0)     return (int8_t)UiPage::CHAT;
+  return -1;
+}
+
+void dumpFlightTrace() {
+  if (!s_flightRec.isReadyToDump()) return;
+  Serial.printf("TRAC_BEGIN {\"count\":%u,\"dropped\":%lu,\"durMs\":%lu}\n",
+                (unsigned)s_flightRec.count(),
+                (unsigned long)s_flightRec.dropped(),
+                (unsigned long)s_flightRec.durationMs());
+  for (size_t i = 0; i < s_flightRec.count(); i++) {
+    const diag::FlightSample& s = s_flightRec.at(i);
+    Serial.printf("{\"t\":%lu,\"us\":%lu,\"br\":\"%s\",\"fps\":%u,"
+                  "\"dw\":%d,\"dh\":%d,\"dc\":%u,\"pg\":%u,"
+                  "\"nva\":%u,\"ar\":%u,\"mhz\":%u,\"brt\":%u,\"fl\":%u}\n",
+                  (unsigned long)s.tUs,
+                  (unsigned long)s.drawPushUs,
+                  diag::frameBranchName(s.branch),
+                  (unsigned)s.targetFps,
+                  (int)s.dmgW, (int)s.dmgH, (unsigned)s.dmgCnt,
+                  (unsigned)s.page, (unsigned)s.nvaState, (unsigned)s.animReason,
+                  (unsigned)s.cpuMhz, (unsigned)s.brtRaw, (unsigned)s.flags);
+    // 批量吐串口时喂狗，避免 256 行串口阻塞触发 WDT。
+    if ((i & 31u) == 31u) esp_task_wdt_reset();
+  }
+  Serial.println("TRAC_END");
+  s_flightRec.markDumped();
+}
 
 void pollSerialCommands(UiNav& nav, bool& needFull,
                         uint32_t& fpsFrames, int64_t& fpsWindowStartUs, int64_t& nextFrameAt) {
@@ -389,6 +436,38 @@ void pollSerialCommands(UiNav& nav, bool& needFull,
             Serial.printf("{\"pet\":{\"want\":%u,\"ok\":%s,\"root\":\"%s\",\"missing\":%s}}\n",
                           (unsigned)want, switched ? "true" : "false", nvaRootDir(),
                           missingClawd ? "true" : "false");
+          } else if (strcmp(cmd, "trace") == 0) {
+            // 飞行记录仪：录制窗口内不打串口日志（零干扰帧率），到期自动吐出 TRAC_BEGIN..TRAC_END。
+            const int durMs = doc["ms"] | 1500;
+            if (durMs <= 0) {
+              s_flightRec.stopNow();
+            } else {
+              s_flightRec.start((uint64_t)esp_timer_get_time(), (uint32_t)durMs);
+            }
+          } else if (strcmp(cmd, "swipe") == 0) {
+            const int16_t x0 = (int16_t)(doc["x0"] | (UI_W - 40));
+            const int16_t y0 = (int16_t)(doc["y0"] | (UI_H / 2));
+            const int16_t x1 = (int16_t)(doc["x1"] | 40);
+            const int16_t y1 = (int16_t)(doc["y1"] | y0);
+            const uint32_t durMs = (uint32_t)(doc["ms"] | 180);
+            s_gestureInj.startSwipe(x0, y0, x1, y1, durMs, millis());
+            s_pendingInteract = true;
+          } else if (strcmp(cmd, "hold") == 0) {
+            const int16_t x = (int16_t)(doc["x"] | (UI_W / 2));
+            const int16_t y = (int16_t)(doc["y"] | (UI_H - 48));
+            const int16_t endX = (int16_t)(doc["endX"] | x);
+            const int16_t endY = (int16_t)(doc["endY"] | y);
+            const uint32_t holdMs = (uint32_t)(doc["ms"] | 800);
+            const uint32_t moveMs = (uint32_t)(doc["moveMs"] | 140);
+            s_gestureInj.startHold(x, y, holdMs, endX, endY, moveMs, millis());
+            s_pendingInteract = true;
+          } else if (strcmp(cmd, "trans") == 0) {
+            const int8_t pid = parseSerialPageId(doc["page"] | "quota");
+            if (pid >= 0) {
+              s_pendingTransPage = pid;
+              s_pendingTransDir = (int8_t)(doc["dir"] | 1);
+              s_pendingInteract = true;
+            }
           }
         }
       } else if (strstr(line, "shot") != nullptr) {
@@ -1065,15 +1144,15 @@ void uiTaskFn(void*) {
     // CPU Dynamic Frequency Scaling (DFS via PLL 240/160/80 MHz, keeping APB >= 80 MHz).
     bool activeDemand = st.approvalActive || st.run > 0 || st.wait > 0 ||
                         chatBusy || ((nowMs - lastInteractMs) < 10000u);
-    uint32_t wantMhz = 240;
-    if (aodActive) {
-      wantMhz = 80;   // 静止画面 + 4fps 轮询，80MHz 足够
-    } else if (cfg.powerProfile == PowerProfile::LONG_BATT) {
-      wantMhz = (screenOff || dimmedForNap) ? 80 : (st.approvalActive ? 160 : 80);
-    } else if (cfg.powerProfile == PowerProfile::ADAPTIVE) {
-      wantMhz = (screenOff || dimmedForNap || (!snap.battery.usbPresent && !activeDemand)) ? 80 : 240;
-    }
-    applyCpuMhz(wantMhz);
+    frame_policy::DfsInput dfsIn{};
+    dfsIn.aodActive      = aodActive;
+    dfsIn.screenOff      = screenOff;
+    dfsIn.dimmedForNap   = dimmedForNap;
+    dfsIn.approvalActive = st.approvalActive;
+    dfsIn.usbPresent     = snap.battery.usbPresent;
+    dfsIn.activeDemand   = activeDemand;
+    dfsIn.powerProfile   = (uint8_t)cfg.powerProfile;
+    applyCpuMhz(frame_policy::decideCpuMhz(dfsIn));
 
     // Process discrete input events from task_bus.
     auto wakeScreen = [&]() {
@@ -1120,9 +1199,26 @@ void uiTaskFn(void*) {
       applyCpuMhz(240);
       nav.draw(*canvas, st, cfg, frame, nowMs);
       memcpy(to, fb, fbBytes);
+      const int64_t transT0Us = esp_timer_get_time();
       uiAnimating = true;
       transRun(*canvas, from, to, kind, ms, pills);
       uiAnimating = false;
+      if (s_flightRec.isRecording()) {
+        const int64_t transEndUs = esp_timer_get_time();
+        diag::FlightSample ts{};
+        ts.drawPushUs = (uint32_t)(transEndUs - transT0Us);
+        ts.dmgW       = UI_W;
+        ts.dmgH       = UI_H;
+        ts.branch     = (uint8_t)diag::FrameBranch::TRANSITION;
+        ts.targetFps  = 60u;
+        ts.dmgCnt     = 1u;
+        ts.page       = (uint8_t)nav.currentPage();
+        ts.nvaState   = (uint8_t)nvaActiveState();
+        ts.cpuMhz     = (uint8_t)curCpuMhz;
+        ts.brtRaw     = currentBrightRaw();
+        ts.flags      = diag::FLIGHT_TRANS | diag::FLIGHT_ANIM;
+        s_flightRec.record((uint64_t)transEndUs, ts);
+      }
       needFull = false;
       frame++;
       fpsFrames++;
@@ -1607,8 +1703,37 @@ void uiTaskFn(void*) {
       }
     }
 
+    if (s_pendingTransPage >= 0) {
+      const UiPage targetP = (UiPage)s_pendingTransPage;
+      const int slideDir = (int)s_pendingTransDir;
+      s_pendingTransPage = -1;
+      s_pendingTransDir = 0;
+      lastInteractMs = nowMs;
+      if (aodActive || aodFade == AodFade::ENTER_DIM) {
+        beginAodExit(true, true);
+      }
+      wakeScreen();
+      handleAction(UiAction{ UiAction::GO_PAGE, (int)targetP }, slideDir);
+    }
+
+    auto pollNextInput = [&](InputEvent* out) -> bool {
+      if (hwBusPollInput(out)) return true;
+      diag::InjTouchEvent inj{};
+      if (s_gestureInj.poll(nowMs, &inj)) {
+        out->type = (inj.type == diag::InjEvtType::TOUCH_DOWN)
+                      ? InputEvtType::TOUCH_DOWN
+                      : (inj.type == diag::InjEvtType::TOUCH_MOVE ? InputEvtType::TOUCH_MOVE
+                                                                  : InputEvtType::TOUCH_UP);
+        out->x = inj.x;
+        out->y = inj.y;
+        out->tsMs = inj.tsMs;
+        return true;
+      }
+      return false;
+    };
+
     InputEvent ev;
-    while (hwBusPollInput(&ev)) {
+    while (pollNextInput(&ev)) {
       if (ev.type == InputEvtType::TOUCH_DOWN) {
         if (screenOff) {
           wakeScreen();
@@ -2156,103 +2281,103 @@ void uiTaskFn(void*) {
       pageHomeTick(st, cfg, frame, idleResting);
     }
     int choreoAnim = pageHomeChoreoAnim();
-    bool inBgPool = false;
-    if (aodActive) {
-      // AOD 期间宠物姿势由上面的 aodPose 逻辑统一设置，严禁在主状态机调 nvaSetState。
-    } else if (st.approvalActive || st.wait > 0) {
-      clickAnimActive = false;
-      oneShotActive = false;
-      nvaSetState(NvaAnimKey::WAITING, false);
-    } else if (demoIdx >= 0 && demoIdx < (int)NvaAnimKey::COUNT) {
-      clickAnimActive = false;
-      oneShotActive = false;
-      nvaSetState((NvaAnimKey)demoIdx, false);
-    } else if (clickAnimActive) {
-      if ((nvaActiveState() == clickAnimKey && nvaIsEnded()) ||
-          (int32_t)(nowMs - clickSafetyEndMs) >= 0) {
+    // 先处理点击/一次性动画的到期与工作态工具防抖，再交由纯逻辑仲裁器统一裁定。
+    if (!aodActive && !st.approvalActive && st.wait == 0 &&
+        !(demoIdx >= 0 && demoIdx < (int)NvaAnimKey::COUNT)) {
+      if (clickAnimActive &&
+          ((nvaActiveState() == clickAnimKey && nvaIsEnded()) ||
+           (int32_t)(nowMs - clickSafetyEndMs) >= 0)) {
         clickAnimActive = false;
-      } else {
-        nvaSetState(clickAnimKey, true);
       }
-    } else if (oneShotActive) {
-      if ((nvaActiveState() == oneShotKey && nvaIsEnded()) ||
-          (int32_t)(nowMs - oneShotSafetyEndMs) >= 0) {
+      if (!clickAnimActive && oneShotActive &&
+          ((nvaActiveState() == oneShotKey && nvaIsEnded()) ||
+           (int32_t)(nowMs - oneShotSafetyEndMs) >= 0)) {
         oneShotActive = false;
-      } else {
-        nvaSetState(oneShotKey, true);
+      }
+      if (!clickAnimActive && !oneShotActive && st.run > 0 && !workInterludeActive) {
+        const char* activeTool = ((int32_t)(toolFreshUntilMs - nowMs) > 0) ? st.lastTool : "";
+        NvaAnimKey wantWork = pageHomeWorkAnimForTool(activeTool);
+        if (lastWorkSwitchMs == 0 || wantWork == heldWorkKey ||
+            (heldWorkKey == NvaAnimKey::THINKING && wantWork != NvaAnimKey::THINKING) ||
+            (uint32_t)(nowMs - lastWorkSwitchMs) >= 2500u) {
+          if (wantWork != heldWorkKey || lastWorkSwitchMs == 0) {
+            heldWorkKey = wantWork;
+            lastWorkSwitchMs = nowMs;
+          }
+        }
       }
     }
 
-    if (!aodActive && !st.approvalActive && st.wait == 0 && demoIdx < 0 &&
-        !clickAnimActive && !oneShotActive) {
-      if (st.run > 0) {
-        if (workInterludeActive) {
-          nvaSetState(workInterludeKey, false);
+    anim_arbiter::ArbiterInput ai{};
+    ai.aodActive           = aodActive;
+    ai.approvalActive      = st.approvalActive;
+    ai.waitCount           = st.wait;
+    ai.runCount            = st.run;
+    ai.demoIdx             = demoIdx;
+    ai.clickAnimActive     = clickAnimActive;
+    ai.clickAnimKey        = clickAnimKey;
+    ai.oneShotActive       = oneShotActive;
+    ai.oneShotKey          = oneShotKey;
+    ai.workInterludeActive = workInterludeActive;
+    ai.workInterludeKey    = workInterludeKey;
+    ai.heldWorkKey         = heldWorkKey;
+    ai.isWalking           = pageHomeIsWalking();
+    ai.isRunning           = pageHomeIsRunning();
+    ai.retireYawn          = (retireRes.phase == aod::RetirePhase::YAWN);
+    ai.retireSleep         = (retireRes.phase == aod::RetirePhase::SLEEPING);
+    ai.choreoAnim          = choreoAnim;
+    ai.bgAutoKey           = bgAutoKey;
+
+    const anim_arbiter::ArbiterDecision animDec = anim_arbiter::decidePetAnim(ai);
+    const uint8_t lastAnimReason = (uint8_t)animDec.reason;
+    if (animDec.clearClick) clickAnimActive = false;
+    if (animDec.clearOneShot) oneShotActive = false;
+
+    const bool inBgPool = animDec.enteredBgPool;
+    if (inBgPool) {
+      uint32_t cyc = nvaLoopCycles();
+      if (!wasInBgPool) {
+        bgAutoKey = NvaAnimKey::IDLE;
+        if (bgResumePending) {
+          bgNextSwitchCycle = cyc;
+          bgResumePending = false;
         } else {
-          const char* activeTool = ((int32_t)(toolFreshUntilMs - nowMs) > 0) ? st.lastTool : "";
-          NvaAnimKey wantWork = pageHomeWorkAnimForTool(activeTool);
-          if (lastWorkSwitchMs == 0 || wantWork == heldWorkKey ||
-              (heldWorkKey == NvaAnimKey::THINKING && wantWork != NvaAnimKey::THINKING) ||
-              (uint32_t)(nowMs - lastWorkSwitchMs) >= 2500u) {
-            if (wantWork != heldWorkKey || lastWorkSwitchMs == 0) {
-              heldWorkKey = wantWork;
-              lastWorkSwitchMs = nowMs;
-            }
-          }
-          nvaSetState(heldWorkKey, false);
+          bgNextSwitchCycle = cyc + 1;
         }
-      } else if (pageHomeIsWalking()) {
-        nvaSetState(pageHomeIsRunning() ? NvaAnimKey::HAPPY_RUN : NvaAnimKey::CRAB_WALK, false);
-      } else if (retireRes.phase == aod::RetirePhase::YAWN) {
-        nvaSetState(NvaAnimKey::YAWN, true);
-      } else if (retireRes.phase == aod::RetirePhase::SLEEPING) {
-        nvaSetState(NvaAnimKey::SLEEP, false);
-      } else if (choreoAnim >= 0 && choreoAnim < (int)NvaAnimKey::COUNT) {
-        nvaSetState((NvaAnimKey)choreoAnim, false);
-      } else {
-        inBgPool = true;
-        uint32_t cyc = nvaLoopCycles();
-        if (!wasInBgPool) {
-          bgAutoKey = NvaAnimKey::IDLE;
-          if (bgResumePending) {
-            bgNextSwitchCycle = cyc;
-            bgResumePending = false;
-          } else {
-            bgNextSwitchCycle = cyc + 1;
+      } else if (!drainHold && cyc >= bgNextSwitchCycle) {
+        if (bgAutoKey == NvaAnimKey::IDLE) {
+          NvaAnimKey pool[8];
+          uint8_t nPool = 0;
+          const bool quotaWorry = hasQuotaWorry(st);
+          pool[nPool++] = NvaAnimKey::HUM;
+          pool[nPool++] = NvaAnimKey::BUBBLE;
+          pool[nPool++] = NvaAnimKey::STRETCH;
+          pool[nPool++] = quotaWorry ? NvaAnimKey::QUOTA_WORRY : NvaAnimKey::QUOTA;
+          if (todayTokens >= 1000000ULL ||
+              (lastWakeTokenTotal > 0 && todayTokens > lastWakeTokenTotal)) {
+            pool[nPool++] = NvaAnimKey::EAT_TOKEN;
           }
-        } else if (!drainHold && cyc >= bgNextSwitchCycle) {
-          if (bgAutoKey == NvaAnimKey::IDLE) {
-            NvaAnimKey pool[8];
-            uint8_t nPool = 0;
-            const bool quotaWorry = hasQuotaWorry(st);
-            pool[nPool++] = NvaAnimKey::HUM;
-            pool[nPool++] = NvaAnimKey::BUBBLE;
-            pool[nPool++] = NvaAnimKey::STRETCH;
-            pool[nPool++] = quotaWorry ? NvaAnimKey::QUOTA_WORRY : NvaAnimKey::QUOTA;
-            if (todayTokens >= 1000000ULL ||
-                (lastWakeTokenTotal > 0 && todayTokens > lastWakeTokenTotal)) {
-              pool[nPool++] = NvaAnimKey::EAT_TOKEN;
-            }
-            if (st.sess > 0) {
-              pool[nPool++] = NvaAnimKey::THINKING;
-            }
+          if (st.sess > 0) {
+            pool[nPool++] = NvaAnimKey::THINKING;
+          }
+          bgPoolCursor = (uint8_t)((bgPoolCursor + 1) % nPool);
+          if (nPool > 1 && pool[bgPoolCursor] == bgLastNonIdle) {
             bgPoolCursor = (uint8_t)((bgPoolCursor + 1) % nPool);
-            if (nPool > 1 && pool[bgPoolCursor] == bgLastNonIdle) {
-              bgPoolCursor = (uint8_t)((bgPoolCursor + 1) % nPool);
-            }
-            NvaAnimKey next = pool[bgPoolCursor];
-            bgAutoKey = next;
-            bgLastNonIdle = next;
-            s_rtcBgPoolCursor = bgPoolCursor;
-            if (next == NvaAnimKey::EAT_TOKEN) lastWakeTokenTotal = todayTokens;
-            bgNextSwitchCycle = cyc + 1;  // play 1 full ~10s cycle before switching back
-          } else {
-            bgAutoKey = NvaAnimKey::IDLE;
-            bgNextSwitchCycle = cyc + 1;  // 1 cycle (~10s) breath before next pool action
           }
+          NvaAnimKey next = pool[bgPoolCursor];
+          bgAutoKey = next;
+          bgLastNonIdle = next;
+          s_rtcBgPoolCursor = bgPoolCursor;
+          if (next == NvaAnimKey::EAT_TOKEN) lastWakeTokenTotal = todayTokens;
+          bgNextSwitchCycle = cyc + 1;  // play 1 full ~10s cycle before switching back
+        } else {
+          bgAutoKey = NvaAnimKey::IDLE;
+          bgNextSwitchCycle = cyc + 1;  // 1 cycle (~10s) breath before next pool action
         }
-        nvaSetState(bgAutoKey, false);
       }
+      nvaSetState(bgAutoKey, false);
+    } else if (animDec.apply) {
+      nvaSetState(animDec.key, animDec.once);
     }
     wasInBgPool = inBgPool;
     // 屏幕不亮就不解码；AOD 期间插电走 5fps、电池>20% 走 2fps 局部呼吸，熄屏/低电冻结省电。
@@ -2291,36 +2416,6 @@ void uiTaskFn(void*) {
       pageChatScrollCancel();
     }
 
-    // Frame rate target depends on active page & power profile.
-    // 异常详情浮层开着时不能走舞台局部重绘：pageHomeDrawStage 只重画宠物那一块，
-    // 浮层画完立刻会被动画覆盖（真机实测：宠物和气泡压在浮层上）。
-    bool animPage = (!aodActive && !st.approvalActive && !st.wifiApMode &&
-                     nav.currentPage() == UiPage::HOME &&
-                     !(st.dockExpanded && st.turnError && st.errMsg[0]));
-    // AOD 是整屏浮层：和 animPage 一样必须禁掉局部重绘，否则停在鲸群页进表盘时
-    // 鱼群仍按 AOD 的 4fps 往表盘上画（2026-11-23 真机实测：表盘中间一排游动的鱼）。
-    bool tokensPage = (!aodActive && !st.approvalActive && !st.wifiApMode &&
-                       nav.currentPage() == UiPage::TOKENS);
-    bool tokensAnim = tokensPage && pageTokensIsAnimating(st, cfg, nowMs);
-    if (wasTokensAnim && !tokensAnim && tokensPage) {
-      needTokensSettle = true;
-    }
-    wasTokensAnim = tokensAnim;
-
-    // 值班簿 P4 三页的增量刷新：扫光（额度）/ 呼吸标记（心跳）/ 声波砖柱（语音）。
-    // 和 Token 页同一条纪律——整页画进帧缓冲，只推这一帧真变过的像素。
-    const UiPage p4PageNow = nav.currentPage();
-    const bool p4Page = (!aodActive && !st.approvalActive && !st.wifiApMode &&
-                         ui::isClaudeTheme() &&
-                         (p4PageNow == UiPage::QUOTA || p4PageNow == UiPage::DETAIL ||
-                          p4PageNow == UiPage::CHAT));
-    bool p4Anim = false;
-    if (p4Page) {
-      if (p4PageNow == UiPage::QUOTA) p4Anim = pageQuotaIsAnimating(st);
-      else if (p4PageNow == UiPage::DETAIL) p4Anim = pageDetailIsAnimating(st);
-      else if (p4PageNow == UiPage::CHAT) p4Anim = pageChatIsAnimating(st);
-    }
-
     if (screenOff || dimmedForNap || aodActive) {
       cancelPress();
     } else if (pressPhase == PressPhase::FADE_IN) {
@@ -2348,30 +2443,57 @@ void uiTaskFn(void*) {
       }
     }
 
-    bool pressAnimating = (pressPhase == PressPhase::FADE_IN || pressPhase == PressPhase::FADE_OUT);
-    bool interactive = tpActive || pageRankIsFlinging() || pageSettingsIsAnimating() ||
-                       pageChatIsFlinging() || pressAnimating || (aodFade != AodFade::NONE) || uiAnimating;
-    // TOKENS 页一帧要搬 63 KB（368×88）@ 实测 2.7 MB/s ≈ 23 ms，喂不到 60；
-    // 鱼又是 ±2.6px / 4s 的慢速微动，30 fps 和 60 fps 肉眼没差别，锁 30 换稳定。
-    const uint8_t baseFps = settingsEffectiveFps(snap.battery.usbPresent);
-    const uint8_t tokensFps = baseFps > 30 ? 30 : baseFps;
-    // 心跳页的呼吸是 8 档量化（约 5Hz），10fps 就够；扫光/声波要连贯，给 30fps。
-    const uint8_t p4Fps = (p4PageNow == UiPage::DETAIL) ? 10 : 30;
-    uint8_t targetFps = animPage
-                          ? baseFps
-                          : (tokensAnim ? tokensFps
-                                        : (p4Anim ? p4Fps
-                                                  : (interactive
-                                                       ? 60
-                                                       : (st.approvalActive ? 30 : 10))));
-    if (screenOff || dimmedForNap) targetFps = 5;
-    else if (aodActive && aodFade == AodFade::NONE) {
-      targetFps = aodAnimate ? (snap.battery.usbPresent ? 5 : 2) : 4;
+    const UiPage p4PageNow = nav.currentPage();
+    bool p4WantAnim = false;
+    if (ui::isClaudeTheme()) {
+      if (p4PageNow == UiPage::QUOTA) p4WantAnim = pageQuotaIsAnimating(st);
+      else if (p4PageNow == UiPage::DETAIL) p4WantAnim = pageDetailIsAnimating(st);
+      else if (p4PageNow == UiPage::CHAT) p4WantAnim = pageChatIsAnimating(st);
     }
+
+    bool pressAnimating = (pressPhase == PressPhase::FADE_IN || pressPhase == PressPhase::FADE_OUT);
+    bool interactive = tpActive || s_gestureInj.active() || pageRankIsFlinging() ||
+                       pageSettingsIsAnimating() || pageChatIsFlinging() || pressAnimating ||
+                       (aodFade != AodFade::NONE) || uiAnimating;
+
+    frame_policy::FramePolicyInput fpIn{};
+    fpIn.page               = (uint8_t)p4PageNow;
+    fpIn.isClaudeTheme      = ui::isClaudeTheme();
+    fpIn.aodActive          = aodActive;
+    fpIn.aodFading          = (aodFade != AodFade::NONE);
+    fpIn.aodAnimate         = aodAnimate;
+    fpIn.approvalActive     = st.approvalActive;
+    fpIn.wifiApMode         = st.wifiApMode;
+    fpIn.screenOff          = screenOff;
+    fpIn.dimmedForNap       = dimmedForNap;
+    fpIn.homeDockErrOverlay = (st.dockExpanded && st.turnError && st.errMsg[0] != '\0');
+    fpIn.tokensWantAnim     = (p4PageNow == UiPage::TOKENS) && pageTokensIsAnimating(st, cfg, nowMs);
+    fpIn.p4WantAnim         = p4WantAnim;
+    fpIn.interactive        = interactive;
+    fpIn.usbPresent         = snap.battery.usbPresent;
+    fpIn.nvaSwitching       = nvaIsSwitching();
+    fpIn.baseFps            = settingsEffectiveFps(snap.battery.usbPresent);
+
+    const frame_policy::FramePolicyResult fp = frame_policy::decideFramePolicy(fpIn);
+    const bool animPage   = fp.animPage;
+    const bool tokensPage = fp.tokensPage;
+    const bool tokensAnim = fp.tokensAnim;
+    const bool p4Anim     = fp.p4Anim;
+    if (wasTokensAnim && !tokensAnim && tokensPage) {
+      needTokensSettle = true;
+    }
+    wasTokensAnim = tokensAnim;
+
+    const uint8_t targetFps = fp.targetFps;
     int64_t frameUs = 1000000LL / targetFps;
 
     const int64_t drawStartUs = esp_timer_get_time();
     const uint32_t framesBefore = fpsFrames;
+    diag::FrameBranch frameBranch = diag::FrameBranch::NONE;
+    int16_t frameDmgW = 0, frameDmgH = 0;
+    uint8_t frameDmgCnt = 0;
+    uint32_t frameDrawPushUs = 0;
+
     if (!screenOff && !dimmedForNap && canvas) {
       if (needFull) {
         int64_t t0 = esp_timer_get_time();
@@ -2388,6 +2510,8 @@ void uiTaskFn(void*) {
         }
         hwDisplayPush();
         lastPushUs = (uint32_t)(esp_timer_get_time() - t0);
+        frameBranch = diag::FrameBranch::FULL;
+        frameDmgW = UI_W; frameDmgH = UI_H; frameDmgCnt = 1; frameDrawPushUs = lastPushUs;
         needFull = false;
         needRankList = false;
         needSettingsList = false;
@@ -2403,6 +2527,8 @@ void uiTaskFn(void*) {
         else syncPressAfterDraw(sr);
         hwDisplayPushRect(sr.x, sr.y, sr.w, sr.h);
         lastPushUs = (uint32_t)(esp_timer_get_time() - t0);
+        frameBranch = diag::FrameBranch::SETTINGS_LIST;
+        frameDmgW = sr.w; frameDmgH = sr.h; frameDmgCnt = 1; frameDrawPushUs = lastPushUs;
         needSettingsList = false;
         frame++;
         fpsFrames++;
@@ -2413,6 +2539,8 @@ void uiTaskFn(void*) {
         syncPressAfterDraw(rr);
         hwDisplayPushRect(rr.x, rr.y, rr.w, rr.h);
         lastPushUs = (uint32_t)(esp_timer_get_time() - t0);
+        frameBranch = diag::FrameBranch::RANK_LIST;
+        frameDmgW = rr.w; frameDmgH = rr.h; frameDmgCnt = 1; frameDrawPushUs = lastPushUs;
         needRankList = false;
         frame++;
         fpsFrames++;
@@ -2423,14 +2551,21 @@ void uiTaskFn(void*) {
         syncPressAfterDraw({ dx, dy, dw, dh });
         hwDisplayPushRect(dx, dy, dw, dh);
         lastPushUs = (uint32_t)(esp_timer_get_time() - t0);
+        frameBranch = diag::FrameBranch::HOME_STAGE;
+        frameDmgW = dw; frameDmgH = dh; frameDmgCnt = 1; frameDrawPushUs = lastPushUs;
         frame++;
         fpsFrames++;
       } else if (aodActive && aodFade == AodFade::NONE && aodAnimate) {
         int16_t dx = 0, dy = 0, dw = 0, dh = 0;
         int64_t t0 = esp_timer_get_time();
         pageHomeDrawAodPet(*canvas, st, nowMs, &dx, &dy, &dw, &dh);
-        if (dw > 0 && dh > 0) hwDisplayPushRect(dx, dy, dw, dh);
+        if (dw > 0 && dh > 0) {
+          hwDisplayPushRect(dx, dy, dw, dh);
+          frameDmgCnt = 1;
+        }
         lastPushUs = (uint32_t)(esp_timer_get_time() - t0);
+        frameBranch = diag::FrameBranch::AOD_PET;
+        frameDmgW = dw; frameDmgH = dh; frameDrawPushUs = lastPushUs;
         frame++;
         fpsFrames++;
       } else if (tokensAnim || (tokensPage && needTokensSettle)) {
@@ -2442,6 +2577,7 @@ void uiTaskFn(void*) {
                             ts.tokensHudTopRect.w, ts.tokensHudTopRect.h);
           hwDisplayPushRect(ts.tokensHudBotRect.x, ts.tokensHudBotRect.y,
                             ts.tokensHudBotRect.w, ts.tokensHudBotRect.h);
+          frameDmgCnt = (uint8_t)(frameDmgCnt + 2);
           needTokensHud = false;
         }
         pageTokensDrawStage(*canvas, st, cfg, nowMs);
@@ -2455,11 +2591,17 @@ void uiTaskFn(void*) {
         if (nd > 0) {
           for (int i = 0; i < nd; i++) {
             hwDisplayPushRect(dmg[i].x, dmg[i].y, dmg[i].w, dmg[i].h);
+            if (dmg[i].w > frameDmgW) frameDmgW = dmg[i].w;
+            if (dmg[i].h > frameDmgH) frameDmgH = dmg[i].h;
           }
+          frameDmgCnt = (uint8_t)(frameDmgCnt + nd);
         } else if (nd < 0) {
           hwDisplayPushRect(tr.x, tr.y, tr.w, tr.h);
+          frameDmgW = tr.w; frameDmgH = tr.h; frameDmgCnt++;
         }
         lastPushUs = (uint32_t)(esp_timer_get_time() - t0);
+        frameBranch = diag::FrameBranch::TOKENS_STAGE;
+        frameDrawPushUs = lastPushUs;
         needTokensSettle = false;
         frame++;
         fpsFrames++;
@@ -2474,11 +2616,17 @@ void uiTaskFn(void*) {
         if (nd > 0) {
           for (int i = 0; i < nd; i++) {
             hwDisplayPushRect(dmg[i].x, dmg[i].y, dmg[i].w, dmg[i].h);
+            if (dmg[i].w > frameDmgW) frameDmgW = dmg[i].w;
+            if (dmg[i].h > frameDmgH) frameDmgH = dmg[i].h;
           }
+          frameDmgCnt = (uint8_t)nd;
         } else if (nd < 0) {
           hwDisplayPush();   // 没有增量表的主题照旧整帧推（保险，不指望走到）
+          frameDmgW = UI_W; frameDmgH = UI_H; frameDmgCnt = 1;
         }
         lastPushUs = (uint32_t)(esp_timer_get_time() - t0);
+        frameBranch = diag::FrameBranch::P4_DAMAGE;
+        frameDrawPushUs = lastPushUs;
         if (nd != 0) {
           frame++;
           fpsFrames++;
@@ -2490,6 +2638,8 @@ void uiTaskFn(void*) {
         syncPressAfterDraw(ar);
         hwDisplayPushRect(ar.x, ar.y, ar.w, ar.h);
         lastPushUs = (uint32_t)(esp_timer_get_time() - t0);
+        frameBranch = diag::FrameBranch::APPROVAL_BAR;
+        frameDmgW = ar.w; frameDmgH = ar.h; frameDmgCnt = 1; frameDrawPushUs = lastPushUs;
         frame++;
         fpsFrames++;
       }
@@ -2501,6 +2651,12 @@ void uiTaskFn(void*) {
         }
         hwDisplayPushRect(pressedRect.x, pressedRect.y, pressedRect.w, pressedRect.h);
         lastPushUs = (uint32_t)(esp_timer_get_time() - t0);
+        frameDrawPushUs += lastPushUs;
+        frameDmgCnt++;
+        if (frameBranch == diag::FrameBranch::NONE) {
+          frameBranch = diag::FrameBranch::PRESS_ONLY;
+          frameDmgW = pressedRect.w; frameDmgH = pressedRect.h;
+        }
         pressNeedsPush = false;
         if (fpsFrames == framesBefore) {
           frame++;
@@ -2515,6 +2671,29 @@ void uiTaskFn(void*) {
     }
 
     int64_t nowUs = esp_timer_get_time();
+    if (s_flightRec.isRecording()) {
+      diag::FlightSample fs{};
+      fs.drawPushUs = frameDrawPushUs;
+      fs.dmgW       = frameDmgW;
+      fs.dmgH       = frameDmgH;
+      fs.branch     = (uint8_t)frameBranch;
+      fs.targetFps  = targetFps;
+      fs.dmgCnt     = frameDmgCnt;
+      fs.page       = (uint8_t)p4PageNow;
+      fs.nvaState   = (uint8_t)nvaActiveState();
+      fs.animReason = lastAnimReason;
+      fs.cpuMhz     = (uint8_t)curCpuMhz;
+      fs.brtRaw     = currentBrightRaw();
+      fs.flags      = (aodActive ? diag::FLIGHT_AOD : 0u) |
+                      ((screenOff || dimmedForNap) ? diag::FLIGHT_SCREENOFF : 0u) |
+                      (st.approvalActive ? diag::FLIGHT_APPROVAL : 0u) |
+                      (pressAnimating ? diag::FLIGHT_PRESS : 0u) |
+                      ((animPage || tokensAnim || p4Anim || aodFade != AodFade::NONE) ? diag::FLIGHT_ANIM : 0u);
+      s_flightRec.record((uint64_t)nowUs, fs);
+    }
+    if (s_flightRec.pollDone((uint64_t)nowUs)) {
+      dumpFlightTrace();
+    }
     int64_t elapsedUs = nowUs - fpsWindowStartUs;
     if (elapsedUs >= 1000000) {
       curFps = (float)fpsFrames * 1000000.0f / (float)elapsedUs;
@@ -2541,7 +2720,7 @@ void uiTaskFn(void*) {
     int64_t waitUs = nextFrameAt - nowUs;
     // 同核低优先级 task_decode 需要空闲时间片读取 LittleFS .nva 与做 zlib 解压：
     // 切换新动作期间至少让出 6ms 加速首帧落盘；动画页帧预算吃紧时至少让出 3ms 防饿死。
-    const uint32_t minYieldMs = nvaIsSwitching() ? 6u : (animPage ? 3u : 1u);
+    const uint32_t minYieldMs = fp.minYieldMs;
     uint32_t delayMs = (waitUs > 1000) ? (uint32_t)(waitUs / 1000) : 1u;
     if (delayMs < minYieldMs) delayMs = minYieldMs;
     vTaskDelay(pdMS_TO_TICKS(delayMs));

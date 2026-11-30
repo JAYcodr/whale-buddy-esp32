@@ -69,9 +69,13 @@ GEOM_N=$(num_checked)
 run_step "motion easing" bash tools/test_motion_easing.sh
 EASING_N=$(num_checked)
 
-# 两份本来就写好、却一直没进回归的自动断言：都不需要真机或 broker。
+run_step "runtime policies" bash tools/test_runtime_policies.sh
+POLICY_N=$(num_checked)
+
+# 三份不需要真机或 broker 的自动化自检：状态载荷、录音重组、飞行记录仪解析。
 run_step "state payload" node tools/verify_state_payload.mjs
 run_step "rec self-test"  node tools/rec_receiver.mjs --self-test
+run_step "trace probe"   python3 tools/trace_probe.py --self-test
 
 # 直接调 node --test 而不是 npm test，既更快又避免受限环境里 npm 写 ~/.npm 缓存报错。
 run_step "junit"    bash -c 'cd host-plugin && node --test'
@@ -113,4 +117,4 @@ PASS=$((PASS + 1))
 echo "PASS: naked 368"
 
 BASELINE_N=$(wc -l < tools/sim/baseline.txt | tr -d ' ')
-echo "PASS $PASS/$TOTAL · proto $PROTO_N · battery $BATTERY_N · aod $AOD_N · settings $SETTINGS_N · geom $GEOM_N · easing $EASING_N · motion $MOTION_N · junit $JUNIT_N · baseline $BASELINE_N/$BASELINE_N"
+echo "PASS $PASS/$TOTAL · proto $PROTO_N · battery $BATTERY_N · aod $AOD_N · settings $SETTINGS_N · geom $GEOM_N · easing $EASING_N · policy $POLICY_N · motion $MOTION_N · junit $JUNIT_N · baseline $BASELINE_N/$BASELINE_N"
