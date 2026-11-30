@@ -155,8 +155,9 @@ void clDrawButton(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy) {
     const int16_t lw = (int16_t)ui::textAdvance(c, ui::fontCjk16(), label);
     const int16_t groupW = (int16_t)(10 + 9 + lw);
     const int16_t gx = (int16_t)(cl::CX + ox - groupW / 2);
-    clMicIcon(c, (int16_t)(gx + 1), (int16_t)(by + cl::chBtnH / 2), T.bg);
-    ui::drawText(c, ui::fontCjk16(), (int16_t)(gx + 19), (int16_t)(by + 30), label, T.bg, T.accent);
+    clMicIcon(c, (int16_t)(gx + 1), (int16_t)(by + cl::chBtnH / 2), T.onAccent);
+    ui::drawText(c, ui::fontCjk16(), (int16_t)(gx + 19), (int16_t)(by + 30), label, T.onAccent,
+                 T.accent);
     return;
   }
 
@@ -237,7 +238,7 @@ void clDrawDraftCard(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy)
   const ui::Rect send = clDraftSendRect(ox, oy);
   c.fillRect(send.x, send.y, send.w, send.h, over ? T.line2 : T.accent);
   ui::drawTextCenteredInRect(c, ui::fontCjk16(), send, "发送",
-                             over ? T.dim : T.bg, over ? T.line2 : T.accent);
+                             over ? T.dim : T.onAccent, over ? T.line2 : T.accent);
 }
 
 void drawChatClaude(NovaCanvas& c, const NovaState& st) {

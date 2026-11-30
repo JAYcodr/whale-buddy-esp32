@@ -652,22 +652,23 @@ void tokDrawClawd(NovaCanvas& c, const TokPose& pose, int16_t ox, int16_t oy) {
   c.fillRect((int16_t)(cx - w / 2), (int16_t)(baseY - legH - bh), (int16_t)w, (int16_t)bh,
              T.accent);
 
+  const uint16_t hole = T.onAccent;   // 孔洞永远近黑：浅色主题里别把 Clawd 的眼睛刷成纸色
   const int ey = baseY - legH - bh + 2;
   if (pose.expr == TokExpr::X) {
     for (int k = 0; k < 4; k++) {
-      c.fillRect((int16_t)(cx - 6 + k), (int16_t)(ey + k), 1, 1, T.bg);
-      c.fillRect((int16_t)(cx - 6 + 3 - k), (int16_t)(ey + k), 1, 1, T.bg);
-      c.fillRect((int16_t)(cx + 4 + k), (int16_t)(ey + k), 1, 1, T.bg);
-      c.fillRect((int16_t)(cx + 4 + 3 - k), (int16_t)(ey + k), 1, 1, T.bg);
+      c.fillRect((int16_t)(cx - 6 + k), (int16_t)(ey + k), 1, 1, hole);
+      c.fillRect((int16_t)(cx - 6 + 3 - k), (int16_t)(ey + k), 1, 1, hole);
+      c.fillRect((int16_t)(cx + 4 + k), (int16_t)(ey + k), 1, 1, hole);
+      c.fillRect((int16_t)(cx + 4 + 3 - k), (int16_t)(ey + k), 1, 1, hole);
     }
   } else if (pose.expr == TokExpr::SHUT) {
-    c.fillRect((int16_t)(cx - 6), (int16_t)(ey + 2), 3, 1, T.bg);
-    c.fillRect((int16_t)(cx + 3), (int16_t)(ey + 2), 3, 1, T.bg);
+    c.fillRect((int16_t)(cx - 6), (int16_t)(ey + 2), 3, 1, hole);
+    c.fillRect((int16_t)(cx + 3), (int16_t)(ey + 2), 3, 1, hole);
   } else {
     const int eh = ((bh - 3) < 5) ? (bh - 3) : 5;
     if (eh > 0) {
-      c.fillRect((int16_t)(cx - 6), (int16_t)ey, 2, (int16_t)eh, T.bg);
-      c.fillRect((int16_t)(cx + 4), (int16_t)ey, 2, (int16_t)eh, T.bg);
+      c.fillRect((int16_t)(cx - 6), (int16_t)ey, 2, (int16_t)eh, hole);
+      c.fillRect((int16_t)(cx + 4), (int16_t)ey, 2, (int16_t)eh, hole);
     }
   }
 }

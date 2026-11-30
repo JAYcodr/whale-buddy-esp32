@@ -267,12 +267,12 @@ void drawApprovalClaude(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
 
   drawClaudeApprovalBar(c, st, nowMs);
 
-  // 双键重量差：拒绝 174 实心（ink 底），批准 142 描边。
+  // 双键重量差：拒绝 174 实心（selBg 底），批准 142 描边。浅色下 selBg 是陶土不是黑块。
   const ui::Rect denyR = claudeDenyRect();
-  c.fillRect((int16_t)(denyR.x + ox), (int16_t)(denyR.y + oy), denyR.w, denyR.h, T.ink);
+  c.fillRect((int16_t)(denyR.x + ox), (int16_t)(denyR.y + oy), denyR.w, denyR.h, T.selBg);
   ui::drawTextCenteredInRect(c, ui::fontCjk16(),
                              { (int16_t)(denyR.x + ox), (int16_t)(denyR.y + oy), denyR.w, denyR.h },
-                             "拒绝拦截", T.bg, T.ink);
+                             "拒绝拦截", T.selInk, T.selBg);
 
   const ui::Rect allowR = claudeAllowRect();
   ca::ghostBox(c, (int16_t)(allowR.x + ox), (int16_t)(allowR.y + oy), allowR.w, allowR.h, T.ink);

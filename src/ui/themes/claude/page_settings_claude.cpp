@@ -12,6 +12,10 @@ namespace claude_draw {
 namespace cl = ui::claude;
 
 constexpr int16_t C_TITLE_BASE = 60;    // 标题带 47..61 的基线（别压到 46 那条发丝线）
+// 标题带必须是不透明底：列表滚到标题下面时要被它挡住，否则「试听语音」会压在「设置」上。
+// 68 比 SET_LIST_TOP(61) 多 7px：既盖住 14px 字在基线 60 下面的降部，又给滚上来的
+// 行留 5px 呼吸，不会贴成两行挤在一起。
+constexpr int16_t C_HDR_FILL_H = 68;
 constexpr int16_t C_BACK_X     = 18;
 constexpr int16_t C_BACK_Y     = 48;
 constexpr int16_t C_TOG_W      = 40;
@@ -41,6 +45,7 @@ void drawHeaderClaude(NovaCanvas& c, const NovaState& st) {
   const int16_t ox = ui::burnOffsetX(st.burnInStep);
   const int16_t oy = ui::burnOffsetY(st.burnInStep);
 
+  c.fillRect(0, 0, UI_W, C_HDR_FILL_H, T.bg);   // 不透明标题带，先擦掉滚上来的行
   cl::topBar(c, st);   // 0..46 + 46 处发丝线，自带烧屏偏移
 
   // 返回尖角：1px 折线，和 ❯ 同一语法、方向相反（稿子没有设置页，这枚是自定的）
@@ -76,19 +81,19 @@ void drawToggleClaude(NovaCanvas& c, int16_t top, bool on, int16_t ox, int16_t o
   const int16_t xr = (int16_t)(cl::X1 + ox - C_TOG_W);
   const int16_t xl = (int16_t)(xr - C_TOG_W);
 
-  // 开：选中格填 ink；关：选中格同样填 ink（两格只亮一个）。
+  // 选中格填 selBg：炭黑主题是白块，暖纸主题是陶土块（不再刷黑块压黑字）。
   const ui::Rect rOn{ xl, y, C_TOG_W, C_TOG_H };
   const ui::Rect rOff{ xr, y, C_TOG_W, C_TOG_H };
   if (on) {
-    c.fillRect(rOn.x, rOn.y, rOn.w, rOn.h, T.ink);
-    ui::drawTextCenteredInRect(c, ui::fontCjk14(), rOn, "开", T.bg, T.ink);
+    c.fillRect(rOn.x, rOn.y, rOn.w, rOn.h, T.selBg);
+    ui::drawTextCenteredInRect(c, ui::fontCjk14(), rOn, "开", T.selInk, T.selBg);
     cl::ghostBox(c, rOff.x, rOff.y, rOff.w, rOff.h, T.line2);
     ui::drawTextCenteredInRect(c, ui::fontCjk14(), rOff, "关", T.muted, T.bg);
   } else {
     cl::ghostBox(c, rOn.x, rOn.y, rOn.w, rOn.h, T.line2);
     ui::drawTextCenteredInRect(c, ui::fontCjk14(), rOn, "开", T.muted, T.bg);
-    c.fillRect(rOff.x, rOff.y, rOff.w, rOff.h, T.ink);
-    ui::drawTextCenteredInRect(c, ui::fontCjk14(), rOff, "关", T.bg, T.ink);
+    c.fillRect(rOff.x, rOff.y, rOff.w, rOff.h, T.selBg);
+    ui::drawTextCenteredInRect(c, ui::fontCjk14(), rOff, "关", T.selInk, T.selBg);
   }
 }
 
@@ -104,10 +109,11 @@ void drawChoiceClaude(NovaCanvas& c, int16_t top, const NovaSettings& cfg, const
     const bool on = (cs.values[i] == cur);
     if (on) {
       c.fillRect(pr.x, pr.y, pr.w, pr.h, T.accent);
-      ui::drawTextCenteredInRect(c, ui::fontCjk14(), pr, cs.labels[i], T.bg, T.accent);
+      ui::drawTextCenteredInRect(c, ui::fontCjk14(), pr, cs.labels[i], T.onAccent, T.accent);
     } else {
+      // 展开区底是 T.block（暖纸下是暖灰面板），描边与文字柔光混色也要跟着这块底算。
       cl::ghostBox(c, pr.x, pr.y, pr.w, pr.h, cTint(T.line2, 200));
-      ui::drawTextCenteredInRect(c, ui::fontCjk14(), pr, cs.labels[i], T.ink, T.bg);
+      ui::drawTextCenteredInRect(c, ui::fontCjk14(), pr, cs.labels[i], T.ink, T.block);
     }
   }
 }
@@ -141,12 +147,12 @@ void drawSliderClaude(NovaCanvas& c, int16_t top, const NovaSettings& cfg, const
 
   // 滑块：9×9 实心方块，四周留 1px 底色描边（方角语法，不做圆头）
   const int16_t kx = (int16_t)(x0 + fillW);
-  c.fillRect((int16_t)(kx - 4), (int16_t)(cy - 4), 9, 9, T.bg);
+  c.fillRect((int16_t)(kx - 4), (int16_t)(cy - 4), 9, 9, T.block);
   c.fillRect((int16_t)(kx - 3), (int16_t)(cy - 3), 7, 7, T.ink);
 
   char pctBuf[8];
   snprintf(pctBuf, sizeof(pctBuf), "%u%%", (unsigned)v);
-  cl::textRight(c, ui::fontAscii18(), x1, (int16_t)(cy - 14), pctBuf, T.ink, T.bg);
+  cl::textRight(c, ui::fontAscii18(), x1, (int16_t)(cy - 14), pctBuf, T.ink, T.block);
 }
 
 void drawPlayClaude(NovaCanvas& c, int16_t cx, int16_t cy) {

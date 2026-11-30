@@ -1003,6 +1003,56 @@ static void mutateHomeSleepZzz(NovaState& st, NovaSettings&) {
   st.msg[0] = '\0';
 }
 
+static void forceLight(NovaSettings& cfg) {
+  cfg.claudeLight = true;
+  settingsMut().claudeLight = true;
+}
+
+static void mutateClaudeTokensLight(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTokensIdle(st, cfg);
+  forceLight(cfg);
+}
+
+static void mutateClaudeQuotaLight(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeQuota(st, cfg);
+  forceLight(cfg);
+}
+
+static void mutateClaudeRankLight(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeRank(st, cfg);
+  forceLight(cfg);
+}
+
+static void mutateClaudeDetailLight(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeDetail(st, cfg);
+  forceLight(cfg);
+}
+
+static void mutateClaudeChatLight(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeChat(st, cfg);
+  forceLight(cfg);
+}
+
+static void mutateClaudeChatRecLight(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeChatRec(st, cfg);
+  forceLight(cfg);
+}
+
+static void mutateClaudeTokensSelectedLight(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTokensSelected(st, cfg);
+  forceLight(cfg);
+}
+
+static void mutateClaudeSettingsLight(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTheme(st, cfg);
+  forceLight(cfg);
+}
+
+static void mutateClaudeHomeWaitLight(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeHomeWait(st, cfg);
+  forceLight(cfg);
+}
+
 int main(int argc, char** argv) {
   std::string outDir = "tools/sim/out";
   std::string onlyFilter;
@@ -1134,6 +1184,24 @@ int main(int argc, char** argv) {
       false, 23 },
     { "claude_settings_burn", UiPage::SETTINGS, false, 0, 6500, mutateClaudeSettingsBurn, nullptr },
     { "claude_home_light", UiPage::HOME, false, 0, 6500, mutateClaudeHomeLight, nullptr },
+    // 浅色（暖纸）覆盖：设置 / 用量 / 额度 / 榜单 / 心跳 / 语音每页一张，专抓
+    // 「浅色下把块底刷黑、字也黑」这类对比度事故。
+    { "claude_tokens_light", UiPage::TOKENS, false, 0, 6500, mutateClaudeTokensLight, nullptr },
+    { "claude_quota_light", UiPage::QUOTA, false, 0, 6500, mutateClaudeQuotaLight, nullptr },
+    { "claude_rank_light", UiPage::RANK, false, 0, 6500, mutateClaudeRankLight, nullptr },
+    { "claude_detail_light", UiPage::DETAIL, false, 0, 6500, mutateClaudeDetailLight, nullptr },
+    { "claude_chat_light", UiPage::CHAT, false, 0, 6500, mutateClaudeChatLight, nullptr },
+    { "claude_chat_rec_light", UiPage::CHAT, false, 0, 6500, mutateClaudeChatRecLight, nullptr },
+    { "claude_tokens_selected_light", UiPage::TOKENS, false, 0, 6500,
+      mutateClaudeTokensSelectedLight, cleanupClaudeTokensSelect },
+    { "claude_settings_light", UiPage::SETTINGS, false, 0, 6500, mutateClaudeSettingsLight, nullptr },
+    { "claude_settings_light_theme", UiPage::SETTINGS, false, 0, 6500, mutateClaudeSettingsLight,
+      nullptr, false, 23 },
+    { "claude_settings_light_open", UiPage::SETTINGS, false, 0, 6500, mutateClaudeSettingsLight,
+      nullptr, false, 1 },
+    { "claude_settings_light_confirm", UiPage::SETTINGS, false, 0, 6500, mutateClaudeSettingsLight,
+      nullptr, false, 0, 22 },
+    { "claude_approval_light", UiPage::HOME, true, 0, 6500, mutateClaudeHomeWaitLight, nullptr },
   };
 
   for (const auto& cs : cases) {
@@ -2543,6 +2611,77 @@ int main(int argc, char** argv) {
       return 1;
     }
     std::fprintf(manifest, "claude_rank_geom ok\n");
+  }
+
+  // claude_light_plates：浅色（暖纸）主题下不许出现「大块近黑底」。
+  // 深色皮肤靠「亮块 / 黑块反相」分强调层级，直接搬到白纸上就成了黑压压的高亮框；
+  // 更糟的是块内文字若继续用 ink，黑字压黑底直接消失（2026-11-30 设置页的展开区就这么翻车）。
+  // 做法：三个最容易出现块底的状态各画一遍，任何 16×16 窗口里 ≥98% 是近黑像素就判失败。
+  {
+    struct LightPlateCase {
+      const char* name;
+      UiPage page;
+      bool approval;
+      uint8_t openId;
+      void (*mutate)(NovaState&, NovaSettings&);
+    };
+    const LightPlateCase cases[] = {
+        { "settings_expanded", UiPage::SETTINGS, false, 23, mutateClaudeSettingsLight },
+        { "approval", UiPage::HOME, true, 0, mutateClaudeHomeWaitLight },
+        { "chat_rec", UiPage::CHAT, false, 0, mutateClaudeChatRecLight },
+    };
+    bool ok = true;
+    for (const auto& lc : cases) {
+      NovaState st;
+      populateSample(st);
+      NovaSettings cfg;
+      cfg.uiTheme = 2;
+      st.approvalActive = lc.approval;
+      std::strcpy(st.apId, "ap_7f3");
+      std::strcpy(st.apTool, "Bash");
+      std::strcpy(st.apReason, "rm -rf /tmp/nova-cache && ./tools/pio.sh run -t uploadfs");
+      st.apTtlMs = 8000;
+      st.apArrivedMs = 1000;
+      lc.mutate(st, cfg);
+      ui::claude::setLight(true);
+      ui::setActiveTheme(ui::UiTheme::CLAUDE);
+      pageSettingsSetTab(0);
+      if (lc.openId) pageSettingsDebugOpen(lc.openId);
+      nav.setPage(lc.page);
+      nav.draw(canvas, st, cfg, 24, 6500);
+      const uint16_t* fb = canvas.getFramebuffer();
+      int badX = -1, badY = -1;
+      for (int wy = 0; wy + 16 <= UI_H && badX < 0; wy += 8) {
+        for (int wx = 0; wx + 16 <= UI_W && badX < 0; wx += 8) {
+          int darkPx = 0;
+          for (int dy = 0; dy < 16; dy++) {
+            for (int dx = 0; dx < 16; dx++) {
+              const uint16_t v = fb[(size_t)(wy + dy) * UI_W + (wx + dx)];
+              const int r = ((v >> 11) & 0x1F) * 8;
+              const int g = ((v >> 5) & 0x3F) * 4;
+              const int b = (v & 0x1F) * 8;
+              const int luma = (299 * r + 587 * g + 114 * b) / 1000;
+              if (luma < 60) darkPx++;
+            }
+          }
+          if (darkPx >= 250) {
+            badX = wx;
+            badY = wy;
+          }
+        }
+      }
+      if (badX >= 0) {
+        std::printf("claude_light_plates: %s has a near-black plate at (%d,%d)\n", lc.name, badX,
+                    badY);
+        ok = false;
+      }
+    }
+    ui::claude::setLight(false);
+    if (!ok) {
+      std::fclose(manifest);
+      return 1;
+    }
+    std::fprintf(manifest, "claude_light_plates ok\n");
   }
 
   // claude_aod_theme_free：AOD 恒纯黑、与主题无关（交接 §3.7 的硬规矩）——

@@ -50,12 +50,16 @@ struct Palette {
   uint16_t groundShadow; // Clawd 地影
   uint16_t ghost;        // 幽灵描边（虚线轴、占位砖）
   uint16_t ghostInk;     // 幽灵文字
+  uint16_t onAccent;     // accent 实心块上的字与孔洞（两套主题都近黑，Clawd 眼睛用它）
+  uint16_t selBg;        // 选中/主操作实心块底（分段控件、实心按钮）
+  uint16_t selInk;       // 选中块上的文字
 };
 
 constexpr Palette build(uint32_t bg, uint32_t ink, uint32_t accent, uint32_t accentInk,
                         uint32_t warn, uint32_t danger, uint32_t ok, uint32_t block,
                         uint32_t onBlock, uint32_t onBlockDim, uint32_t blockLine,
-                        uint32_t groundShadow, uint16_t ghostPm) {
+                        uint32_t groundShadow, uint16_t ghostPm, uint32_t onAccent,
+                        uint32_t selBg, uint32_t selInk) {
   return Palette{
       to565(bg),          to565(ink),          to565(mix888(bg, ink, 640)),
       to565(mix888(bg, ink, 460)), to565(mix888(bg, ink, 110)), to565(mix888(bg, ink, 240)),
@@ -63,16 +67,22 @@ constexpr Palette build(uint32_t bg, uint32_t ink, uint32_t accent, uint32_t acc
       to565(danger),      to565(ok),           to565(block),
       to565(onBlock),     to565(onBlockDim),   to565(blockLine),
       to565(groundShadow), to565(mix888(bg, accent, ghostPm)), to565(mix888(bg, ink, 320)),
+      to565(onAccent),    to565(selBg),        to565(selInk),
   };
 }
 
 // 炭黑：默认（AMOLED 上几乎不耗电，且陶土色在 #141413 上最稳）
+// 「深色底 + 亮块」是这套皮肤的语法：强调块用 ink 白，块内文字用 bg。
 constexpr Palette kCarbon = build(0x141413, 0xF3EEE4, 0xD77757, 0xE58F6E, 0xE0A344, 0xE9745C,
-                                  0x83B892, 0x1F1D1A, 0xF3EEE4, 0xB5AE9E, 0x35312B, 0x23211E, 450);
+                                  0x83B892, 0x1F1D1A, 0xF3EEE4, 0xB5AE9E, 0x35312B, 0x23211E, 450,
+                                  0x141413, 0xF3EEE4, 0x141413);
 
-// 暖纸：日间。当前固件只出炭黑；留着这张表给「白天/夜里切换」和参考图比对用。
+// 暖纸：日间。浅色下不能照搬「把块刷黑」的语法——白纸上黑块太重，而且块内文字
+// 一旦跟着用 ink 就会黑字压黑底。这里改成：面板块用暖灰（比纸深一档），块内文字
+// 回到 ink；强调块用陶土（selBg），块内文字用近黑（onAccent），糖纸上的深字才是浅色该有的样子。
 constexpr Palette kPaper = build(0xFAF9F5, 0x1C1B19, 0xD77757, 0xA84A27, 0xA9641A, 0xB33128,
-                                 0x2E6B4E, 0x1C1B19, 0xF7F4EC, 0xB9B2A4, 0x3A362E, 0xE4DDD0, 540);
+                                 0x2E6B4E, 0xF0EDE6, 0x1C1B19, 0x6B665C, 0xDCD6C9, 0xE4DDD0, 540,
+                                 0x1C1B19, 0xD77757, 0x1C1B19);
 
 // 设备侧当前生效的色板：默认炭黑（kCarbon），开启浅色开关时切暖纸（kPaper）。
 bool isLight();
