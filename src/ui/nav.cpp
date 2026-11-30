@@ -21,13 +21,13 @@ UiPage homeToPage(HomePageKind h) {
 void settingsEnterHook(uint32_t) { pageSettingsOnEnter(); }
 
 constexpr UiPageOps kPageRegistry[] = {
-  { UiPage::HOME,     pageHomeOnEnter,   pageHomeOnExit },
-  { UiPage::QUOTA,    nullptr,           pageQuotaOnExit },
-  { UiPage::RANK,     nullptr,           pageRankOnExit },
-  { UiPage::DETAIL,   nullptr,           nullptr },
-  { UiPage::SETTINGS, settingsEnterHook, pageSettingsOnExit },
-  { UiPage::TOKENS,   pageTokensOnEnter, pageTokensOnExit },
-  { UiPage::CHAT,     nullptr,           pageChatOnExit },
+  { UiPage::HOME,     pageHomeOnEnter,   pageHomeOnExit,     pageHomeOnThemeChange },
+  { UiPage::QUOTA,    nullptr,           pageQuotaOnExit,    nullptr },
+  { UiPage::RANK,     nullptr,           pageRankOnExit,     nullptr },
+  { UiPage::DETAIL,   nullptr,           nullptr,            nullptr },
+  { UiPage::SETTINGS, settingsEnterHook, pageSettingsOnExit, nullptr },
+  { UiPage::TOKENS,   pageTokensOnEnter, pageTokensOnExit,   pageTokensOnThemeChange },
+  { UiPage::CHAT,     nullptr,           pageChatOnExit,     nullptr },
 };
 
 }  // namespace
@@ -66,6 +66,13 @@ bool UiNav::switchPage(UiPage next, uint32_t nowMs) {
   return true;
 }
 
+void UiNav::applyTheme(ui::UiTheme theme, uint32_t nowMs) {
+  (void)nowMs;
+  ui::setActiveTheme(theme);
+  for (const UiPageOps& ops : kPageRegistry) {
+    if (ops.onThemeChange) ops.onThemeChange();
+  }
+}
 
 void UiNav::goHome(HomePageKind home, uint32_t nowMs) {
   switchPage(homeToPage(home), nowMs);

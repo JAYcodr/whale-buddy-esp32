@@ -1,4 +1,5 @@
 #include "ui/theme.h"
+#include "ui/tide_palette.h"
 #include "ui/easing.h"
 #include <math.h>
 
@@ -12,33 +13,73 @@ extern const AaFont g_fontDin92;
 
 namespace ui {
 
-// v2.1 起只有一套视觉：值班簿（CLAUDE）。ThemeSpec 还留着，
-// 因为 transition.cpp 的滑屏分割线 / 局部推送区域靠它取数。
-// 顶栏压缩到 46px 发丝线，没有滑屏分割线（整屏统一底色）。
-// bgNight 与 bgPrimary 同值——AOD 的纯黑由 main 的 AOD 路径单独接管，不靠主题。
-// tokensHud* 是「选中日切换」时要重推的两条带：上半 = hero + 副行（92..166，
-// ruleA 发丝线留在舞台带里），下半 = 读数行（382..418）。
-// 砖柱/日期由舞台增量矩形自己覆盖，别塞进 HUD。
-static constexpr ThemeSpec kClaudeTheme = {
-  UiTheme::CLAUDE,
-  "值班簿",
-  46,
-  0,
-  false,
-  { 0, 92,  UI_W, 74 },
-  { 0, 382, UI_W, 36 },
-  claude::kCarbon.bg,
-  claude::kCarbon.bg,
-  claude::kCarbon.bg,
-  claude::kCarbon.bg,
-  claude::kCarbon.ink,
-  claude::kCarbon.dim,
-  claude::kCarbon.line,
+static UiTheme s_activeTheme = UiTheme::OCEAN;
+
+static constexpr ThemeSpec kThemeSpecs[3] = {
+  {
+    UiTheme::OCEAN,
+    "深海原版",
+    60,
+    46,
+    true,
+    { 0, 62,  UI_W, 92 },
+    { 0, 414, UI_W, UI_H - 414 },
+    COL_BG,
+    COL_BG,
+    COL_BG,
+    COL_BG,
+    COL_TEXT,
+    COL_DIM,
+    COL_BORDER,
+  },
+  {
+    UiTheme::TIDE,
+    "深蓝潮汐",
+    38,
+    0,
+    false,
+    { 0, 38,  UI_W, 128 },
+    { 0, 354, UI_W, UI_H - 354 },
+    tide::BG_COBALT,
+    tide::BG_NIGHT,
+    tide::BG_CRIMSON,
+    tide::BG_TEAL,
+    tide::WHITE,
+    tide::WHITE_DIM,
+    tide::WHITE_LINE,
+  },
+  // 值班簿：顶栏压缩到 46px 发丝线，没有滑屏分割线（整屏统一底色）。
+  // bgNight 与 bgPrimary 同值——AOD 的纯黑由 main 的 AOD 路径单独接管，不靠主题。
+  // tokensHud* 是「选中日切换」时要重推的两条带：上半 = hero + 副行（92..166，
+  // ruleA 发丝线留在舞台带里），下半 = 读数行（382..418）。
+  // 砖柱/日期由舞台增量矩形自己覆盖，别塞进 HUD。
+  {
+    UiTheme::CLAUDE,
+    "值班簿",
+    46,
+    0,
+    false,
+    { 0, 92,  UI_W, 74 },
+    { 0, 382, UI_W, 36 },
+    claude::kCarbon.bg,
+    claude::kCarbon.bg,
+    claude::kCarbon.bg,
+    claude::kCarbon.bg,
+    claude::kCarbon.ink,
+    claude::kCarbon.dim,
+    claude::kCarbon.line,
+  },
 };
 
-UiTheme activeTheme() { return UiTheme::CLAUDE; }
-void setActiveTheme(UiTheme) {}   // 单主题时代：没有可切的东西，保留接口给 sim/测试
-const ThemeSpec& themeSpecFor(UiTheme) { return kClaudeTheme; }
+UiTheme activeTheme() { return s_activeTheme; }
+void setActiveTheme(UiTheme t) {
+  s_activeTheme = (t == UiTheme::TIDE)  ? UiTheme::TIDE
+                : (t == UiTheme::CLAUDE) ? UiTheme::CLAUDE
+                                         : UiTheme::OCEAN;
+}
+const ThemeSpec& themeSpecFor(UiTheme t) {
+  return kThemeSpecs[(t == UiTheme::TIDE) ? 1 : (t == UiTheme::CLAUDE) ? 2 : 0];
+}
 
 const AaFont* fontCjk14()   { return &g_fontPf16; }
 const AaFont* fontCjk16()   { return &g_fontPf20; }

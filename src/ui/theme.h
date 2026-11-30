@@ -14,14 +14,20 @@
 
 namespace ui {
 
-// v2.1 起只有一套视觉：值班簿（CLAUDE）。深海原版 / 深蓝潮汐的渲染分支已删除
-// （见 docs/design/值班簿-落地交接.md §7.2）。UiTheme 保留成单值枚举 + setActiveTheme
-// 是为了让 sim/测试还能写「切主题」，值 2 与历史 NVS 里的 theme=2 一致。
-// AOD 恒回纯黑，与主题无关。
-enum class UiTheme : uint8_t { CLAUDE = 2 };
+// 全局主题轻状态：OCEAN = 深海原版（老视觉，留作回滚），
+// TIDE = 深蓝潮汐（当前默认），CLAUDE = 值班簿（v2.1 新视觉，逐页迁移中）。
+// AOD 恒回纯黑，与主题无关。main.cpp 在 settingsLoad / SET_THEME /
+// RESTORE_DEFAULTS 之后同步；各页面用 isTideTheme() / isClaudeTheme() 分支。
+enum class UiTheme : uint8_t {
+  OCEAN  = 0,
+  TIDE   = 1,
+  CLAUDE = 2,
+};
 
 UiTheme activeTheme();
-void    setActiveTheme(UiTheme t);   // 单主题时代：任何入参都落到 CLAUDE
+void    setActiveTheme(UiTheme t);
+inline bool isTideTheme() { return activeTheme() == UiTheme::TIDE; }
+inline bool isClaudeTheme() { return activeTheme() == UiTheme::CLAUDE; }
 
 struct Rect {
   int16_t x, y, w, h;
@@ -747,18 +753,76 @@ inline void eyebrow(NovaCanvas& c, const char* tag, const char* zh, const char* 
   }
 }
 
-
-// 页脚签名：跟宠物走（Clawd / 诺瓦）。
+// 迁移占位体：新顶栏 + 眉标 + 一行说明 + 新页脚。P2–P4 逐页把 body 换成真内容。
+// 页点下标与 nav 环同序（TOKENS 0 / HOME 1 / QUOTA 2 / RANK 3 / DETAIL 4 / CHAT 5）。
 inline const char* sigForPet(uint8_t petKind) {
   return (petKind == 1) ? "cc-clawd" : "cc-nova";
 }
 
+inline void stub(NovaCanvas& c, const NovaState& st, int activeDot, const char* tag,
+                 const char* zh) {
+  const Palette& T = ui::claude::T();
+  c.fillRect(0, 0, UI_W, UI_H, T.bg);
+  topBar(c, st);
+  eyebrow(c, tag, zh, "v2.1", T.accent, false);
+  drawTextCentered(c, fontCjk14(), CX, 224, "视觉迁移中", T.muted, T.bg);
+  footer(c, activeDot, 6, sigForPet(settingsGet().petKind));
+}
+
 }  // namespace claude
 
-inline void drawTopBar(NovaCanvas& c, const NovaState& st, int /*activeDot*/,
-                       int /*totalDots*/ = 6) {
-  // 值班簿：页点不在顶栏（挪到页脚），调用方在同一帧末尾再调 claude::footer()。
-  claude::topBar(c, st);
+inline void drawTopBar(NovaCanvas& c, const NovaState& st, int activeDot, int totalDots = 6) {
+  // 值班簿：页点不在顶栏（挪到页脚），所以 activeDot 在这里被忽略，
+  // 调用方在同一帧末尾再调 claude::footer()。
+  if (isClaudeTheme()) {
+    claude::topBar(c, st);
+    return;
+  }
+  c.fillRect(0, 0, UI_W, 60, COL_BG);
+  const int16_t ox = burnOffsetX(st.burnInStep);
+  const int16_t oy = burnOffsetY(st.burnInStep);
+
+  char clockBuf[8];
+  snprintf(clockBuf, sizeof(clockBuf), "%02u:%02u", st.hour, st.minute);
+  drawText(c, fontNum24(), UI_SAFE_L + 4 + ox, 41 + oy, clockBuf, COL_TEXT, COL_BG);
+
+  uint16_t dotCol = COL_RED;
+  uint16_t txtCol = COL_DIM;
+  char netBuf[20] = "离线";
+  if (st.wifiApMode && !st.wifiConnected) {
+    dotCol = COL_AMBER;
+    snprintf(netBuf, sizeof(netBuf), "配网");
+  } else if (st.wifiConnected && st.mqttConnected) {
+    bool stale = (st.lastMqttRxMs > 0 && st.nowMs > st.lastMqttRxMs && (st.nowMs - st.lastMqttRxMs) > 45000);
+    bool waitingHost = (st.lastMqttRxMs == 0);
+    if (stale) {
+      dotCol = COL_AMBER;
+      txtCol = COL_AMBER;
+      uint32_t staleSec = (st.nowMs - st.lastMqttRxMs) / 1000;
+      if (staleSec > 999) staleSec = 999;
+      snprintf(netBuf, sizeof(netBuf), "滞后%us", (unsigned)staleSec);
+    } else if (waitingHost) {
+      dotCol = COL_AMBER;
+      snprintf(netBuf, sizeof(netBuf), "等主机");
+    } else {
+      dotCol = COL_MINT;
+      snprintf(netBuf, sizeof(netBuf), "在线");
+    }
+  } else if (st.wifiConnected) {
+    dotCol = COL_AMBER;
+    snprintf(netBuf, sizeof(netBuf), "无MQTT");
+  }
+  TextMetrics lm = measureText(c, fontCjk14(), netBuf);
+  int16_t pillW = (int16_t)lm.w + 26;
+  int16_t pillX = (int16_t)((UI_W - pillW) / 2 + 2 + ox);
+  int16_t pillY = (int16_t)(16 + oy);
+  aaFillRoundRect(c, pillX, pillY, pillW, 26, 13, COL_CARD, COL_BORDER);
+  aaFillCircle(c, pillX + 11, pillY + 13, 3, dotCol);
+  drawTextCenteredInRect(c, fontCjk14(), { (int16_t)(pillX + 16), pillY, (int16_t)(pillW - 20), 26 },
+                         netBuf, txtCol, COL_CARD);
+
+  drawBatteryIcon(c, UI_SAFE_R - 4 + ox, 29 + oy, st.battPct, st.usbPresent, st.battStage);
+  drawPagePills(c, UI_W / 2 + ox, 52 + oy, activeDot, totalDots);
 }
 
 inline void fmtResetTime(uint32_t sec, char* out, size_t cap) {

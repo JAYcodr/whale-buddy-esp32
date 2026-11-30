@@ -102,7 +102,7 @@ static const char* kStrPool[] = {
 
 static const char* kAllKeys[] = {
   "home", "pwr", "snd", "brt", "tts", "quiet", "choreo", "sleep_s",
-  "chg_lim", "chg_spd", "aod", "aod_idle", "aod_night", "mic_gain", "pet",
+  "chg_lim", "chg_spd", "aod", "aod_idle", "aod_night", "mic_gain", "theme", "pet",
   "nva", "mqtt_host", "mqtt_port",
 };
 
@@ -152,6 +152,7 @@ int main() {
   CHECK(d.aodIdleSec == 120);
   CHECK(d.aodNightCap == 1);
   CHECK(d.micGainDb == 24);
+  CHECK(d.uiTheme == 2);   // 界面风格默认值班簿（v2.1 起）
   CHECK(d.petKind == 0);   // 宠物角色默认诺瓦
   CHECK(std::strcmp(d.brokerHost, "192.168.31.15") == 0);
   CHECK(d.brokerPort == 1883);

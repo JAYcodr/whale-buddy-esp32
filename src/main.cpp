@@ -305,6 +305,15 @@ void pollSerialCommands(UiNav& nav, bool& needFull,
               novaStateWithLock([](NovaState& s) { s.dockExpanded = false; });
             }
             s_pendingInteract = true;
+          } else if (strcmp(cmd, "theme") == 0) {
+            // 验收用：直接切主题（setting 落盘 + 立即 applyTheme），省掉戳设置页的来回。
+            const int tv = doc["v"] | settingsGet().uiTheme;
+            if (tv >= 0 && tv <= 2) {
+              settingsApplyAction(UiAction::SET_THEME, tv);
+              nav.applyTheme((ui::UiTheme)tv, millis());
+              needFull = true;
+              s_pendingInteract = true;
+            }
           } else if (strcmp(cmd, "tap") == 0) {
             // 真机验收用：把手动戳屏变成可重放的命令。
             // UI 任务里才拿得到 nav / handleAction，这里只放下坐标。
@@ -407,6 +416,8 @@ void uiTaskFn(void*) {
   bool dimmedForNap = false;
   bool needFull = true;
   bool uiAnimating = false;
+  bool needRankList = false;
+  bool wasRankFlinging = false;
   bool needSettingsList = false;
   bool wasSettingsAnim = false;
   bool wasApprovalActive = false;
@@ -1316,6 +1327,7 @@ void uiTaskFn(void*) {
           break;
         case UiAction::RESTORE_DEFAULTS:
           settingsRestoreDefaults();
+          nav.applyTheme((ui::UiTheme)settingsGet().uiTheme, nowMs);
           {
             char nextRoot[64];
             resolveActivePetRoot(settingsGet().petKind, nextRoot, sizeof(nextRoot));
@@ -1518,6 +1530,17 @@ void uiTaskFn(void*) {
                 bright.invalidate();   // 交给统一亮度逻辑落地
                 playPetSfx(SfxKind::SETTING_OK, cfg.soundPct);
                 break;
+              case UiAction::SET_THEME:
+                // 换主题等于整屏换绘制，必须走整屏重绘并触发所有页面的主题钩子（清空旧缓存/旧动画覆盖）。
+                nav.applyTheme((ui::UiTheme)settingsGet().uiTheme, nowMs);
+                if (st.dockExpanded) {
+                  novaStateWithLock([](NovaState& s) { s.dockExpanded = false; });
+                  st.dockExpanded = false;
+                }
+                needFull = true;
+                bright.invalidate();
+                playPetSfx(SfxKind::SETTING_OK, cfg.soundPct);
+                break;
               case UiAction::SET_PET: {
                 char nextRoot[64];
                 bool missingClawd = false;
@@ -1606,6 +1629,9 @@ void uiTaskFn(void*) {
         tpStartX = ev.x;
         tpStartY = ev.y;
         tpLastY  = ev.y;
+        if (!st.approvalActive && nav.currentPage() == UiPage::RANK) {
+          pageRankTouchDown(ev.y, ev.tsMs);
+        }
         if (!st.approvalActive && nav.currentPage() == UiPage::SETTINGS) {
           settingsGrab = pageSettingsTouchDown(ev.x, ev.y, ev.tsMs);
           if (settingsGrab) needSettingsList = true;
@@ -1662,6 +1688,16 @@ void uiTaskFn(void*) {
         if ((pressPhase == PressPhase::FADE_IN || pressPhase == PressPhase::HELD) &&
             (adx >= 12 || ady >= 12)) {
           startPressOut(nowMs);
+        }
+        if (!st.approvalActive && nav.currentPage() == UiPage::RANK) {
+          if (!tpDraggedV && ady >= 12 && ady > adx) {
+            tpDraggedV = true;
+          }
+          if (tpDraggedV) {
+            if (pageRankTouchMove(ev.y, ev.tsMs, st.nRows)) {
+              needRankList = true;
+            }
+          }
         }
         if (!st.approvalActive && nav.currentPage() == UiPage::SETTINGS) {
           if (settingsGrab) {
@@ -1752,6 +1788,12 @@ void uiTaskFn(void*) {
           } else {
             startPressOut(nowMs);
           }
+          if (!st.approvalActive && nav.currentPage() == UiPage::RANK) {
+            pageRankTouchUp(ev.tsMs, st.nRows);
+            if (!pageRankIsFlinging()) {
+              needFull = true;
+            }
+          }
           if (!st.approvalActive && nav.currentPage() == UiPage::CHAT) {
             pageChatScrollTouchUp(ev.tsMs, st);
             if (!pageChatIsFlinging()) {
@@ -1759,6 +1801,9 @@ void uiTaskFn(void*) {
             }
           }
           continue;
+        }
+        if (!st.approvalActive && nav.currentPage() == UiPage::RANK) {
+          pageRankTouchUp(ev.tsMs, st.nRows);
         }
         if (!st.approvalActive && nav.currentPage() == UiPage::SETTINGS) {
           pageSettingsScrollCancel();
@@ -2224,6 +2269,20 @@ void uiTaskFn(void*) {
       lastDecBusyUs = decTotal;
     }
 
+    if (!st.approvalActive && nav.currentPage() == UiPage::RANK) {
+      if (pageRankTick(nowMs)) {
+        needRankList = true;
+      }
+      bool curFlinging = pageRankIsFlinging();
+      if (wasRankFlinging && !curFlinging) {
+        needFull = true;
+      }
+      wasRankFlinging = curFlinging;
+    } else {
+      if (pageRankIsFlinging()) pageRankTick(nowMs);
+      wasRankFlinging = false;
+    }
+
     if (!st.approvalActive && nav.currentPage() == UiPage::CHAT) {
       if (pageChatTick(nowMs, st)) {
         needFull = true;
@@ -2252,6 +2311,7 @@ void uiTaskFn(void*) {
     // 和 Token 页同一条纪律——整页画进帧缓冲，只推这一帧真变过的像素。
     const UiPage p4PageNow = nav.currentPage();
     const bool p4Page = (!aodActive && !st.approvalActive && !st.wifiApMode &&
+                         ui::isClaudeTheme() &&
                          (p4PageNow == UiPage::QUOTA || p4PageNow == UiPage::DETAIL ||
                           p4PageNow == UiPage::CHAT));
     bool p4Anim = false;
@@ -2289,7 +2349,7 @@ void uiTaskFn(void*) {
     }
 
     bool pressAnimating = (pressPhase == PressPhase::FADE_IN || pressPhase == PressPhase::FADE_OUT);
-    bool interactive = tpActive || pageSettingsIsAnimating() ||
+    bool interactive = tpActive || pageRankIsFlinging() || pageSettingsIsAnimating() ||
                        pageChatIsFlinging() || pressAnimating || (aodFade != AodFade::NONE) || uiAnimating;
     // TOKENS 页一帧要搬 63 KB（368×88）@ 实测 2.7 MB/s ≈ 23 ms，喂不到 60；
     // 鱼又是 ±2.6px / 4s 的慢速微动，30 fps 和 60 fps 肉眼没差别，锁 30 换稳定。
@@ -2329,6 +2389,7 @@ void uiTaskFn(void*) {
         hwDisplayPush();
         lastPushUs = (uint32_t)(esp_timer_get_time() - t0);
         needFull = false;
+        needRankList = false;
         needSettingsList = false;
         needTokensSettle = false;
         needTokensHud = false;
@@ -2343,6 +2404,16 @@ void uiTaskFn(void*) {
         hwDisplayPushRect(sr.x, sr.y, sr.w, sr.h);
         lastPushUs = (uint32_t)(esp_timer_get_time() - t0);
         needSettingsList = false;
+        frame++;
+        fpsFrames++;
+      } else if (needRankList && !aodActive && !st.approvalActive && nav.currentPage() == UiPage::RANK) {
+        int64_t t0 = esp_timer_get_time();
+        pageRankDrawList(*canvas, st);
+        const ui::Rect rr = pageRankListRect();
+        syncPressAfterDraw(rr);
+        hwDisplayPushRect(rr.x, rr.y, rr.w, rr.h);
+        lastPushUs = (uint32_t)(esp_timer_get_time() - t0);
+        needRankList = false;
         frame++;
         fpsFrames++;
       } else if (animPage) {
@@ -2482,6 +2553,7 @@ void uiTaskFn(void*) {
 void setup() {
   hwInit();
   settingsLoad();
+  ui::setActiveTheme((ui::UiTheme)settingsGet().uiTheme);
   hwPowerTick(millis());
   hwDisplayBrightness(settingsGet().brightPct);
 
