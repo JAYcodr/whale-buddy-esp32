@@ -34,7 +34,6 @@ struct UiAction {
     SET_AOD_NIGHT,
     SET_CHOREO,
     SET_MIC_GAIN,
-    SET_THEME,     // 界面风格：深海原版 / 深蓝潮汐
     SET_PET,       // 桌面宠物：诺瓦 / Clawd
     RESTORE_DEFAULTS,
     TEST_SOUND,
@@ -87,7 +86,6 @@ bool pageHomeTakeDecisionExpired(uint32_t nowMs);
 UiAction pageHomeTap(int16_t x, int16_t y, const NovaState& st);
 void pageHomeOnEnter(uint32_t nowMs);
 void pageHomeOnExit();
-void pageHomeOnThemeChange();
 void pageHomeDrawAod(NovaCanvas& c, const NovaState& st, uint32_t nowMs);
 void pageHomeDrawAodPet(NovaCanvas& c, const NovaState& st, uint32_t nowMs,
                         int16_t* outDx, int16_t* outDy, int16_t* outDw, int16_t* outDh);
@@ -105,15 +103,7 @@ bool pageQuotaTick(uint32_t nowMs);
 void pageQuotaOnExit();
 
 void pageRankDraw(NovaCanvas& c, const NovaState& st);
-void pageRankDrawList(NovaCanvas& c, const NovaState& st);
 UiAction pageRankTap(int16_t x, int16_t y);
-bool pageRankScrollPx(int16_t deltaY, uint8_t nRows);
-void pageRankResetScroll();
-void pageRankTouchDown(int16_t y, uint32_t ms);
-bool pageRankTouchMove(int16_t y, uint32_t ms, uint8_t nRows);
-void pageRankTouchUp(uint32_t ms, uint8_t nRows);
-bool pageRankTick(uint32_t nowMs);
-bool pageRankIsFlinging();
 void pageRankOnExit();
 
 void pageDetailDraw(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg);
@@ -153,7 +143,6 @@ void pageTokensDrawHud(NovaCanvas& c, const NovaState& st);
 UiAction pageTokensTap(int16_t x, int16_t y, const NovaState& st, uint32_t nowMs);
 void pageTokensOnEnter(uint32_t nowMs);
 void pageTokensOnExit();
-void pageTokensOnThemeChange();
 bool pageTokensIsAnimating(const NovaState& st, const NovaSettings& cfg, uint32_t nowMs);
 
 void pageChatDraw(NovaCanvas& c, const NovaState& st);
@@ -171,19 +160,17 @@ void pageChatOnExit();
 const char* pageChatQuickCmdText(int idx);
 
 // 统一页面生命周期表（仿 Mooncake onEnter/onExit 与主题失效钩子）：
-// UiNav::switchPage / applyTheme 经此表驱动，确保切页/切主题清理瞬态状态。
+// UiNav::switchPage 经此表驱动，确保切页时清理瞬态状态。
 struct UiPageOps {
   UiPage page;
   void (*onEnter)(uint32_t nowMs);
   void (*onExit)();
-  void (*onThemeChange)();
 };
 
 const UiPageOps* uiPageOps(UiPage p);
 
 int uiPageRingIndex(UiPage p);
 
-ui::Rect pageRankListRect();
 ui::Rect pageTokensStageRect();
 ui::Rect pageApprovalBarRect();
 

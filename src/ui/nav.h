@@ -11,7 +11,6 @@ public:
   UiPage currentPage() const { return m_page; }
   void setPage(UiPage p);
   bool switchPage(UiPage next, uint32_t nowMs);
-  void applyTheme(ui::UiTheme theme, uint32_t nowMs);
   void goHome(HomePageKind home, uint32_t nowMs = 0);
 
   UiAction onSwipe(int16_t dx, int16_t dy);
