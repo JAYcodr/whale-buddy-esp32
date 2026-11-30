@@ -61,8 +61,8 @@ page_claude_quota_sync 64377a0f
 page_claude_rank 15d31d1c
 page_claude_rank_aes 5d6e67ca
 page_claude_rank_sel 70d9f0f8
-page_claude_detail 0013feee
-page_claude_detail_off 2d08cdbe
+page_claude_detail 89c78084
+page_claude_detail_off 96edb456
 page_claude_chat 55d937a5
 page_claude_chat_rec 060fc528
 page_claude_chat_cancel 950a2f43

@@ -283,11 +283,8 @@ void drawDetailClaude(NovaCanvas& c, const NovaState& st) {
   c.fillRect(0, 0, UI_W, UI_H, T.bg);
   cl::topBar(c, st);
 
-  char noteBuf[12];
-  if (on) snprintf(noteBuf, sizeof(noteBuf), "%.0f fps", (double)st.fps);
-  else snprintf(noteBuf, sizeof(noteBuf), "离线");
-  cl::eyebrow(c, "BEAT", "设备心跳", noteBuf, on ? T.accent : T.warn, !on, ui::fontCjk14(), ox,
-              oy, on ? T.muted : T.warn);
+  cl::eyebrow(c, "BEAT", "设备心跳", "设置", on ? T.accent : T.warn, !on, ui::fontCjk14(), ox,
+              oy, T.accentInk);
 
   const int16_t x0 = (int16_t)(cl::X0 + ox);
   const int16_t x1 = (int16_t)(cl::X1 + ox);
@@ -579,15 +576,27 @@ void pageDetailDraw(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg)
 }
 
 UiAction pageDetailTap(int16_t x, int16_t y) {
-  // 值班簿的心跳页按稿子没有设置按钮：设置入口是长按 Key1（全页通用）。
-  if (ui::isClaudeTheme()) return UiAction{};
+  if (ui::isClaudeTheme()) {
+    const ui::Rect r{ (int16_t)(cl::X1 - 80), (int16_t)(cl::eyebrowBase - 28), 92, 42 };
+    if (r.contains(x, y)) return UiAction{ UiAction::GO_PAGE, (int)UiPage::SETTINGS };
+    return UiAction{};
+  }
   if (BTN_SETTINGS.contains(x, y)) return UiAction{ UiAction::GO_PAGE, (int)UiPage::SETTINGS };
   return UiAction{};
 }
 
-bool pageDetailHitRect(int16_t x, int16_t y, const NovaState&, const NovaSettings&, ui::Rect* out) {
+bool pageDetailHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSettings&, ui::Rect* out) {
   if (!out) return false;
-  if (ui::isClaudeTheme()) return false;
+  if (ui::isClaudeTheme()) {
+    const int16_t ox = ui::burnOffsetX(st.burnInStep);
+    const int16_t oy = ui::burnOffsetY(st.burnInStep);
+    const ui::Rect r{ (int16_t)(cl::X1 - 64 + ox), (int16_t)(cl::eyebrowBase - 20 + oy), 68, 28 };
+    if (r.contains(x, y)) {
+      *out = r;
+      return true;
+    }
+    return false;
+  }
   if (BTN_SETTINGS.contains(x, y)) {
     *out = BTN_SETTINGS;
     return true;
