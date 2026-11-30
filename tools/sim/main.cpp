@@ -679,6 +679,18 @@ static void seedDesignChat(NovaState& st) {
   std::strcpy(d.text, "那批录音删完了，6 个文件");
 }
 
+// 设置页（稿子没有这一页）：默认形态 + 界面风格行展开 + 烧屏偏移态。
+static void mutateClaudeSettingsTheme(NovaState& st, NovaSettings& cfg) {
+  // 展开哪一行交给 case 的 openId（23 = R_THEME）：case 循环会在 mutate 之后
+  // 调 pageSettingsSetTab，那一步会把这里打开的行走一遍 resetTransientState。
+  mutateClaudeTheme(st, cfg);
+}
+
+static void mutateClaudeSettingsBurn(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTheme(st, cfg);
+  st.burnInStep = 7;          // ox=+2, oy=+1
+}
+
 static void mutateClaudeChat(NovaState& st, NovaSettings& cfg) {
   mutateClaudeTheme(st, cfg);
   seedDesignChat(st);
@@ -1029,12 +1041,17 @@ int main(int argc, char** argv) {
     { "claude_chat", UiPage::CHAT, false, 0, 6500, mutateClaudeChat, nullptr },
     { "claude_chat_rec", UiPage::CHAT, false, 0, 6500, mutateClaudeChatRec, nullptr },
     { "claude_chat_cancel", UiPage::CHAT, false, 0, 6500, mutateClaudeChatRecCancel, nullptr },
+    { "claude_settings", UiPage::SETTINGS, false, 0, 6500, mutateClaudeTheme, nullptr },
+    { "claude_settings_theme", UiPage::SETTINGS, false, 0, 6500, mutateClaudeSettingsTheme, nullptr,
+      false, 23 },
+    { "claude_settings_burn", UiPage::SETTINGS, false, 0, 6500, mutateClaudeSettingsBurn, nullptr },
   };
 
   for (const auto& cs : cases) {
     // Isolate each case on fresh sample state/settings so mutations never leak across cases.
     NovaState st;
     populateSample(st);    NovaSettings cfg;
+    cfg.uiTheme = 0;   // 老主题 case 固定 OCEAN；默认主题从 v2.1 起是 2，别让它漂
     st.approvalActive = cs.approval;
     std::strcpy(st.apId, "ap_7f3");
     std::strcpy(st.apTool, "Bash");
@@ -1399,6 +1416,7 @@ int main(int argc, char** argv) {
       NovaState st;
       populateSample(st);
       NovaSettings cfg;
+      cfg.uiTheme = 0;
       st.approvalActive = tc.approval;
       std::strcpy(st.apId, "ap_7f3");
       std::strcpy(st.apTool, "Bash");
@@ -1451,6 +1469,7 @@ int main(int argc, char** argv) {
     st.run = 0; st.wait = 0;
     st.activeModel[0] = '\0'; st.msg[0] = '\0';
     NovaSettings cfg;
+    cfg.uiTheme = 0;
     nav.setPage(UiPage::HOME);
     nvaSetState(NvaAnimKey::SLEEP, false, true);
     for (int i = 0; i < 6; i++) nvaTick(6500u + (uint32_t)i * 120u);
@@ -2391,6 +2410,91 @@ int main(int argc, char** argv) {
       return 1;
     }
     std::fprintf(manifest, "claude_rank_geom ok\n");
+  }
+
+  // claude_aod_theme_free：AOD 恒纯黑、与主题无关（交接 §3.7 的硬规矩）——
+  // 值班簿主题下画一遍 AOD，必须和深海原版逐像素相同；不同就说明有主题色漏进了表盘。
+  {
+    NovaState st;
+    populateSample(st);
+    NovaSettings cfg;
+    mutateAodTime(st, cfg);
+    nvaSetState(NvaAnimKey::SLEEP, false, true);
+    for (int i = 0; i < 3; i++) nvaTick(6500u + (uint32_t)i * 120u);
+
+    uint16_t* fb = canvas.getFramebuffer();
+    const size_t fbPx = (size_t)UI_W * UI_H;
+
+    cfg.uiTheme = 0;
+    ui::setActiveTheme(ui::UiTheme::OCEAN);
+    pageHomeDrawAod(canvas, st, 6500);
+    std::vector<uint16_t> a(fb, fb + fbPx);
+
+    cfg.uiTheme = 2;
+    ui::setActiveTheme(ui::UiTheme::CLAUDE);
+    pageHomeDrawAod(canvas, st, 6500);
+    std::vector<uint16_t> b(fb, fb + fbPx);
+
+    size_t diff = 0;
+    int fx = -1, fy = -1;
+    for (size_t i = 0; i < fbPx; i++) {
+      if (a[i] == b[i]) continue;
+      if (diff == 0) { fx = (int)(i % UI_W); fy = (int)(i / UI_W); }
+      diff++;
+    }
+    if (diff != 0) {
+      std::printf("claude_aod_theme_free: %zu px differ between themes (first %d,%d)\n", diff, fx,
+                  fy);
+      std::fclose(manifest);
+      return 1;
+    }
+    std::fprintf(manifest, "claude_aod_theme_free ok\n");
+  }
+
+  // claude_settings_burn：设置页整页吃烧屏偏移 —— 偏移态必须就是常态平移 (ox,oy)，
+  // 逐像素相等（含标题带、发丝线、滚动条、尾巴版本号）。漏一处 = 那块会先烧出印子。
+  {
+    NovaState st;
+    populateSample(st);
+    NovaSettings cfg;
+    cfg.uiTheme = 2;
+    ui::setActiveTheme(ui::UiTheme::CLAUDE);
+    nav.setPage(UiPage::SETTINGS);
+    pageSettingsSetTab(0);
+
+    uint16_t* fb = canvas.getFramebuffer();
+    const size_t fbPx = (size_t)UI_W * UI_H;
+
+    st.burnInStep = 0;
+    nav.draw(canvas, st, cfg, 0, 6500);
+    std::vector<uint16_t> a(fb, fb + fbPx);
+
+    st.burnInStep = 7;   // burnOffsetX=+2, burnOffsetY=+1
+    nav.draw(canvas, st, cfg, 0, 6500);
+    std::vector<uint16_t> b(fb, fb + fbPx);
+
+    const int16_t ox = ui::burnOffsetX(7);
+    const int16_t oy = ui::burnOffsetY(7);
+    bool ok = true;
+    size_t bad = 0;
+    int fx = -1, fy = -1;
+    for (int y = 0; y < UI_H - oy && ok; y++) {
+      for (int x = 0; x < UI_W - ox; x++) {
+        if (a[(size_t)y * UI_W + x] == b[(size_t)(y + oy) * UI_W + (x + ox)]) continue;
+        if (bad == 0) { fx = x; fy = y; }
+        bad++;
+        if (bad > 40) {
+          std::printf("claude_settings_burn: %zu px not shifted by (%d,%d) (first %d,%d)\n", bad,
+                      ox, oy, fx, fy);
+          ok = false;
+        }
+      }
+    }
+    if (!ok) {
+      std::fclose(manifest);
+      return 1;
+    }
+    std::fprintf(manifest, "claude_settings_burn ok\n");
   }
 
   std::fclose(manifest);

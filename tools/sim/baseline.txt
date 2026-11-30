@@ -66,6 +66,9 @@ page_claude_detail_off 2d08cdbe
 page_claude_chat 55d937a5
 page_claude_chat_rec 060fc528
 page_claude_chat_cancel 950a2f43
+page_claude_settings 8872c93b
+page_claude_settings_theme 80b267d5
+page_claude_settings_burn 213fd67b
 page_tokens_local ok
 claude_tokens_damage ok
 claude_tokens_anim ok
@@ -77,3 +80,5 @@ claude_quota_sweep ok
 claude_detail_pulse ok
 claude_chat_rec ok
 claude_rank_geom ok
+claude_aod_theme_free ok
+claude_settings_burn ok

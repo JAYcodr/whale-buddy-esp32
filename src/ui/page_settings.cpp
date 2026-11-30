@@ -209,6 +209,9 @@ enum class KnobScalePhase : uint8_t { IDLE, GROW, SHRINK };
 KnobScalePhase s_knobPhase      = KnobScalePhase::IDLE;
 uint32_t    s_knobStartMs       = 0;
 float       s_knobScale         = 1.0f;
+// 值班簿页最近一次绘制用的烧屏偏移：绘制时叠加，命中/拖动时先减掉。
+int16_t     s_viewOx            = 0;
+int16_t     s_viewOy            = 0;
 float       s_knobScaleFrom     = 1.0f;
 int8_t      s_knobRow           = -1;
 int8_t      s_sliderAnimRow     = -1;
@@ -314,6 +317,20 @@ ui::Rect choicePillRect(int16_t rowTopY, uint8_t setIdx, uint8_t optIdx) {
   const uint8_t col = (uint8_t)(optIdx % cols);
   const uint8_t row = (uint8_t)(optIdx / cols);
   const int16_t x = (int16_t)(TEXT_X + col * (w + OPT_GAP));
+  const int16_t y = (int16_t)(rowTopY + ROW_H + OPT_TOP_PAD + row * (OPT_H + OPT_GAP));
+  return ui::Rect{ x, y, w, OPT_H };
+}
+
+// 值班簿的胶囊矩形：左右拉到 X0/X1（18/350），和行文字同一条边。
+// 命中判定和绘制共用这一份，改了几何两边一起动。
+ui::Rect pillRectBase(int16_t rowTopY, uint8_t setIdx, uint8_t optIdx) {
+  const uint8_t n = kSets[setIdx].n;
+  const uint8_t cols = choiceCols(n);
+  const int16_t gap = OPT_GAP;
+  const int16_t w = (int16_t)((ui::claude::X1 - ui::claude::X0 - gap * (cols - 1)) / cols);
+  const uint8_t col = (uint8_t)(optIdx % cols);
+  const uint8_t row = (uint8_t)(optIdx / cols);
+  const int16_t x = (int16_t)(ui::claude::X0 + col * (w + gap));
   const int16_t y = (int16_t)(rowTopY + ROW_H + OPT_TOP_PAD + row * (OPT_H + OPT_GAP));
   return ui::Rect{ x, y, w, OPT_H };
 }
@@ -459,7 +476,8 @@ Hit hitTest(int16_t x, int16_t y) {
         if (s_openFrac >= 0.90f) {
           const ChoiceSet& cs = kSets[r.set];
           for (uint8_t o = 0; o < cs.n; o++) {
-            const ui::Rect pr = choicePillRect(0, r.set, o);
+            const ui::Rect pr = ui::isClaudeTheme() ? pillRectBase(0, r.set, o)
+                                                    : choicePillRect(0, r.set, o);
             if (x >= pr.x && x < pr.x + pr.w && rel >= pr.y && rel < pr.y + pr.h) {
               h.zone = 1;
               h.opt = o;
@@ -775,8 +793,13 @@ void applySliderX(int16_t x) {
   const bool bright = (r.id == R_BRIGHT);
   const int16_t lo = bright ? 20 : 0;
   const int16_t hi = 100;
-  const int16_t x0 = ui::isTideTheme() ? (int16_t)(UI_SAFE_L + 2) : (int16_t)(TEXT_X + SLIDER_INSET);
-  const int16_t x1 = ui::isTideTheme() ? (int16_t)(UI_SAFE_R - 4) : (int16_t)(RIGHT_X - SLIDER_INSET);
+  const bool claude = ui::isClaudeTheme();
+  const int16_t x0 = claude ? ui::claude::X0
+                            : (ui::isTideTheme() ? (int16_t)(UI_SAFE_L + 2)
+                                                 : (int16_t)(TEXT_X + SLIDER_INSET));
+  const int16_t x1 = claude ? ui::claude::X1
+                            : (ui::isTideTheme() ? (int16_t)(UI_SAFE_R - 4)
+                                                 : (int16_t)(RIGHT_X - SLIDER_INSET));
   int16_t t = (int16_t)(x - x0);
   if (t < 0) t = 0;
   if (t > x1 - x0) t = (int16_t)(x1 - x0);
@@ -897,6 +920,10 @@ bool pageSettingsIsScrolling() {
 }
 
 ui::Rect pageSettingsListRect() {
+  if (ui::isClaudeTheme()) {
+    // 底/顶各放宽 2px：列表吃烧屏偏移，推屏矩形要跟着宽，否则带边留旧像素。
+    return { 0, (int16_t)(LIST_TOP - 2), UI_W, (int16_t)(VIEW_H + 2) };
+  }
   return { 0, LIST_TOP, UI_W, VIEW_H };
 }
 
@@ -1370,9 +1397,317 @@ void drawListTide(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg) {
 
 }  // namespace tide_draw
 
+// ── 值班簿（CLAUDE）设置页：账本式行 + 发丝线 ──────────────────────────
+// 这页没有设计稿（pages.html 只覆盖四页仪表），配色按值班簿的语法翻：
+// 不画圆角卡片，行与行之间只留 1px 发丝线；选项是方角幽灵框，选中才实心。
+// 几何沿用共享的 rowH/rowTop/scroll（LIST_TOP 不动），滚动/展开/命中逻辑一行没改。
+namespace claude_draw {
+
+namespace cl = ui::claude;
+
+constexpr int16_t C_TITLE_BASE = 60;    // 标题带 47..61 的基线（别压到 46 那条发丝线）
+constexpr int16_t C_BACK_X     = 18;
+constexpr int16_t C_BACK_Y     = 48;
+constexpr int16_t C_TOG_W      = 40;
+constexpr int16_t C_TOG_H      = 26;
+
+uint16_t cTint(uint16_t col, uint8_t alpha) { return ui::blend565(cl::T().bg, col, alpha); }
+
+// 分组序号：按 RK_GROUP 出现顺序数 01..N（和 TIDE 的编号块同语义）。
+uint8_t cGroupNo(uint8_t idx) {
+  uint8_t n = 0;
+  for (uint8_t i = 0; i <= idx && i < kRowCount; i++) {
+    if (kRows[i].kind == RK_GROUP) n++;
+  }
+  return n;
+}
+
+void cTextRightVC(NovaCanvas& c, const AaFont* f, int16_t rightX, int16_t top, int16_t h,
+                  const char* s, uint16_t fg, uint16_t bg) {
+  if (!s || !s[0]) return;
+  const ui::TextMetrics m = ui::measureText(c, f, s);
+  const int16_t ty = (int16_t)(top + (h - (int16_t)m.h) / 2 - m.y1);
+  cl::textRight(c, f, rightX, ty, s, fg, bg);
+}
+
+void drawHeaderClaude(NovaCanvas& c, const NovaState& st) {
+  const cl::Palette& T = cl::T();
+  const int16_t ox = ui::burnOffsetX(st.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+
+  cl::topBar(c, st);   // 0..46 + 46 处发丝线，自带烧屏偏移
+
+  // 返回尖角：1px 折线，和 ❯ 同一语法、方向相反（稿子没有设置页，这枚是自定的）
+  const int16_t bx = (int16_t)(C_BACK_X + ox);
+  const int16_t by = (int16_t)(C_BACK_Y + oy);
+  c.drawLine((int16_t)(bx + 7), by, bx, (int16_t)(by + 6), T.muted);
+  c.drawLine(bx, (int16_t)(by + 6), (int16_t)(bx + 7), (int16_t)(by + 12), T.muted);
+
+  ui::drawText(c, ui::fontCjk14(), (int16_t)(bx + 16), (int16_t)(C_TITLE_BASE + oy), "设置",
+               T.ink, T.bg);
+
+  char ver[24];
+  snprintf(ver, sizeof(ver), "v%s", NOVA_FW_VER);
+  cl::textRight(c, ui::fontAscii14(), (int16_t)(cl::X1 + ox),
+                (int16_t)(C_TITLE_BASE + oy), ver, T.muted, T.bg);
+}
+
+void drawGroupClaude(NovaCanvas& c, int16_t labelTop, const char* label, uint8_t idx,
+                     int16_t ox, int16_t oy) {
+  const cl::Palette& T = cl::T();
+  char num[8];
+  snprintf(num, sizeof(num), "%02u", (unsigned)cGroupNo(idx));
+  const int16_t base = (int16_t)(labelTop + 28 + oy);
+  ui::drawText(c, ui::fontAscii14(), (int16_t)(cl::X0 + ox), base, num, T.accentInk, T.bg);
+  ui::drawText(c, ui::fontCjk14(), (int16_t)(cl::X0 + 30 + ox), base, label, T.dim, T.bg);
+  cl::hline(c, (int16_t)(cl::X0 + ox), (int16_t)(labelTop + 36 + oy),
+            (int16_t)(cl::X1 - cl::X0), T.line);
+}
+
+void drawToggleClaude(NovaCanvas& c, int16_t top, bool on, int16_t ox, int16_t oy) {
+  const cl::Palette& T = cl::T();
+  const int16_t y = (int16_t)(top + (ROW_H - C_TOG_H) / 2);
+  const int16_t xr = (int16_t)(cl::X1 + ox - C_TOG_W);
+  const int16_t xl = (int16_t)(xr - C_TOG_W);
+
+  // 开：选中格填 ink；关：选中格同样填 ink（两格只亮一个）。
+  const ui::Rect rOn{ xl, y, C_TOG_W, C_TOG_H };
+  const ui::Rect rOff{ xr, y, C_TOG_W, C_TOG_H };
+  if (on) {
+    c.fillRect(rOn.x, rOn.y, rOn.w, rOn.h, T.ink);
+    ui::drawTextCenteredInRect(c, ui::fontCjk14(), rOn, "开", T.bg, T.ink);
+    cl::ghostBox(c, rOff.x, rOff.y, rOff.w, rOff.h, T.line2);
+    ui::drawTextCenteredInRect(c, ui::fontCjk14(), rOff, "关", T.muted, T.bg);
+  } else {
+    cl::ghostBox(c, rOn.x, rOn.y, rOn.w, rOn.h, T.line2);
+    ui::drawTextCenteredInRect(c, ui::fontCjk14(), rOn, "开", T.muted, T.bg);
+    c.fillRect(rOff.x, rOff.y, rOff.w, rOff.h, T.ink);
+    ui::drawTextCenteredInRect(c, ui::fontCjk14(), rOff, "关", T.bg, T.ink);
+  }
+}
+
+void drawChoiceClaude(NovaCanvas& c, int16_t top, const NovaSettings& cfg, const RowDef& r,
+                      int16_t ox, int16_t oy) {
+  const cl::Palette& T = cl::T();
+  const ChoiceSet& cs = kSets[r.set];
+  const uint16_t cur = rowValue(cfg, r.id);
+  for (uint8_t i = 0; i < cs.n; i++) {
+    ui::Rect pr = pillRectBase(top, r.set, i);
+    pr.x = (int16_t)(pr.x + ox);
+    pr.y = (int16_t)(pr.y + oy);
+    const bool on = (cs.values[i] == cur);
+    if (on) {
+      c.fillRect(pr.x, pr.y, pr.w, pr.h, T.accent);
+      ui::drawTextCenteredInRect(c, ui::fontCjk14(), pr, cs.labels[i], T.bg, T.accent);
+    } else {
+      cl::ghostBox(c, pr.x, pr.y, pr.w, pr.h, cTint(T.line2, 200));
+      ui::drawTextCenteredInRect(c, ui::fontCjk14(), pr, cs.labels[i], T.ink, T.bg);
+    }
+  }
+}
+
+void drawSliderClaude(NovaCanvas& c, int16_t top, const NovaSettings& cfg, const RowDef& r,
+                      int16_t ox, int16_t oy) {
+  const cl::Palette& T = cl::T();
+  const bool bright = (r.id == R_BRIGHT);
+  const uint16_t lo = bright ? 20 : 0;
+  const uint16_t hi = 100;
+  uint16_t v = rowValue(cfg, r.id);
+  if (v < lo) v = lo;
+  if (v > hi) v = hi;
+
+  float dispV = (float)v;
+  if (s_sliderAnimRow >= 0 && kRows[s_sliderAnimRow].id == r.id) {
+    dispV = s_sliderShownVal;
+    if (dispV < (float)lo) dispV = (float)lo;
+    if (dispV > (float)hi) dispV = (float)hi;
+  }
+  const int16_t pct = (int16_t)lroundf((dispV - (float)lo) * 100.0f / (float)(hi - lo));
+
+  const int16_t x0 = (int16_t)(cl::X0 + ox);
+  const int16_t x1 = (int16_t)(cl::X1 + ox);
+  const int16_t cy = (int16_t)(top + ROW_H + SLIDER_H / 2 + oy);
+  const int16_t trackW = (int16_t)(x1 - x0);
+
+  c.fillRect(x0, (int16_t)(cy - 1), trackW, 2, T.line2);
+  const int16_t fillW = (int16_t)((int32_t)trackW * pct / 100);
+  if (fillW > 0) c.fillRect(x0, (int16_t)(cy - 1), fillW, 2, T.accent);
+
+  // 滑块：9×9 实心方块，四周留 1px 底色描边（方角语法，不做圆头）
+  const int16_t kx = (int16_t)(x0 + fillW);
+  c.fillRect((int16_t)(kx - 4), (int16_t)(cy - 4), 9, 9, T.bg);
+  c.fillRect((int16_t)(kx - 3), (int16_t)(cy - 3), 7, 7, T.ink);
+
+  char pctBuf[8];
+  snprintf(pctBuf, sizeof(pctBuf), "%u%%", (unsigned)v);
+  cl::textRight(c, ui::fontAscii18(), x1, (int16_t)(cy - 14), pctBuf, T.ink, T.bg);
+}
+
+void drawPlayClaude(NovaCanvas& c, int16_t cx, int16_t cy) {
+  const cl::Palette& T = cl::T();
+  ui::aaDrawCircle(c, cx, cy, 17, T.line2);
+  const int16_t x0 = (int16_t)(cx - 3);
+  c.fillTriangle(x0, (int16_t)(cy - 6), x0, (int16_t)(cy + 6), (int16_t)(x0 + 9), cy, T.accent);
+}
+
+void drawItemClaude(NovaCanvas& c, const NovaSettings& cfg, int16_t top, uint8_t idx,
+                    int16_t ox, int16_t oy) {
+  const cl::Palette& T = cl::T();
+  const RowDef& r = kRows[idx];
+  const bool confirm = ((int8_t)idx == s_confirmRow);
+  const bool open = ((int8_t)idx == s_openRow);
+  const int16_t t = (int16_t)(top + oy);
+  const int16_t x0 = (int16_t)(cl::X0 + ox);
+  const int16_t x1 = (int16_t)(cl::X1 + ox);
+
+  uint16_t nameCol = T.ink;
+  if (r.id == R_REPROV) nameCol = T.warn;
+  if (r.id == R_RESET) nameCol = T.danger;
+  if (confirm) {
+    c.fillRect(x0, t, (int16_t)(cl::X1 - cl::X0), ROW_H, cTint(T.danger, 26));
+    nameCol = T.danger;
+  }
+
+  drawTextVC(c, ui::fontCjk16(), x0, t, ROW_H, r.label, nameCol, T.bg);
+
+  char val[24];
+  switch (r.kind) {
+    case RK_CHOICE:
+      valueText(cfg, r.id, val, sizeof(val));
+      cTextRightVC(c, ui::fontCjk14(), x1, t, ROW_H, val,
+                   (r.id == R_THEME) ? T.accentInk : T.dim, T.bg);
+      break;
+    case RK_SLIDER:
+      if (!open) {
+        valueText(cfg, r.id, val, sizeof(val));
+        cTextRightVC(c, ui::fontAscii18(), x1, t, ROW_H, val, T.ink, T.bg);
+      }
+      break;
+    case RK_TOGGLE:
+      drawToggleClaude(c, t, rowValue(cfg, r.id) != 0, ox, oy);
+      break;
+    case RK_ACT:
+      if (r.id == R_TEST) {
+        drawPlayClaude(c, (int16_t)(x1 - 18), (int16_t)(t + ROW_H / 2));
+      } else if (confirm) {
+        const ui::Rect badge{ (int16_t)(x1 - 78), (int16_t)(t + (ROW_H - C_TOG_H) / 2), 78, C_TOG_H };
+        c.fillRect(badge.x, badge.y, badge.w, badge.h, T.danger);
+        ui::drawTextCenteredInRect(c, ui::fontCjk14(), badge, "再点确认", T.bg, T.danger);
+      } else {
+        const char* lbl = (r.id == R_REPROV) ? "启动" : "重置";
+        const ui::Rect act{ (int16_t)(x1 - 56), (int16_t)(t + (ROW_H - 28) / 2), 56, 28 };
+        cl::ghostBox(c, act.x, act.y, act.w, act.h, T.line2);
+        ui::drawTextCenteredInRect(c, ui::fontCjk14(), act, lbl, T.ink, T.bg);
+      }
+      break;
+    default:
+      break;
+  }
+
+  const float frac = rowExpandFrac(idx);
+  if (frac >= 0.55f && (r.kind == RK_SLIDER || r.kind == RK_CHOICE)) {
+    const int16_t exH = (int16_t)(fullExtraH(idx) * frac);
+    if (exH > 0) c.fillRect(x0, (int16_t)(t + ROW_H), (int16_t)(cl::X1 - cl::X0), exH, T.block);
+    if (r.kind == RK_SLIDER) drawSliderClaude(c, top, cfg, r, ox, oy);
+    else drawChoiceClaude(c, top, cfg, r, ox, oy);
+  }
+
+  // 行底线：通栏发丝线（不是卡片内缩线）
+  cl::hline(c, x0, (int16_t)(t + rowH(idx) - 1), (int16_t)(cl::X1 - cl::X0), T.line);
+}
+
+void drawScrollbarClaude(NovaCanvas& c, int16_t oy) {
+  const cl::Palette& T = cl::T();
+  const int16_t total = contentH();
+  if (total <= VIEW_H) return;
+  const int16_t trackY = (int16_t)(LIST_TOP + BAR_INSET + oy);
+  const int16_t trackH = (int16_t)(VIEW_H - 2 * BAR_INSET);
+  int16_t thumbH = (int16_t)((int32_t)trackH * VIEW_H / total);
+  if (thumbH < 28) thumbH = 28;
+  const float m = maxScrollF();
+  float clamped = s_scrollY;
+  if (clamped < 0.0f) clamped = 0.0f;
+  if (clamped > m) clamped = m;
+  const int16_t thumbY = (m > 0.0f)
+      ? (int16_t)(trackY + (int32_t)lroundf((float)(trackH - thumbH) * (clamped / m)))
+      : trackY;
+  const int16_t sx = (int16_t)(UI_W - 4 + s_viewOx);   // 滚动条也要吃偏移
+  c.fillRect(sx, trackY, 2, trackH, T.line);
+  c.fillRect(sx, thumbY, 2, thumbH, T.accent);
+}
+
+void drawListClaude(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg,
+                    int16_t ox, int16_t oy) {
+  const cl::Palette& T = cl::T();
+  // 清屏带比列表上下各宽 2px：烧屏偏移 ±2 都不会在带边留旧像素。
+  c.fillRect(0, (int16_t)(LIST_TOP + oy - 2), UI_W, (int16_t)(VIEW_H + 4), T.bg);
+
+  // 这里的 y 一律是「未偏移」坐标；偏移由各行绘制函数自己加（只加一次）。
+  const int16_t scrollPx = (int16_t)lroundf(s_scrollY);
+  int16_t y = (int16_t)(LIST_TOP - scrollPx);
+
+  uint8_t i = 0;
+  while (i < kRowCount) {
+    if (kRows[i].kind != RK_GROUP) {
+      y = (int16_t)(y + rowH(i));
+      i++;
+      continue;
+    }
+
+    const int16_t gh = rowH(i);
+    const int16_t labelTop = (i == 0) ? y : (int16_t)(y + GRP_GAP);
+    if (y + gh + oy > LIST_TOP - 2 && y + oy < UI_H) {
+      drawGroupClaude(c, labelTop, kRows[i].label, i, ox, oy);
+    }
+    y = (int16_t)(y + gh);
+
+    const uint8_t firstItem = (uint8_t)(i + 1);
+    uint8_t endItem = firstItem;
+    int16_t groupH = 0;
+    while (endItem < kRowCount && kRows[endItem].kind != RK_GROUP) {
+      groupH = (int16_t)(groupH + rowH(endItem));
+      endItem++;
+    }
+
+    int16_t iy = y;
+    for (uint8_t j = firstItem; j < endItem; j++) {
+      const int16_t rh = rowH(j);
+      if (iy + rh + oy > LIST_TOP - 2 && iy + oy < UI_H) drawItemClaude(c, cfg, iy, j, ox, oy);
+      iy = (int16_t)(iy + rh);
+    }
+    y = (int16_t)(y + groupH);
+    i = endItem;
+  }
+
+  if (y + TAIL_H + oy > LIST_TOP - 2 && y + oy < UI_H) {
+    char tail[48];
+    snprintf(tail, sizeof(tail), "v%s · Nova-%s", NOVA_FW_VER, st.deviceId);
+    ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(UI_W / 2 + ox),
+                         (int16_t)(y + 30 + oy), tail, T.muted, T.bg);
+  }
+
+  drawScrollbarClaude(c, oy);
+}
+
+void drawSettingsClaude(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg) {
+  const int16_t ox = ui::burnOffsetX(st.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  s_viewOx = ox;
+  s_viewOy = oy;
+  c.fillScreen(cl::T().bg);
+  drawListClaude(c, st, cfg, ox, oy);
+  drawHeaderClaude(c, st);
+}
+
+}  // namespace claude_draw
+
 void pageSettingsDrawList(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg) {
   if (!s_scrollTouchActive && !s_flinging && !s_bouncing && !s_scrollTween) {
     clampScroll();
+  }
+  if (ui::isClaudeTheme()) {
+    claude_draw::drawSettingsClaude(c, st, cfg);
+    return;
   }
   if (ui::isTideTheme()) {
     tide_draw::drawListTide(c, st, cfg);
@@ -1384,6 +1719,10 @@ void pageSettingsDrawList(NovaCanvas& c, const NovaState& st, const NovaSettings
 }
 
 void pageSettingsDraw(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg) {
+  if (ui::isClaudeTheme()) {
+    claude_draw::drawSettingsClaude(c, st, cfg);
+    return;
+  }
   c.fillScreen(ui::isTideTheme() ? ui::tide::BG_COBALT : ui::COL_BG);
   pageSettingsDrawList(c, st, cfg);
 }
@@ -1391,6 +1730,10 @@ void pageSettingsDraw(NovaCanvas& c, const NovaState& st, const NovaSettings& cf
 UiAction pageSettingsTap(int16_t x, int16_t y, const NovaSettings& cfg) {
   s_scrollTouchActive = false;
   s_sampleCount = 0;
+  if (ui::isClaudeTheme()) {   // 命中在「未偏移」坐标系里做，绘制时再叠加
+    x = (int16_t)(x - s_viewOx);
+    y = (int16_t)(y - s_viewOy);
+  }
 
   // header：左上返回（覆盖 < 与「设置」标题）
   if (y <= HDR_H) {
@@ -1526,6 +1869,10 @@ UiAction pageSettingsTap(int16_t x, int16_t y, const NovaSettings& cfg) {
 bool pageSettingsHitRect(int16_t x, int16_t y, const NovaState&, const NovaSettings&,
                          ui::Rect* out) {
   if (!out) return false;
+  if (ui::isClaudeTheme()) {
+    x = (int16_t)(x - s_viewOx);
+    y = (int16_t)(y - s_viewOy);
+  }
   if (y <= HDR_H) return false;
   const Hit h = hitTest(x, y);
   if (h.row < 0) return false;
@@ -1536,7 +1883,8 @@ bool pageSettingsHitRect(int16_t x, int16_t y, const NovaState&, const NovaSetti
   ui::Rect r{ 0, 0, 0, 0 };
   if (h.zone == 1) {
     const int16_t rTop = (int16_t)(LIST_TOP - scrollPx + rowTop((uint8_t)h.row));
-    r = choicePillRect(rTop, kRows[h.row].set, h.opt);
+    r = ui::isClaudeTheme() ? pillRectBase(rTop, kRows[h.row].set, h.opt)
+                            : choicePillRect(rTop, kRows[h.row].set, h.opt);
   } else {
     const int16_t rTop = (int16_t)(LIST_TOP - scrollPx + rowTop((uint8_t)h.row));
     r = ui::Rect{ (int16_t)(CARD_X + 2), (int16_t)(rTop + 2),
@@ -1547,6 +1895,12 @@ bool pageSettingsHitRect(int16_t x, int16_t y, const NovaState&, const NovaSetti
   int16_t y1 = (int16_t)(r.y + r.h);
   if (y1 > UI_H) y1 = UI_H;
   if (y1 <= y0) return false;
+  if (ui::isClaudeTheme()) {
+    // 松手高亮用的是屏幕坐标：把偏移加回去
+    r.x = (int16_t)(r.x + s_viewOx);
+    y0 = (int16_t)(y0 + s_viewOy);
+    y1 = (int16_t)(y1 + s_viewOy);
+  }
   *out = ui::Rect{ r.x, y0, r.w, (int16_t)(y1 - y0) };
   return true;
 }
@@ -1572,6 +1926,10 @@ bool pageSettingsTouchDown(int16_t x, int16_t y, uint32_t nowMs) {
   s_bouncing = false;
   s_flingVel = 0.0f;
   s_scrollTween = false;
+  if (ui::isClaudeTheme()) {
+    x = (int16_t)(x - s_viewOx);
+    y = (int16_t)(y - s_viewOy);
+  }
 
   const Hit h = hitTest(x, y);
   if (h.row >= 0 && h.zone == 2) {
@@ -1601,6 +1959,7 @@ bool pageSettingsTouchDown(int16_t x, int16_t y, uint32_t nowMs) {
 
 bool pageSettingsTouchMove(int16_t x, int16_t, uint32_t) {
   if (s_dragRow < 0) return false;
+  if (ui::isClaudeTheme()) x = (int16_t)(x - s_viewOx);
   applySliderX(x);
   return true;
 }
@@ -1618,6 +1977,7 @@ UiAction pageSettingsTouchUp(uint32_t) {
 }
 
 bool pageSettingsScrollTouchMove(int16_t y, uint32_t nowMs) {
+  if (ui::isClaudeTheme()) y = (int16_t)(y - s_viewOy);
   if (!s_scrollTouchActive) {
     s_scrollTouchActive = true;
     s_lastTouchY = y;
