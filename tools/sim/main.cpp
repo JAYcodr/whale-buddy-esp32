@@ -660,7 +660,8 @@ static void seedDesignChat(NovaState& st) {
     s.state = kSess[i].state;
     s.elapsedSec = kSess[i].elapsed;
     s.nSteps = kSess[i].n;
-    for (int k = 0; k < kSess[i].n && k < MAX_SESS_STEPS; k++) {
+    // 静态样例只提供前 2 条步骤文本，上限必须夹紧到 2（kSess[0].n=3 仅用于展示步数角标，防越界读）。
+    for (int k = 0; k < kSess[i].n && k < 2 && k < MAX_SESS_STEPS; k++) {
       std::strcpy(s.steps[k].time, kSess[i].t[k]);
       std::strcpy(s.steps[k].tool, kSess[i].tool[k]);
       std::strcpy(s.steps[k].arg, kSess[i].arg[k]);
@@ -948,7 +949,28 @@ static void mutateHomeSleepZzz(NovaState& st, NovaSettings&) {
 }
 
 int main(int argc, char** argv) {
-  std::string outDir = (argc > 1) ? argv[1] : "tools/sim/out";
+  std::string outDir = "tools/sim/out";
+  std::string onlyFilter;
+  bool writePng = true;
+  bool gotOutDir = false;
+  for (int i = 1; i < argc; i++) {
+    std::string arg = argv[i];
+    if (arg == "--no-png") {
+      writePng = false;
+    } else if (arg == "--only" && i + 1 < argc) {
+      onlyFilter = argv[++i];
+    } else if (arg == "-h" || arg == "--help") {
+      std::printf("Usage: nova_sim [outDir] [--no-png] [--only SUBSTR]\n");
+      return 0;
+    } else if (!gotOutDir && !arg.empty() && arg[0] != '-') {
+      outDir = arg;
+      gotOutDir = true;
+    } else {
+      std::fprintf(stderr, "Unknown argument: %s\n", arg.c_str());
+      return 2;
+    }
+  }
+  const bool filtered = !onlyFilter.empty();
   Arduino_Canvas canvas(UI_W, UI_H, nullptr);
   if (!canvas.begin(GFX_SKIP_OUTPUT_BEGIN)) return 1;
   canvas.setUTF8Print(true);
@@ -1058,6 +1080,7 @@ int main(int argc, char** argv) {
   };
 
   for (const auto& cs : cases) {
+    if (filtered && std::strstr(cs.name, onlyFilter.c_str()) == nullptr) continue;
     // Isolate each case on fresh sample state/settings so mutations never leak across cases.
     NovaState st;
     populateSample(st);    NovaSettings cfg;
@@ -1090,11 +1113,18 @@ int main(int argc, char** argv) {
     }
     if (cs.afterDraw) cs.afterDraw();
     std::string path = outDir + "/page_" + cs.name + ".png";
-    if (!saveRgb565Png(path.c_str(), canvas.getFramebuffer(), UI_W, UI_H)) return 1;
+    if (writePng) {
+      if (!saveRgb565Png(path.c_str(), canvas.getFramebuffer(), UI_W, UI_H)) return 1;
+      std::printf("wrote %s\n", path.c_str());
+    }
     const uint32_t h = fnv1a32(reinterpret_cast<const uint8_t*>(canvas.getFramebuffer()),
                                (size_t)UI_W * UI_H * sizeof(uint16_t));
     std::fprintf(manifest, "page_%s %08x\n", cs.name, h);
-    std::printf("wrote %s\n", path.c_str());
+  }
+
+  if (filtered) {
+    std::fclose(manifest);
+    return 0;
   }
 
   // 值班簿的 case 把 nva 资源根切到了 Clawd；后面的局部重绘/AOD 契约用例按 Nova 写，
@@ -1457,9 +1487,11 @@ int main(int argc, char** argv) {
         nav.draw(canvas, st, cfg, 24, tc.drawNowMs);
       }
       if (tc.afterDraw) tc.afterDraw();
-      std::string path = outDir + "/tide_" + tc.name + ".png";
-      if (!saveRgb565Png(path.c_str(), canvas.getFramebuffer(), UI_W, UI_H)) return 1;
-      std::printf("wrote %s\n", path.c_str());
+      if (writePng) {
+        std::string path = outDir + "/tide_" + tc.name + ".png";
+        if (!saveRgb565Png(path.c_str(), canvas.getFramebuffer(), UI_W, UI_H)) return 1;
+        std::printf("wrote %s\n", path.c_str());
+      }
     }
 
     ui::setActiveTheme(savedTheme);
@@ -1868,9 +1900,11 @@ int main(int argc, char** argv) {
         }
         nav.draw(canvas, st, cfg, 24, st.nowMs);
       }
-      std::string path = outDir + "/" + cc.name + ".png";
-      if (!saveRgb565Png(path.c_str(), canvas.getFramebuffer(), UI_W, UI_H)) return 1;
-      std::printf("wrote %s\n", path.c_str());
+      if (writePng) {
+        std::string path = outDir + "/" + cc.name + ".png";
+        if (!saveRgb565Png(path.c_str(), canvas.getFramebuffer(), UI_W, UI_H)) return 1;
+        std::printf("wrote %s\n", path.c_str());
+      }
     }
 
     settingsMut() = NovaSettings{};

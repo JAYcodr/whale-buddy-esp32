@@ -13,7 +13,8 @@ OUT="$(mktemp -d "${TMPDIR:-/tmp}/nova-sim.XXXXXX")"
 trap 'rm -rf "$OUT"' EXIT
 
 cd "$ROOT"
-bash tools/sim/run.sh "$OUT" > /dev/null
+# 基线校验只比对 framebuffer 哈希 manifest.txt，加 --no-png 跳过 100+ 张无用 PNG 编码提速。
+bash tools/sim/run.sh "$OUT" --no-png > /dev/null
 
 if [ "${1:-}" = "--update" ]; then
   cp "$OUT/manifest.txt" "$BASELINE"

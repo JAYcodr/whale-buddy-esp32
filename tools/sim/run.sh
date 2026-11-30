@@ -49,4 +49,10 @@ clang++ -std=c++17 -O2 -funsigned-char ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} -DN
   -lz \
   -o "$BUILD_DIR/nova_sim"
 
-"$BUILD_DIR/nova_sim" "${1:-$OUT_DIR}"
+if [ $# -eq 0 ]; then
+  "$BUILD_DIR/nova_sim" "$OUT_DIR"
+elif [[ "$1" == -* ]]; then
+  "$BUILD_DIR/nova_sim" "$OUT_DIR" "$@"
+else
+  "$BUILD_DIR/nova_sim" "$@"
+fi
