@@ -5,6 +5,30 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+# git worktree 下不会复制 host-plugin/node_modules（ESM 不认 NODE_PATH），
+# 临时软链主仓依赖并在脚本退出时自动清理，确保 state payload / junit 均可通过且不污染工作树。
+TMP_NM_LINK=""
+cleanup_worktree_links() {
+  if [ -n "$TMP_NM_LINK" ] && [ -L "$TMP_NM_LINK" ]; then
+    rm -f "$TMP_NM_LINK"
+  fi
+}
+trap cleanup_worktree_links EXIT
+
+if [ ! -e "$ROOT/host-plugin/node_modules" ]; then
+  COMMON_GIT="$(git -C "$ROOT" rev-parse --git-common-dir 2>/dev/null || true)"
+  if [ -n "$COMMON_GIT" ]; then
+    case "$COMMON_GIT" in
+      /*) MAIN_ROOT="$(cd "$COMMON_GIT/.." && pwd)" ;;
+      *)  MAIN_ROOT="$(cd "$ROOT/$COMMON_GIT/.." && pwd)" ;;
+    esac
+    if [ -d "$MAIN_ROOT/host-plugin/node_modules" ]; then
+      ln -s "$MAIN_ROOT/host-plugin/node_modules" "$ROOT/host-plugin/node_modules"
+      TMP_NM_LINK="$ROOT/host-plugin/node_modules"
+    fi
+  fi
+fi
+
 TOTAL=0
 PASS=0
 OUT=""
@@ -39,18 +63,34 @@ PROTO_N=$(num_checked)
 run_step "settings" bash tools/test_settings.sh
 SETTINGS_N=$(num_checked)
 
+run_step "display geom" bash tools/test_display_geom.sh
+GEOM_N=$(num_checked)
+
+run_step "motion easing" bash tools/test_motion_easing.sh
+EASING_N=$(num_checked)
+
 # 两份本来就写好、却一直没进回归的自动断言：都不需要真机或 broker。
 run_step "state payload" node tools/verify_state_payload.mjs
 run_step "rec self-test"  node tools/rec_receiver.mjs --self-test
 
-run_step "junit"    bash -c 'cd host-plugin && npm test'
-# node --test 的 TAP 汇总行是 "# tests 35"，旧正则按 "ℹ tests" 匹配导致这一栏一直为空。
-JUNIT_N=$(echo "$OUT" | grep -E '^# tests [0-9]+' | grep -oE '[0-9]+' | head -1)
+# 直接调 node --test 而不是 npm test，既更快又避免受限环境里 npm 写 ~/.npm 缓存报错。
+run_step "junit"    bash -c 'cd host-plugin && node --test'
+# 兼容 TAP（"# tests 68"）与 Node 22+/25 spec（"ℹ tests 68"）两种汇总行。
+JUNIT_N=$(echo "$OUT" | grep -oE '(#|ℹ) tests [0-9]+' | grep -oE '[0-9]+' | head -1)
 
 # 音效参数表必须是 JSON 的忠实投影：改了 sfx_table.json 忘了跑生成器会在这里拦住。
 run_step "sfx table" python3 tools/assets/gen_sfx_cues.py --check
 
 run_step "sim"      bash tools/sim/check.sh
+
+run_motion_probe_checks() {
+  local tmp_out
+  tmp_out="$(mktemp -d "${TMPDIR:-/tmp}/nova-motion.XXXXXX")"
+  trap 'rm -rf "$tmp_out"' RETURN
+  bash "$ROOT/tools/sim/motion_probe.sh" --no-images --out "$tmp_out"
+}
+run_step "motion probe" run_motion_probe_checks
+MOTION_N=$(num_checked)
 
 # 烧屏巡检只警告，不计入失败。
 bash tools/lint_burn_offset.sh || true
@@ -73,4 +113,4 @@ PASS=$((PASS + 1))
 echo "PASS: naked 368"
 
 BASELINE_N=$(wc -l < tools/sim/baseline.txt | tr -d ' ')
-echo "PASS $PASS/$TOTAL · proto $PROTO_N · battery $BATTERY_N · aod $AOD_N · settings $SETTINGS_N · junit $JUNIT_N · baseline $BASELINE_N/$BASELINE_N"
+echo "PASS $PASS/$TOTAL · proto $PROTO_N · battery $BATTERY_N · aod $AOD_N · settings $SETTINGS_N · geom $GEOM_N · easing $EASING_N · motion $MOTION_N · junit $JUNIT_N · baseline $BASELINE_N/$BASELINE_N"

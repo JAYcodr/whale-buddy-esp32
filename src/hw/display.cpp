@@ -1,4 +1,5 @@
 #include "hw/display.h"
+#include "hw/display_geom.h"
 #include "hw/pins.h"
 #include <Arduino.h>
 #include <Wire.h>
@@ -265,51 +266,32 @@ void hwDisplayPushRect(int16_t x, int16_t y, int16_t w, int16_t h) {
   if (!s_canvas || !s_gfx || w <= 0 || h <= 0) return;
 
 #if BOARD_DISPLAY_SCALE == 1 && !BOARD_DISPLAY_LETTERBOX && !BOARD_DISPLAY_PUSH_STREAMED
-  int16_t x0 = x < 0 ? 0 : x;
-  int16_t y0 = y < 0 ? 0 : y;
-  int16_t x1 = (x + w) > HW_W ? HW_W : (x + w);
-  int16_t y1 = (y + h) > HW_H ? HW_H : (y + h);
-  if (x1 <= x0 || y1 <= y0) return;
+  const hw_geom::DisplayPushPlan plan = hw_geom::planDisplayPushRect(x, y, w, h, HW_W, HW_H);
+  if (!plan.valid) return;
 
-  // SH8601 QSPI requires even col/row windows and width > 16 to avoid column drop.
-  x0 &= ~1;
-  x1 = (x1 + 1) & ~1;
-  if (x1 > HW_W) x1 = HW_W;
-  if (x1 - x0 < 18) {
-    x1 = x0 + 18;
-    if (x1 > HW_W) {
-      x1 = HW_W;
-      x0 = (x1 - 18) & ~1;
-      if (x0 < 0) x0 = 0;
-    }
-  }
-  y0 &= ~1;
-  y1 = (y1 + 1) & ~1;
-  if (y1 > HW_H) y1 = HW_H;
-
-  const int16_t rw = x1 - x0;
-  const int16_t rh = y1 - y0;
+  const int16_t x0 = plan.x0;
+  const int16_t y0 = plan.y0;
+  const int16_t rw = plan.rw;
+  const int16_t rh = plan.rh;
+  const int16_t y1 = (int16_t)(y0 + rh);
   uint16_t* src = (uint16_t*)s_canvas->getFramebuffer();
   if (!src) return;
 
   // Wide regions (>= 240 px): push full-width band zero-copy from framebuffer,
   // avoiding slow PSRAM-to-PSRAM row copies.
-  if (rw >= 240) {
-    x0 = 0;
+  if (plan.fullWidth) {
     s_gfx->draw16bitRGBBitmap(BOARD_DISPLAY_OFFSET_X, y0 + BOARD_DISPLAY_OFFSET_Y,
                               src + (int32_t)y0 * HW_W, HW_W, rh);
   } else {
     static uint16_t* s_fastRectBuf = nullptr;   // 64 KB internal DMA-capable SRAM strip buffer
     if (!s_fastRectBuf) {
-      s_fastRectBuf = (uint16_t*)heap_caps_malloc(65536, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+      s_fastRectBuf = (uint16_t*)heap_caps_malloc(hw_geom::kDefaultStripBytes,
+                                                  MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     }
     if (s_fastRectBuf) {
-      int16_t stripRows = (int16_t)(65536 / ((size_t)rw * sizeof(uint16_t))) & ~1;
-      if (stripRows < 2) stripRows = 2;
+      const int16_t stripRows = plan.stripRows;
       for (int16_t sy = 0; sy < rh; sy += stripRows) {
-        int16_t sh = rh - sy;
-        if (sh > stripRows) sh = stripRows;
-        if ((sh & 1) && (sy + sh < rh)) sh--;
+        const int16_t sh = hw_geom::stripHeightAt(rh, sy, stripRows);
         for (int16_t row = 0; row < sh; row++) {
           memcpy(s_fastRectBuf + (int32_t)row * rw,
                  src + (int32_t)(y0 + sy + row) * HW_W + x0,
