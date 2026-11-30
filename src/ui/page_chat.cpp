@@ -1452,6 +1452,54 @@ void clDrawButton(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy) {
                 bgCol);
 }
 
+// 草稿态（ASR 出字后要人拍板）：回执位换成草稿卡，底部按钮切成「重录 / 发送」双键。
+// 稿子的语音页没有这个状态（它的 mock 是直接回执），但设备的 ASR 流程必须有确认步，
+// 所以按审批页那对「轻 / 重」键的语法补一套，几何与命中共用。
+ui::Rect clDraftRedoRect(int16_t ox, int16_t oy) {
+  return ui::Rect{ (int16_t)(cl::X0 + ox), (int16_t)(cl::chBtnY + oy), 142, cl::chBtnH };
+}
+
+ui::Rect clDraftSendRect(int16_t ox, int16_t oy) {
+  return ui::Rect{ (int16_t)(cl::X1 - 174 + ox), (int16_t)(cl::chBtnY + oy), 174, cl::chBtnH };
+}
+
+void clDrawDraftCard(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy) {
+  const cl::Palette& T = cl::T();
+  const int16_t x0 = (int16_t)(cl::X0 + ox);
+  const int16_t x1 = (int16_t)(cl::X1 + ox);
+
+  cl::hline(c, x0, (int16_t)(cl::chRuleRecv + oy), (int16_t)(cl::X1 - cl::X0), T.line);
+  cl::elbow(c, x0, (int16_t)(cl::chRecvBase - 10 + oy), 9, T.accent);
+
+  char clock[8];
+  clReceiptClock(st, st.chatDraftStartMs, clock, sizeof(clock));
+  const BoardSession* tgt = novaBoardFind(st, st.boardTargetId);
+  char raw[72];
+  if (tgt && tgt->name[0]) snprintf(raw, sizeof(raw), "草稿 · %s · 发往 %s", clock, tgt->name);
+  else snprintf(raw, sizeof(raw), "草稿 · %s · 未选会话", clock);
+  char line[72];
+  ui::fitUtf8Line(c, ui::fontCjk14(), raw, (int16_t)(cl::X1 - cl::X0 - 24 - 60), line,
+                  sizeof(line));
+  ui::drawText(c, ui::fontCjk14(), (int16_t)(x0 + 12), (int16_t)(cl::chRecvBase + oy), line, T.dim,
+               T.bg);
+  cl::textRight(c, ui::fontCjk14(), x1, (int16_t)(cl::chRecvBase + oy), "待确认", T.accentInk,
+                T.bg);
+
+  char textBuf[80];
+  ui::fitUtf8Line(c, ui::fontCjk14(), st.chatDraftText,
+                  (int16_t)(cl::X1 - cl::X0 - 24), textBuf, sizeof(textBuf));
+  ui::drawText(c, ui::fontCjk14(), (int16_t)(x0 + 12), (int16_t)(cl::chRecvTextBase + oy), textBuf,
+               T.ink, T.bg);
+
+  const ui::Rect redo = clDraftRedoRect(ox, oy);
+  cl::ghostBox(c, redo.x, redo.y, redo.w, redo.h, T.line2);
+  ui::drawTextCenteredInRect(c, ui::fontCjk16(), redo, "重录", T.ink, T.bg);
+
+  const ui::Rect send = clDraftSendRect(ox, oy);
+  c.fillRect(send.x, send.y, send.w, send.h, T.accent);
+  ui::drawTextCenteredInRect(c, ui::fontCjk16(), send, "发送", T.bg, T.accent);
+}
+
 void drawChatClaude(NovaCanvas& c, const NovaState& st) {
   const cl::Palette& T = cl::T();
   const int16_t ox = ui::burnOffsetX(st.burnInStep);
@@ -1477,6 +1525,14 @@ void drawChatClaude(NovaCanvas& c, const NovaState& st) {
   if (show == 0) {
     ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(cl::CX + ox), (int16_t)(150 + oy),
                          "还没有会话", T.muted, T.bg);
+  }
+
+  if (st.chatDraftActive) {
+    clDrawDraftCard(c, st, ox, oy);
+    ui::drawText(c, ui::fontCjk14(), x0, (int16_t)(cl::chHintBase + oy),
+                 "点重录可重说 · 点发送交给会话", T.muted, T.bg);
+    cl::footer(c, 5, 6, cl::sigForPet(settingsGet().petKind), ox, oy);
+    return;
   }
 
   // 回执：⎿ 一条细线 + 「回执 · 时刻 · 状态」+ 时长 + 正文。
@@ -1627,9 +1683,18 @@ void pageChatDraw(NovaCanvas& c, const NovaState& st) {
 UiAction pageChatTap(int16_t x, int16_t y, const NovaState& st) {
   if (st.recState == 1) return UiAction{};
   if (ui::isClaudeTheme()) {
-    // 点会话行 = 切目标（稿子 targetIdx）；点回执/按钮都不在这里处理（按钮是按住说话）。
     const int16_t ox = ui::burnOffsetX(st.burnInStep);
     const int16_t oy = ui::burnOffsetY(st.burnInStep);
+    if (st.chatDraftActive) {
+      if (claude_chat::clDraftSendRect(ox, oy).contains(x, y)) {
+        return UiAction{ UiAction::CHAT_DRAFT_SEND, 0 };
+      }
+      if (claude_chat::clDraftRedoRect(ox, oy).contains(x, y)) {
+        return UiAction{ UiAction::CHAT_DRAFT_CANCEL, 0 };
+      }
+      return UiAction{};
+    }
+    // 点会话行 = 切目标（稿子 targetIdx）；点回执/按钮都不在这里处理（按钮是按住说话）。
     int16_t top[3], bot[3];
     const int rows = claudeChatRows(st, top, bot, 3);
     for (int i = 0; i < rows; i++) {
@@ -1702,6 +1767,13 @@ bool pageChatHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSettin
   if (ui::isClaudeTheme()) {
     const int16_t ox = ui::burnOffsetX(st.burnInStep);
     const int16_t oy = ui::burnOffsetY(st.burnInStep);
+    if (st.chatDraftActive) {
+      const ui::Rect send = claude_chat::clDraftSendRect(ox, oy);
+      const ui::Rect redo = claude_chat::clDraftRedoRect(ox, oy);
+      if (send.contains(x, y)) { *out = send; return true; }
+      if (redo.contains(x, y)) { *out = redo; return true; }
+      return false;
+    }
     int16_t top[3], bot[3];
     const int rows = claudeChatRows(st, top, bot, 3);
     for (int i = 0; i < rows; i++) {

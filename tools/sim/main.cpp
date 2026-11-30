@@ -710,6 +710,15 @@ static void mutateClaudeChatRecCancel(NovaState& st, NovaSettings& cfg) {
   st.boardHoldCancel = true;
 }
 
+// 草稿态：ASR 出字后待确认 —— 回执位换成草稿卡，底部切「重录 / 发送」双键。
+static void mutateClaudeChatDraft(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeChat(st, cfg);
+  st.chatDraftActive = true;
+  st.chatDraftId = 9;
+  st.chatDraftStartMs = st.nowMs - 4000;
+  std::strcpy(st.chatDraftText, "把那批录音删掉，只留今天的");
+}
+
 // 断线态：顶栏转琥珀、时间轴变淡、Clawd 趴在日志底线上打盹。
 static void mutateClaudeDetailOffline(NovaState& st, NovaSettings& cfg) {
   mutateClaudeDetail(st, cfg);
@@ -1041,6 +1050,7 @@ int main(int argc, char** argv) {
     { "claude_chat", UiPage::CHAT, false, 0, 6500, mutateClaudeChat, nullptr },
     { "claude_chat_rec", UiPage::CHAT, false, 0, 6500, mutateClaudeChatRec, nullptr },
     { "claude_chat_cancel", UiPage::CHAT, false, 0, 6500, mutateClaudeChatRecCancel, nullptr },
+    { "claude_chat_draft", UiPage::CHAT, false, 0, 6500, mutateClaudeChatDraft, nullptr },
     { "claude_settings", UiPage::SETTINGS, false, 0, 6500, mutateClaudeTheme, nullptr },
     { "claude_settings_theme", UiPage::SETTINGS, false, 0, 6500, mutateClaudeSettingsTheme, nullptr,
       false, 23 },
@@ -2293,6 +2303,19 @@ int main(int argc, char** argv) {
       UiAction blocked = pageChatTap(184, 200, st);   // recState 仍是 1
       if (blocked.kind != UiAction::NONE) {
         std::printf("claude_chat_rec: tap leaked through while recording\n");
+        ok = false;
+      }
+      // 草稿态：双键各自命中，别让「发送」和「重录」互相抢。
+      st.recState = 0;
+      st.chatDraftActive = true;
+      std::strcpy(st.chatDraftText, "测试草稿");
+      const UiAction sendAct = pageChatTap(300, ui::claude::chBtnY + 20, st);
+      const UiAction redoAct = pageChatTap(60, ui::claude::chBtnY + 20, st);
+      st.chatDraftActive = false;
+      st.recState = rec;
+      if (sendAct.kind != UiAction::CHAT_DRAFT_SEND || redoAct.kind != UiAction::CHAT_DRAFT_CANCEL) {
+        std::printf("claude_chat_rec: draft buttons mismatch (send=%d redo=%d)\n",
+                    (int)sendAct.kind, (int)redoAct.kind);
         ok = false;
       }
     }

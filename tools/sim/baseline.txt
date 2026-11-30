@@ -66,6 +66,7 @@ page_claude_detail_off 2d08cdbe
 page_claude_chat 55d937a5
 page_claude_chat_rec 060fc528
 page_claude_chat_cancel 950a2f43
+page_claude_chat_draft 0f8c8adf
 page_claude_settings 8872c93b
 page_claude_settings_theme 80b267d5
 page_claude_settings_burn 213fd67b
