@@ -21,6 +21,16 @@ void safeStrCopy(char* dst, size_t cap, const char* src) {
   novaSafeUtf8Copy(dst, cap, src);
 }
 
+// 聊天正文专用拷贝：截断必须留痕（屏上能看见、发送侧才敢拒绝），返回实际写入字节数。
+size_t copyChatText(char* dst, size_t cap, const char* src, const char* field) {
+  const size_t n = novaSafeUtf8Copy(dst, cap, src);
+  if (src && n < strlen(src)) {
+    NOVA_LOG(W, "proto", "%s truncated %u -> %u bytes\n",
+             field, (unsigned)strlen(src), (unsigned)n);
+  }
+  return n;
+}
+
 bool hasNonWhitespace(const char* s) {
   if (!s) return false;
   for (; *s; s++) {
@@ -501,7 +511,8 @@ bool applyChat(JsonDocument& doc, uint32_t nowMs) {
         st.chatDraftActive = true;
         st.chatDraftId = id;
         st.chatDraftStartMs = nowMs;
-        safeStrCopy(st.chatDraftText, sizeof(st.chatDraftText), text);
+        st.chatDraftTruncated =
+            copyChatText(st.chatDraftText, sizeof(st.chatDraftText), text, "chat_draft") < strlen(text);
         st.recErr[0] = '\0';
 
         // 草稿卡必须锁定真实会话（A1）：未选或当前指向等待审批/已失效会话时，自动预选推荐会话。
@@ -518,6 +529,7 @@ bool applyChat(JsonDocument& doc, uint32_t nowMs) {
         st.recState = 5;
         st.chatDraftActive = false;
         st.chatDraftText[0] = '\0';
+        st.chatDraftTruncated = false;
         safeStrCopy(st.recErr, sizeof(st.recErr),
                     (err && err[0]) ? err : "未识别到语音");
       }
@@ -550,7 +562,7 @@ bool applyChat(JsonDocument& doc, uint32_t nowMs) {
                     bs ? bs->name : "");
       }
       const char* body = text[0] ? text : err;
-      safeStrCopy(st.chatDelivery.text, sizeof(st.chatDelivery.text), body);
+      copyChatText(st.chatDelivery.text, sizeof(st.chatDelivery.text), body, "delivery.text");
 
       st.boardExpandedId[0] = '\0';
       if (kind == ChatDelivKind::SENT || kind == ChatDelivKind::RUN) {
@@ -558,8 +570,7 @@ bool applyChat(JsonDocument& doc, uint32_t nowMs) {
       } else {
         st.chatWaitingReply = false;
         if (kind == ChatDelivKind::REPLY && hasNonWhitespace(body)) {
-          novaChatAppend(st, false, id, body);
-          safeStrCopy(st.lastSayText, sizeof(st.lastSayText), body);
+          copyChatText(st.lastSayText, sizeof(st.lastSayText), body, "lastSayText");
           st.lastSayAgeSec = doc["ago"] | (uint32_t)0;
           st.lastSayRxMs = nowMs;
           st.recErr[0] = '\0';
@@ -585,10 +596,9 @@ bool applyChat(JsonDocument& doc, uint32_t nowMs) {
       safeStrCopy(st.chatDelivery.targetName, sizeof(st.chatDelivery.targetName), bs ? bs->name : "");
 
       if (ok && hasNonWhitespace(text)) {
-        novaChatAppend(st, false, id, text);
         st.chatDelivery.kind = ChatDelivKind::REPLY;
-        safeStrCopy(st.chatDelivery.text, sizeof(st.chatDelivery.text), text);
-        safeStrCopy(st.lastSayText, sizeof(st.lastSayText), text);
+        copyChatText(st.chatDelivery.text, sizeof(st.chatDelivery.text), text, "chatDelivery.text");
+        copyChatText(st.lastSayText, sizeof(st.lastSayText), text, "lastSayText");
         st.lastSayAgeSec = 0;
         st.lastSayRxMs = nowMs;
         st.recErr[0] = '\0';
@@ -777,6 +787,8 @@ size_t protoBuildPrefs(char* buf, size_t cap, const NovaSettings& cfg) {
 size_t protoBuildChatSend(char* buf, size_t cap, uint16_t id, const char* text,
                           const char* target, const char* mode) {
   if (!buf || cap == 0) return 0;
+  // 超限整条拒绝：交给上层给出「超过 100 字」提示，不在这里截断偷跑。
+  if (text && strlen(text) > NOVA_CHAT_TEXT_MAX) return 0;
   JsonDocument doc;
   doc["evt"] = "chat_send";
   doc["id"]  = id;
@@ -788,6 +800,7 @@ size_t protoBuildChatSend(char* buf, size_t cap, uint16_t id, const char* text,
 
 size_t protoBuildChatTts(char* buf, size_t cap, const char* text) {
   if (!buf || cap == 0) return 0;
+  if (text && strlen(text) > NOVA_CHAT_REPLY_MAX) return 0;
   JsonDocument doc;
   doc["evt"] = "chat_tts";
   doc["text"] = text ? text : "";

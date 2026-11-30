@@ -53,9 +53,9 @@ void novaStateRead(NovaState* out) {
   novaStateUnlock();
 }
 
-void novaSafeUtf8Copy(char* dst, size_t cap, const char* src) {
-  if (!dst || cap == 0) return;
-  if (!src) { dst[0] = '\0'; return; }
+size_t novaSafeUtf8Copy(char* dst, size_t cap, const char* src) {
+  if (!dst || cap == 0) return 0;
+  if (!src) { dst[0] = '\0'; return 0; }
   size_t i = 0;
   while (src[i]) {
     uint8_t b = (uint8_t)src[i];
@@ -73,19 +73,7 @@ void novaSafeUtf8Copy(char* dst, size_t cap, const char* src) {
   }
   memcpy(dst, src, i);
   dst[i] = '\0';
-}
-
-void novaChatAppend(NovaState& st, bool isUser, uint16_t id, const char* text) {
-  if (!text || !text[0]) return;
-  if (st.nChatMsgs >= MAX_CHAT_MSGS) {
-    memmove(&st.chatMsgs[0], &st.chatMsgs[1],
-            (size_t)(MAX_CHAT_MSGS - 1) * sizeof(ChatMsg));
-    st.nChatMsgs = MAX_CHAT_MSGS - 1;
-  }
-  ChatMsg& m = st.chatMsgs[st.nChatMsgs++];
-  m.isUser = isUser;
-  m.id = id;
-  novaSafeUtf8Copy(m.text, sizeof(m.text), text);
+  return i;
 }
 
 bool novaRecCheckWaitTimeout(NovaState& st, uint32_t nowMs) {

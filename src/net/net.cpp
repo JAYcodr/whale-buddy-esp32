@@ -572,6 +572,12 @@ bool netPublishPowerEvent(const PowerEvent& ev) {
 
 void netPublishChatSend(uint16_t id, const char* text, const char* target, const char* mode) {
   if (!s_txQ || !s_topicPrefix[0] || !text || !text[0]) return;
+  // 超限在入口就拒，别等序列化返回 0 再打一句含混的 payload overflow。
+  if (strlen(text) > NOVA_CHAT_TEXT_MAX) {
+    NOVA_LOG(E, "net", "chat_send text %u > %u bytes, reject\n",
+             (unsigned)strlen(text), (unsigned)NOVA_CHAT_TEXT_MAX);
+    return;
+  }
   NetTxMsg tx{};
   snprintf(tx.topic, sizeof(tx.topic), "%s/up", s_topicPrefix);
   tx.len = (uint16_t)protoBuildChatSend(tx.payload, sizeof(tx.payload), id, text, target, mode);
