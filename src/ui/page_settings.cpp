@@ -1,4 +1,5 @@
 #include "ui/pages.h"
+#include "model/settings_menu.h"
 #include "ui/easing.h"
 #include "ui/theme.h"
 #include "ui/tide_palette.h"
@@ -68,106 +69,8 @@ constexpr uint16_t COL_CONFIRM_BG = rgb565(46, 18, 28);
 constexpr uint16_t COL_BAR_TRACK  = rgb565(12, 19, 28);
 constexpr uint16_t COL_BAR_THUMB  = rgb565(56, 80, 114);
 
-// ---------- 行 ----------
-enum RowKind : uint8_t { RK_GROUP, RK_CHOICE, RK_SLIDER, RK_TOGGLE, RK_ACT };
-
-enum RowId : uint8_t {
-  R_GRP_SCR = 0, R_BRIGHT, R_SLEEP,
-  R_GRP_AOD,     R_AOD, R_AOD_IDLE, R_AOD_NIGHT,
-  R_GRP_SND,     R_VOLUME, R_TTS, R_QUIET, R_MIC_GAIN, R_TEST,
-  R_GRP_BAT,     R_CHGLIM, R_CHGSPD,
-  R_GRP_BEH,     R_HOME, R_PWR, R_CHOREO,
-  R_GRP_DEV,     R_REPROV, R_RESET,
-  R_THEME,       // 界面风格：放在屏幕组首位（见 kRows），枚举值追加在末尾以保持既有 id 稳定
-  R_PET,         // 桌面宠物：诺瓦 / Clawd（见 kRows），追加在末尾保持既有 RowId 不变
-  R_ROW_COUNT
-};
-
-struct ChoiceSet {
-  const char* const* labels;
-  const uint16_t*    values;
-  uint8_t            n;
-};
-
-const char* const kSleepLbl[] = { "15 秒", "30 秒", "1 分钟", "2 分钟" };
-const uint16_t    kSleepVal[] = { 15, 30, 60, 120 };
-const char* const kAodLbl[]   = { "关", "仅插电", "常开" };
-const uint16_t    kAodVal[]   = { 0, 1, 2 };
-const char* const kIdleLbl[]  = { "1 分钟", "2 分钟", "5 分钟" };
-const uint16_t    kIdleVal[]  = { 60, 120, 300 };
-const char* const kNightLbl[] = { "暗一档", "暗两档", "跟随亮度" };
-const uint16_t    kNightVal[] = { 0, 1, 2 };
-const char* const kLimLbl[]   = { "80%", "90%", "100%" };
-const uint16_t    kLimVal[]   = { 80, 90, 100 };
-const char* const kSpdLbl[]   = { "温和", "自动", "快速" };
-const uint16_t    kSpdVal[]   = { 0, 1, 2 };
-const char* const kHomeLbl[]  = { "宠物", "订阅", "榜单" };
-const uint16_t    kHomeVal[]  = { 0, 1, 2 };
-const char* const kPwrLbl[]     = { "自适应", "长续航", "灵动" };
-const uint16_t    kPwrVal[]     = { 0, 1, 2 };
-const char* const kMicGainLbl[] = { "18 dB", "24 dB", "30 dB", "36 dB", "42 dB" };
-const uint16_t    kMicGainVal[] = { 18, 24, 30, 36, 42 };
-const char* const kThemeLbl[] = { "深海原版", "深蓝潮汐", "值班簿" };
-const uint16_t    kThemeVal[] = { 0, 1, 2 };
-const char* const kPetLbl[]   = { "诺瓦", "Clawd" };
-const uint16_t    kPetVal[]   = { 0, 1 };
-
-constexpr ChoiceSet kSets[] = {
-  { kSleepLbl,   kSleepVal,   4 },   // 0 息屏
-  { kAodLbl,     kAodVal,     3 },   // 1 熄屏显示
-  { kIdleLbl,    kIdleVal,    3 },   // 2 多久切表盘
-  { kNightLbl,   kNightVal,   3 },   // 3 亮度保护
-  { kLimLbl,     kLimVal,     3 },   // 4 充电上限
-  { kSpdLbl,     kSpdVal,     3 },   // 5 充电速度
-  { kHomeLbl,    kHomeVal,    3 },   // 6 默认首页
-  { kPwrLbl,     kPwrVal,     3 },   // 7 功耗档
-  { kMicGainLbl, kMicGainVal, 5 },   // 8 麦克风增益
-  { kThemeLbl,   kThemeVal,   3 },   // 9 界面风格
-  { kPetLbl,     kPetVal,     2 },   // 10 桌面宠物
-};
-
-struct RowDef {
-  uint8_t     kind;
-  uint8_t     id;
-  const char* label;
-  uint8_t     set;     // RK_CHOICE 用
-};
-
-constexpr RowDef kRows[] = {
-  { RK_GROUP,  R_GRP_SCR,   "屏幕",          0 },
-  { RK_CHOICE, R_THEME,     "界面风格",      9 },
-  { RK_SLIDER, R_BRIGHT,    "亮度",          0 },
-  { RK_CHOICE, R_SLEEP,     "息屏",          0 },
-
-  { RK_GROUP,  R_GRP_AOD,   "熄屏显示",      0 },
-  { RK_CHOICE, R_AOD,       "什么时候开",    1 },
-  { RK_CHOICE, R_AOD_IDLE,  "多久切表盘",    2 },
-  { RK_CHOICE, R_AOD_NIGHT, "亮度保护",      3 },
-
-  { RK_GROUP,  R_GRP_SND,   "声音",          0 },
-  { RK_SLIDER, R_VOLUME,    "音量",          0 },
-  { RK_TOGGLE, R_TTS,       "语音播报",      0 },
-  { RK_TOGGLE, R_QUIET,     "夜间静音 23-08", 0 },
-  { RK_CHOICE, R_MIC_GAIN,  "麦克风增益",    8 },
-  { RK_ACT,    R_TEST,      "试听语音",      0 },
-
-  { RK_GROUP,  R_GRP_BAT,   "电池",          0 },
-  { RK_CHOICE, R_CHGLIM,    "充电上限",      4 },
-  { RK_CHOICE, R_CHGSPD,    "充电速度",      5 },
-
-  { RK_GROUP,  R_GRP_BEH,   "行为",          0 },
-  { RK_CHOICE, R_PET,       "桌面宠物",      10 },
-  { RK_CHOICE, R_HOME,      "默认首页",      6 },
-  { RK_CHOICE, R_PWR,       "功耗档",        7 },
-  { RK_TOGGLE, R_CHOREO,    "AI 编排",       0 },
-
-  { RK_GROUP,  R_GRP_DEV,   "设备",          0 },
-  { RK_ACT,    R_REPROV,    "重新配网",      0 },
-  { RK_ACT,    R_RESET,     "恢复默认",      0 },
-};
-constexpr uint8_t kRowCount = sizeof(kRows) / sizeof(kRows[0]);
-
 // ---------- 滚动与动画状态 ----------
+using namespace settings_menu;
 struct TouchSample {
   int16_t  y;
   uint32_t ms;
@@ -223,42 +126,12 @@ uint32_t    s_toggleAnimStartMs[kRowCount] = {};
 float       s_toggleFrom[kRowCount]        = {};
 float       s_toggleT[kRowCount]           = {};
 
-int8_t findRowById(uint8_t id) {
-  for (uint8_t i = 0; i < kRowCount; i++) {
-    if (kRows[i].id == id) return (int8_t)i;
-  }
-  return -1;
-}
-
 // ---------- 取值 / 回写 ----------
-uint16_t rowValue(const NovaSettings& cfg, uint8_t id) {
-  switch (id) {
-    case R_BRIGHT:    return cfg.brightPct;
-    case R_SLEEP:     return cfg.batSleepSec;
-    case R_AOD:       return cfg.aodMode;
-    case R_AOD_IDLE:  return cfg.aodIdleSec;
-    case R_AOD_NIGHT: return cfg.aodNightCap;
-    case R_VOLUME:    return cfg.soundPct;
-    case R_TTS:       return cfg.ttsEnabled ? 1 : 0;
-    case R_QUIET:     return cfg.quietHours ? 1 : 0;
-    case R_MIC_GAIN:  return cfg.micGainDb;
-    case R_CHGLIM:    return cfg.chargeLimitPct;
-    case R_CHGSPD:    return (uint16_t)cfg.chargeSpeed;
-    case R_HOME:      return (uint16_t)cfg.homePage;
-    case R_PWR:       return (uint16_t)cfg.powerProfile;
-    case R_CHOREO:    return cfg.choreoEnabled ? 1 : 0;
-    case R_THEME:     return cfg.uiTheme;
-    case R_PET:       return cfg.petKind;
-    default:          return 0;
-  }
-}
-
 UiAction::Kind rowActionKind(uint8_t id) {
   switch (id) {
     case R_BRIGHT:    return UiAction::SET_BRIGHT;
     case R_SLEEP:     return UiAction::SET_BATSLEEP;
     case R_AOD:       return UiAction::SET_AOD_MODE;
-    case R_AOD_IDLE:  return UiAction::SET_AOD_IDLE;
     case R_AOD_NIGHT: return UiAction::SET_AOD_NIGHT;
     case R_VOLUME:    return UiAction::SET_SOUND;
     case R_TTS:       return UiAction::SET_TTS;
@@ -278,38 +151,7 @@ UiAction::Kind rowActionKind(uint8_t id) {
   }
 }
 
-const char* choiceLabel(const ChoiceSet& cs, uint16_t v) {
-  for (uint8_t i = 0; i < cs.n; i++) {
-    if (cs.values[i] == v) return cs.labels[i];
-  }
-  return "--";
-}
-
-void valueText(const NovaSettings& cfg, uint8_t id, char* buf, size_t n) {
-  buf[0] = '\0';
-  if (id == R_BRIGHT) {
-    snprintf(buf, n, "%u%%", (unsigned)cfg.brightPct);
-    return;
-  }
-  if (id == R_VOLUME) {
-    snprintf(buf, n, "%u%%", (unsigned)cfg.soundPct);
-    return;
-  }
-  const int8_t idx = findRowById(id);
-  const uint8_t setIdx = (idx >= 0) ? kRows[idx].set : 0;
-  snprintf(buf, n, "%s", choiceLabel(kSets[setIdx], rowValue(cfg, id)));
-}
-
 // ---------- 布局计算 ----------
-uint8_t choiceCols(uint8_t n) {
-  return (n >= 4) ? 2 : n;
-}
-
-uint8_t choiceRows(uint8_t n) {
-  const uint8_t cols = choiceCols(n);
-  return (uint8_t)((n + cols - 1) / cols);
-}
-
 ui::Rect choicePillRect(int16_t rowTopY, uint8_t setIdx, uint8_t optIdx) {
   const uint8_t n = kSets[setIdx].n;
   const uint8_t cols = choiceCols(n);

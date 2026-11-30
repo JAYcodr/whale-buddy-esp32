@@ -51,8 +51,6 @@ static void legacyLoad(NovaSettings& s_cfg, const Preferences& prefs) {
                         ? (ChargeSpeed)spd : ChargeSpeed::AUTO;
   uint8_t aodm = prefs.getUChar("aod", aod::USB);
   s_cfg.aodMode = (aodm <= aod::ALWAYS) ? aodm : aod::USB;
-  uint16_t aodIdle = prefs.getUShort("aod_idle", 120);
-  s_cfg.aodIdleSec = (aodIdle == 60 || aodIdle == 120 || aodIdle == 300) ? aodIdle : 120;
   uint8_t aodNight = prefs.getUChar("aod_night", 1);
   s_cfg.aodNightCap = (aodNight <= 2) ? aodNight : 1;
   uint8_t micGain = prefs.getUChar("mic_gain", 24);
@@ -79,7 +77,6 @@ static const char* diffField(const NovaSettings& a, const NovaSettings& b) {
   if (a.chargeLimitPct != b.chargeLimitPct) return "chargeLimitPct";
   if (a.chargeSpeed != b.chargeSpeed) return "chargeSpeed";
   if (a.aodMode != b.aodMode) return "aodMode";
-  if (a.aodIdleSec != b.aodIdleSec) return "aodIdleSec";
   if (a.aodNightCap != b.aodNightCap) return "aodNightCap";
   if (a.micGainDb != b.micGainDb) return "micGainDb";
   if (a.petKind != b.petKind) return "petKind";
@@ -102,7 +99,7 @@ static const char* kStrPool[] = {
 
 static const char* kAllKeys[] = {
   "home", "pwr", "snd", "brt", "tts", "quiet", "choreo", "sleep_s",
-  "chg_lim", "chg_spd", "aod", "aod_idle", "aod_night", "mic_gain", "theme", "pet",
+  "chg_lim", "chg_spd", "aod", "aod_night", "mic_gain", "theme", "pet",
   "nva", "mqtt_host", "mqtt_port",
 };
 
@@ -149,7 +146,6 @@ int main() {
   CHECK(d.chargeLimitPct == 90);
   CHECK(d.chargeSpeed == ChargeSpeed::AUTO);
   CHECK(d.aodMode == aod::USB);
-  CHECK(d.aodIdleSec == 120);
   CHECK(d.aodNightCap == 1);
   CHECK(d.micGainDb == 24);
   CHECK(d.uiTheme == 2);   // 界面风格默认值班簿（v2.1 起）

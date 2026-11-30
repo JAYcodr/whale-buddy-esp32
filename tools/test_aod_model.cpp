@@ -23,21 +23,42 @@ int main() {
   using namespace aod;
 
   // ── 进入矩阵 ─────────────────────────────────────────────────────
-  // 参数：mode usb approval apMode screenOff dimmed idleMs thresholdMs
-  CHECK(!shouldEnter(OFF, true, false, false, false, false, 999999, 120000));
-  CHECK(!shouldEnter(USB, false, false, false, false, false, 999999, 120000));
-  CHECK(!shouldEnter(USB, true, false, false, false, false, 119999, 120000));
-  CHECK(shouldEnter(USB, true, false, false, false, false, 120000, 120000));
-  CHECK(shouldEnter(ALWAYS, false, false, false, false, false, 120000, 120000));
-  CHECK(!shouldEnter(ALWAYS, false, true, false, false, false, 999999, 120000));
-  CHECK(!shouldEnter(ALWAYS, false, false, true, false, false, 999999, 120000));
-  CHECK(!shouldEnter(ALWAYS, false, false, false, true, false, 999999, 120000));
-  CHECK(!shouldEnter(ALWAYS, false, false, false, false, true, 999999, 120000));
-  // 阈值下限：写坏成 5s 也按 30s 算
-  CHECK(!shouldEnter(USB, true, false, false, false, false, 29999, 5000));
-  CHECK(shouldEnter(USB, true, false, false, false, false, 30000, 5000));
-  CHECK(idleMsFor(0) == 30000u);
+  // 参数：mode usb approval apMode screenOff dimmed pct idleMs thresholdMs
+  CHECK(!shouldEnter(OFF, true, false, false, false, false, 80, 999999, 30000));
+  CHECK(!shouldEnter(USB, false, false, false, false, false, 80, 999999, 30000));
+  CHECK(!shouldEnter(USB, true, false, false, false, false, 80, 29999, 30000));
+  CHECK(shouldEnter(USB, true, false, false, false, false, 80, 30000, 30000));
+  CHECK(shouldEnter(ALWAYS, false, false, false, false, false, 80, 30000, 30000));
+  CHECK(!shouldEnter(ALWAYS, false, false, false, false, false, 10, 999999, 30000));  // 低电不进 AOD
+  CHECK(!shouldEnter(ALWAYS, false, true, false, false, false, 80, 999999, 30000));
+  CHECK(!shouldEnter(ALWAYS, false, false, true, false, false, 80, 999999, 30000));
+  CHECK(!shouldEnter(ALWAYS, false, false, false, true, false, 80, 999999, 30000));
+  CHECK(!shouldEnter(ALWAYS, false, false, false, false, true, 80, 999999, 30000));
+  // 阈值下限：写坏成 5s 也按 10s 算；15s 档位按 15s 算
+  CHECK(!shouldEnter(USB, true, false, false, false, false, 80, 9999, 5000));
+  CHECK(shouldEnter(USB, true, false, false, false, false, 80, 10000, 5000));
+  CHECK(!shouldEnter(USB, true, false, false, false, false, 80, 14999, 15000));
+  CHECK(shouldEnter(USB, true, false, false, false, false, 80, 15000, 15000));
+  CHECK(idleMsFor(0) == 10000u);
+  CHECK(idleMsFor(15) == 15000u);
   CHECK(idleMsFor(120) == 120000u);
+
+  // ── 统一亮屏时间 vs 电池熄屏矩阵 ─────────────────────────────────
+  // 插电即使 AOD=关 也保持常亮（桌面摆件用法）
+  CHECK(!shouldScreenOff(OFF, true, false, false, 80, 999999, 30000));
+  CHECK(!shouldScreenOff(USB, true, false, false, 80, 999999, 30000));
+  // 电池下：AOD 不接管（关 / 仅插电 / 低电）才熄屏，接管时（常开且电量充足）不熄屏
+  CHECK(!shouldScreenOff(OFF, false, false, false, 80, 14999, 15000));
+  CHECK(shouldScreenOff(OFF, false, false, false, 80, 15000, 15000));
+  CHECK(shouldScreenOff(USB, false, false, false, 80, 30000, 30000));
+  CHECK(!shouldScreenOff(ALWAYS, false, false, false, 80, 999999, 30000));
+  CHECK(shouldScreenOff(ALWAYS, false, false, false, 10, 30000, 30000));   // 低电转熄屏
+  // 审批 / 配网不熄屏
+  CHECK(!shouldScreenOff(OFF, false, true, false, 80, 999999, 15000));
+  CHECK(!shouldScreenOff(OFF, false, false, true, 80, 999999, 15000));
+  // 写坏成 5s 也按 10s 下限算
+  CHECK(!shouldScreenOff(OFF, false, false, false, 80, 9999, 5000));
+  CHECK(shouldScreenOff(OFF, false, false, false, 80, 10000, 5000));
 
   // 闲置只看端侧输入
   CHECK(idleSince(100000, 40000) == 60000u);

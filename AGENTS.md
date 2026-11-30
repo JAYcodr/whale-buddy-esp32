@@ -39,3 +39,13 @@ Nova Buddy = ESP32-S3（368×448 AMOLED）桌面副屏 + DSH 宿主插件。设�
 - 16MB 分区（`no_ota_16mb.csv`）只挂在 1.8 env，`spiffs` label 不能改名。
 - `src/` 里不许出现裸 `368`（`check_all.sh` 会拦），屏参只放 `src/boards/`。
 - 提交信息用 `[修复] / [新增] / [文档] / [工具]` 前缀 + 中文短句，正文写「原因 / 影响」。
+
+## 目录分工与防膨胀红线
+
+- **分层归属**：
+  - `src/hw/`：硬件驱动（屏幕/背光/PMU/传感器/音频/SD），**禁引** `ui/`、`net/`、`app/`。
+  - `src/model/`：纯数据与策略（主机单测零依赖），**禁引** `hw/`、`ui/`、`net/`、`app/`、`Arduino.h`、`Arduino_GFX`。
+  - `src/app/`：应用调度（电源状态机、串口调试、输入路由、动画与渲染循环）；`src/main.cpp` 只留 `setup()` / `loop()` 与任务启动（目标 ≤ 300 行）。
+  - `src/ui/`：只读 `NovaState` / `NovaSettings` 并发出 `UiAction`，**禁直调** `hw/` 写接口。
+- **数据驱动收拢对象**：新增宠物 / 主题 / 设置项一律走结构表注册（如 `pet::kProfiles`、`ThemeSpec`、`kSettings`），禁止在页面或业务里新增 `isClaudeTheme()` / `isTideTheme()` / `petKind ==` 特判分支。
+- **单文件体量**：非生成源码（`*_data.cpp` 除外）单文件原则上 ≤ 500 行，`src/app/` 新增文件超 500 行会在 `check_all.sh` 拦住。

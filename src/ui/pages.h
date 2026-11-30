@@ -30,7 +30,6 @@ struct UiAction {
     SET_CHGLIMIT,
     SET_CHGSPEED,
     SET_AOD_MODE,
-    SET_AOD_IDLE,
     SET_AOD_NIGHT,
     SET_CHOREO,
     SET_MIC_GAIN,

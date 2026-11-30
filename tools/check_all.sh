@@ -116,5 +116,34 @@ fi
 PASS=$((PASS + 1))
 echo "PASS: naked 368"
 
+# 分层依赖检查：model/ 禁引硬件/UI/网络/Arduino，hw/ 禁引 UI/网络/应用层。
+LAYER_BAD=$( {
+  grep -rnE '^#include[[:space:]]+["<](hw/|ui/|net/|app/|Arduino\.h|Arduino_GFX)' src/model --include='*.cpp' --include='*.h' || true
+  grep -rnE '^#include[[:space:]]+["<](ui/|net/|app/)' src/hw --include='*.cpp' --include='*.h' || true
+} )
+TOTAL=$((TOTAL + 1))
+if [ -n "$LAYER_BAD" ]; then
+  echo "FAIL: layering violation"
+  echo "$LAYER_BAD"
+  echo "FAIL $PASS/$TOTAL"
+  exit 1
+fi
+PASS=$((PASS + 1))
+echo "PASS: layering"
+
+# src/app/ 单文件行数红线（<= 500 行）；既有历史大文件仅打印提醒。
+if [ -d src/app ]; then
+  APP_BIG=$(wc -l src/app/*.cpp src/app/*.h 2>/dev/null | awk '$1 > 500 && $2 != "total" { print $0 }' || true)
+  TOTAL=$((TOTAL + 1))
+  if [ -n "$APP_BIG" ]; then
+    echo "FAIL: src/app/ file exceeds 500 lines"
+    echo "$APP_BIG"
+    echo "FAIL $PASS/$TOTAL"
+    exit 1
+  fi
+  PASS=$((PASS + 1))
+  echo "PASS: app size"
+fi
+
 BASELINE_N=$(wc -l < tools/sim/baseline.txt | tr -d ' ')
 echo "PASS $PASS/$TOTAL · proto $PROTO_N · battery $BATTERY_N · aod $AOD_N · settings $SETTINGS_N · geom $GEOM_N · easing $EASING_N · policy $POLICY_N · motion $MOTION_N · junit $JUNIT_N · baseline $BASELINE_N/$BASELINE_N"
