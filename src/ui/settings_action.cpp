@@ -26,8 +26,9 @@ constexpr ActionKeyMap kActionMap[] = {
   { UiAction::SET_AOD_MODE,  "aod" },
   { UiAction::SET_AOD_NIGHT, "aod_night" },
   { UiAction::SET_MIC_GAIN,  "mic_gain" },
-  { UiAction::SET_THEME,     "theme" },
-  { UiAction::SET_PET,       "pet" },
+  { UiAction::SET_THEME,        "theme" },
+  { UiAction::SET_CLAUDE_LIGHT, "cl_light" },
+  { UiAction::SET_PET,          "pet" },
 };
 
 }  // namespace

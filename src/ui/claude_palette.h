@@ -74,8 +74,10 @@ constexpr Palette kCarbon = build(0x141413, 0xF3EEE4, 0xD77757, 0xE58F6E, 0xE0A3
 constexpr Palette kPaper = build(0xFAF9F5, 0x1C1B19, 0xD77757, 0xA84A27, 0xA9641A, 0xB33128,
                                  0x2E6B4E, 0x1C1B19, 0xF7F4EC, 0xB9B2A4, 0x3A362E, 0xE4DDD0, 540);
 
-// 设备侧当前生效的色板。P1 阶段恒为炭黑；引入日间模式时改这里。
-inline const Palette& T() { return kCarbon; }
+// 设备侧当前生效的色板：默认炭黑（kCarbon），开启浅色开关时切暖纸（kPaper）。
+bool isLight();
+void setLight(bool light);
+inline const Palette& T() { return isLight() ? kPaper : kCarbon; }
 
 }  // namespace claude
 }  // namespace ui

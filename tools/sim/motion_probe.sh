@@ -60,6 +60,7 @@ clang++ -std=c++17 -O2 -funsigned-char ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} \
   "$ROOT/src/ui/page_chat.cpp" \
   "$ROOT/src/ui/nav.cpp" \
   "$ROOT/src/ui/transition.cpp" \
+  "$ROOT/src/ui/themes/"*/*.cpp \
   "$BUILD_DIR/motion_probe.o" \
   -lz \
   -o "$BUILD_DIR/motion_probe"

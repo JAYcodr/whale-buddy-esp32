@@ -36,6 +36,7 @@ struct NovaSettings {
   uint8_t      aodNightCap   = 1;                    // 0=一档 1=两档 2=跟随用户
   uint8_t      micGainDb     = 24;                   // 18 / 24 / 30 / 36 / 42
   uint8_t      uiTheme       = 2;                    // 0=深海原版 1=深蓝潮汐 2=值班簿（默认，NVS key "theme"）
+  bool         claudeLight   = false;                // 值班簿浅色（暖纸 kPaper）
   uint8_t      petKind       = 0;                    // 0=诺瓦 1=Clawd（NVS key "pet"）
   char         brokerHost[40] = "192.168.31.15";
   uint16_t     brokerPort    = 1883;
@@ -93,6 +94,7 @@ constexpr SettingDef kSettings[] = {
   { "aod_night", SettingKind::U8,     1,   0, 2,   nullptr,        0, offsetof(NovaSettings, aodNightCap),   false },
   { "mic_gain",  SettingKind::CHOICE, 24,  0, 0,   kChoiceMicGain, 5, offsetof(NovaSettings, micGainDb),     false },
   { "theme",     SettingKind::CHOICE, 2,   0, 0,   kChoiceTheme,   3, offsetof(NovaSettings, uiTheme),       false },
+  { "cl_light",  SettingKind::BOOL,   0,   0, 0,   nullptr,        0, offsetof(NovaSettings, claudeLight),   false },
   { "pet",       SettingKind::CHOICE, 0,   0, 0,   kChoicePet,     2, offsetof(NovaSettings, petKind),       true  },
 };
 

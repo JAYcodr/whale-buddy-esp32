@@ -120,6 +120,7 @@ void handleSettingApplied(ActionCtx& ctx, const UiAction& act) {
       playPetSfx(SfxKind::SETTING_OK, ctx.cfg.soundPct);
       break;
     case UiAction::SET_THEME:
+    case UiAction::SET_CLAUDE_LIGHT:
       ctx.nav.applyTheme((ui::UiTheme)settingsGet().uiTheme, ctx.nowMs);
       if (ctx.st.dockExpanded) {
         novaStateWithLock([](NovaState& s) { s.dockExpanded = false; });

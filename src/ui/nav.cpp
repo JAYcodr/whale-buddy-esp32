@@ -68,6 +68,7 @@ bool UiNav::switchPage(UiPage next, uint32_t nowMs) {
 
 void UiNav::applyTheme(ui::UiTheme theme, uint32_t nowMs) {
   (void)nowMs;
+  ui::claude::setLight(settingsGet().claudeLight);
   ui::setActiveTheme(theme);
   for (const UiPageOps& ops : kPageRegistry) {
     if (ops.onThemeChange) ops.onThemeChange();

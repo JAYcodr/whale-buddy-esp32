@@ -19,6 +19,7 @@ enum RowId : uint8_t {
   R_GRP_DEV,     R_REPROV, R_RESET,
   R_THEME,       // 界面风格：放在屏幕组首位（见 kRows），枚举值追加在末尾以保持既有 id 稳定
   R_PET,         // 桌面宠物：诺瓦 / Clawd（见 kRows），追加在末尾保持既有 RowId 不变
+  R_CL_LIGHT,    // 值班簿浅色模式开关（追加在末尾保持既有 RowId 不变）
   R_ROW_COUNT
 };
 
@@ -87,6 +88,7 @@ struct RowDef {
 constexpr RowDef kRows[] = {
   { RK_GROUP,  R_GRP_SCR,   "屏幕",           0 },
   { RK_CHOICE, R_THEME,     "界面风格",       SET_THEME },
+  { RK_TOGGLE, R_CL_LIGHT,  "值班簿浅色",     0 },
   { RK_SLIDER, R_BRIGHT,    "亮度",           0 },
   { RK_CHOICE, R_SLEEP,     "亮屏时间",       SET_SLEEP },
 
@@ -140,6 +142,7 @@ inline uint16_t rowValue(const NovaSettings& cfg, uint8_t id) {
     case R_PWR:       return (uint16_t)cfg.powerProfile;
     case R_CHOREO:    return cfg.choreoEnabled ? 1 : 0;
     case R_THEME:     return cfg.uiTheme;
+    case R_CL_LIGHT:  return cfg.claudeLight ? 1 : 0;
     case R_PET:       return cfg.petKind;
     default:          return 0;
   }

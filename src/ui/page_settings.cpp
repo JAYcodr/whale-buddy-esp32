@@ -143,6 +143,7 @@ UiAction::Kind rowActionKind(uint8_t id) {
     case R_PWR:       return UiAction::SET_POWER;
     case R_CHOREO:    return UiAction::SET_CHOREO;
     case R_THEME:     return UiAction::SET_THEME;
+    case R_CL_LIGHT:  return UiAction::SET_CLAUDE_LIGHT;
     case R_PET:       return UiAction::SET_PET;
     case R_TEST:      return UiAction::TEST_SOUND;
     case R_REPROV:    return UiAction::REPROVISION;

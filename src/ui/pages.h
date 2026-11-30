@@ -33,7 +33,8 @@ struct UiAction {
     SET_AOD_NIGHT,
     SET_CHOREO,
     SET_MIC_GAIN,
-    SET_THEME,     // 界面风格：深海原版 / 深蓝潮汐
+    SET_THEME,     // 界面风格：深海原版 / 深蓝潮汐 / 值班簿
+    SET_CLAUDE_LIGHT, // 值班簿浅色模式
     SET_PET,       // 桌面宠物：诺瓦 / Clawd
     RESTORE_DEFAULTS,
     TEST_SOUND,
