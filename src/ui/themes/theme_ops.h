@@ -25,6 +25,15 @@ struct SettingsOps {
   void (*drawList)(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, const SettingsDrawCtx& ctx);
 };
 
+struct ChatOps {
+  void     (*draw)(NovaCanvas& c, const NovaState& st);
+  bool     (*isHoldBtn)(int16_t x, int16_t y, const NovaState& st);
+  bool     (*isAnimating)(const NovaState& st);
+  int      (*damage)(const NovaState& st, ui::Rect* out, int maxRects);
+  UiAction (*tap)(int16_t x, int16_t y, const NovaState& st);
+  bool     (*hitRect)(int16_t x, int16_t y, const NovaState& st, ui::Rect* out);
+};
+
 const RankOps& rankOpsOcean();
 const RankOps& rankOpsTide();
 const RankOps& rankOpsClaude();
@@ -32,6 +41,10 @@ const RankOps& rankOpsClaude();
 const SettingsOps& settingsOpsOcean();
 const SettingsOps& settingsOpsTide();
 const SettingsOps& settingsOpsClaude();
+
+const ChatOps& chatOpsOcean();
+const ChatOps& chatOpsTide();
+const ChatOps& chatOpsClaude();
 
 inline const RankOps& rankOps(UiTheme t) {
   switch (t) {
@@ -46,6 +59,14 @@ inline const SettingsOps& settingsOps(UiTheme t) {
     case UiTheme::TIDE:   return settingsOpsTide();
     case UiTheme::CLAUDE: return settingsOpsClaude();
     default:              return settingsOpsOcean();
+  }
+}
+
+inline const ChatOps& chatOps(UiTheme t) {
+  switch (t) {
+    case UiTheme::TIDE:   return chatOpsTide();
+    case UiTheme::CLAUDE: return chatOpsClaude();
+    default:              return chatOpsOcean();
   }
 }
 

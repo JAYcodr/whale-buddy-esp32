@@ -692,6 +692,12 @@ static void mutateClaudeSettingsBurn(NovaState& st, NovaSettings& cfg) {
   st.burnInStep = 7;          // ox=+2, oy=+1
 }
 
+static void mutateClaudeHomeLight(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTheme(st, cfg);
+  cfg.claudeLight = true;
+  settingsMut().claudeLight = true;
+}
+
 static void mutateClaudeChat(NovaState& st, NovaSettings& cfg) {
   mutateClaudeTheme(st, cfg);
   seedDesignChat(st);
@@ -1077,6 +1083,7 @@ int main(int argc, char** argv) {
     { "claude_settings_theme", UiPage::SETTINGS, false, 0, 6500, mutateClaudeSettingsTheme, nullptr,
       false, 23 },
     { "claude_settings_burn", UiPage::SETTINGS, false, 0, 6500, mutateClaudeSettingsBurn, nullptr },
+    { "claude_home_light", UiPage::HOME, false, 0, 6500, mutateClaudeHomeLight, nullptr },
   };
 
   for (const auto& cs : cases) {
@@ -1092,6 +1099,7 @@ int main(int argc, char** argv) {
     st.apTtlMs = 8000;
     st.apArrivedMs = 1000;
     if (cs.mutate) cs.mutate(st, cfg);
+    ui::claude::setLight(cfg.claudeLight);
     ui::setActiveTheme((ui::UiTheme)cfg.uiTheme);
     pageSettingsSetTab(cs.settingsTab);
     if (cs.openId)    pageSettingsDebugOpen(cs.openId);

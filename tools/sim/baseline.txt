@@ -70,6 +70,7 @@ page_claude_chat_draft 0f8c8adf
 page_claude_settings 9ff147de
 page_claude_settings_theme 9f7d988a
 page_claude_settings_burn 658e8e6e
+page_claude_home_light eacfaf9c
 page_tokens_local ok
 claude_tokens_damage ok
 claude_tokens_anim ok
