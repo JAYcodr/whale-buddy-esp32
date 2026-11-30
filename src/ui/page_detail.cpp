@@ -283,8 +283,11 @@ void drawDetailClaude(NovaCanvas& c, const NovaState& st) {
   c.fillRect(0, 0, UI_W, UI_H, T.bg);
   cl::topBar(c, st);
 
-  cl::eyebrow(c, "BEAT", "设备心跳", "设置", on ? T.accent : T.warn, !on, ui::fontCjk14(), ox,
-              oy, T.accentInk);
+  char noteBuf[12];
+  if (on) snprintf(noteBuf, sizeof(noteBuf), "%.0f fps", (double)st.fps);
+  else snprintf(noteBuf, sizeof(noteBuf), "离线");
+  cl::eyebrow(c, "BEAT", "设备心跳", noteBuf, on ? T.accent : T.warn, !on, ui::fontCjk14(), ox,
+              oy, on ? T.muted : T.warn);
 
   const int16_t x0 = (int16_t)(cl::X0 + ox);
   const int16_t x1 = (int16_t)(cl::X1 + ox);
@@ -363,6 +366,11 @@ void drawDetailClaude(NovaCanvas& c, const NovaState& st) {
       cl::textRight(c, ui::fontAscii14(), x1, y, e.val, on ? T.muted : T.ghostInk, T.bg);
     }
   }
+
+  // 设置入口放在日志区左下空白（dtRuleB 上方左侧），避开断线时右侧打盹的 Clawd（dtClawdCX=310）。
+  const ui::Rect setBtn{ x0, (int16_t)(cl::dtRuleB - 38 + oy), 108, 30 };
+  cl::ghostBox(c, setBtn.x, setBtn.y, setBtn.w, setBtn.h, T.line2);
+  ui::drawTextCenteredInRect(c, ui::fontCjk14(), setBtn, "系统设置", T.accentInk, T.bg);
 
   // 断线时 Clawd 趴在日志底线（368）上方右半侧打盹，绝不撞下面两行。
   cl::hline(c, x0, (int16_t)(cl::dtRuleB + oy), (int16_t)(cl::X1 - cl::X0), T.line);
@@ -577,7 +585,7 @@ void pageDetailDraw(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg)
 
 UiAction pageDetailTap(int16_t x, int16_t y) {
   if (ui::isClaudeTheme()) {
-    const ui::Rect r{ (int16_t)(cl::X1 - 80), (int16_t)(cl::eyebrowBase - 28), 92, 42 };
+    const ui::Rect r{ (int16_t)(cl::X0 - 4), (int16_t)(cl::dtRuleB - 42), 116, 38 };
     if (r.contains(x, y)) return UiAction{ UiAction::GO_PAGE, (int)UiPage::SETTINGS };
     return UiAction{};
   }
@@ -590,7 +598,7 @@ bool pageDetailHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSett
   if (ui::isClaudeTheme()) {
     const int16_t ox = ui::burnOffsetX(st.burnInStep);
     const int16_t oy = ui::burnOffsetY(st.burnInStep);
-    const ui::Rect r{ (int16_t)(cl::X1 - 64 + ox), (int16_t)(cl::eyebrowBase - 20 + oy), 68, 28 };
+    const ui::Rect r{ (int16_t)(cl::X0 + ox), (int16_t)(cl::dtRuleB - 38 + oy), 108, 30 };
     if (r.contains(x, y)) {
       *out = r;
       return true;

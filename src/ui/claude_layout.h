@@ -45,12 +45,14 @@ constexpr int16_t eyebrowTextX  = 38;
 constexpr int16_t eyebrowSubGap = 7;       // tag 右缘 → 「· 中文」
 
 // ── 页脚 ────────────────────────────────────────────────────────────────
-constexpr int16_t footDotsY     = 433;
+// 实体屏幕四角有大圆角，页脚圆点与签名往内收 16px、上提 2px，避免被硬件圆角裁切。
+constexpr int16_t footInsetX    = 16;
+constexpr int16_t footDotsY     = 431;
 constexpr int16_t footDotH      = 2;
 constexpr int16_t footActiveW   = 19;
 constexpr int16_t footDotW      = 5;
 constexpr int16_t footGap       = 4;
-constexpr int16_t footBase      = 440;
+constexpr int16_t footBase      = 438;
 
 // ── 值班主屏（home.html 的 L 块）────────────────────────────────────────
 constexpr int16_t stageTop      = 76;

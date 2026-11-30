@@ -713,7 +713,7 @@ inline void topBar(NovaCanvas& c, const NovaState& st) {
 inline void footer(NovaCanvas& c, int activeDot, int totalDots, const char* sig,
                    int16_t dx = 0, int16_t dy = 0) {
   const Palette& T = ui::claude::T();
-  int16_t x = (int16_t)(X0 + dx);
+  int16_t x = (int16_t)(X0 + footInsetX + dx);
   for (int i = 0; i < totalDots; i++) {
     const bool on = (i == activeDot);
     const int16_t w = on ? footActiveW : footDotW;
@@ -721,7 +721,8 @@ inline void footer(NovaCanvas& c, int activeDot, int totalDots, const char* sig,
     x = (int16_t)(x + w + footGap);
   }
   if (sig && sig[0]) {
-    textRight(c, fontAscii14(), (int16_t)(X1 + dx), (int16_t)(footBase + dy), sig, T.muted, T.bg);
+    textRight(c, fontAscii14(), (int16_t)(X1 - footInsetX + dx), (int16_t)(footBase + dy),
+              sig, T.muted, T.bg);
   }
 }
 
