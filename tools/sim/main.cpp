@@ -533,6 +533,55 @@ static void seedDesignQuota(NovaState& st) {
   od.bars[0].resetSec = 86400;                   // 已用尽 · 1 天后重置
 }
 
+// 线上常见形态：余额 + 两个双条卡（周/月、5h/周）。它比稿子的「双条 + 单条」高，
+// 是页脚注脚压住「…后重置」的原始形态，专门留一张回归图钉住底部不再重叠。
+static void seedLiveQuota(NovaState& st) {
+  st.nCards = 3;
+  st.quotaRxMs = st.nowMs;
+  st.quotaGen = 0;   // 不触发扫光：这张图要的就是「平时」的样子
+
+
+  QuotaCard& bal = st.cards[0];
+  std::strcpy(bal.id, "ds");
+  std::strcpy(bal.name, "DeepSeek");
+  std::strcpy(bal.kind, "bal");
+  bal.val = 67.12;
+  std::strcpy(bal.cur, "CNY");
+  bal.ageSec = 0;
+  bal.nBars = 0;
+
+  QuotaCard& oc = st.cards[1];
+  std::strcpy(oc.id, "oc");
+  std::strcpy(oc.name, "OpenCode Go");
+  std::strcpy(oc.kind, "win");
+  oc.ageSec = 0;
+  oc.nBars = 2;
+  oc.bars[0].pct = 5;
+  std::strcpy(oc.bars[0].tag, "w");
+  oc.bars[0].resetSec = 6 * 86400 + 9 * 3600;    // 6d9h 后重置
+  oc.bars[1].pct = 92;
+  std::strcpy(oc.bars[1].tag, "m");
+  oc.bars[1].resetSec = 6 * 86400 + 10 * 3600;   // 6d10h 后重置
+
+  QuotaCard& od = st.cards[2];
+  std::strcpy(od.id, "od");
+  std::strcpy(od.name, "OpenDesign");
+  std::strcpy(od.kind, "win");
+  od.ageSec = 0;
+  od.nBars = 2;
+  od.bars[0].pct = 3;
+  std::strcpy(od.bars[0].tag, "5h");
+  od.bars[0].resetSec = 3 * 3600 + 36 * 60;      // 3h36m 后重置
+  od.bars[1].pct = 44;
+  std::strcpy(od.bars[1].tag, "w");
+  od.bars[1].resetSec = 4 * 86400 + 9 * 3600;    // 4d9h 后重置
+}
+
+static void mutateClaudeQuotaLive(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTheme(st, cfg);
+  seedLiveQuota(st);
+}
+
 static void mutateClaudeQuota(NovaState& st, NovaSettings& cfg) {
   mutateClaudeTheme(st, cfg);
   seedDesignQuota(st);
@@ -1070,6 +1119,7 @@ int main(int argc, char** argv) {
     { "claude_quota", UiPage::QUOTA, false, 0, 6500, mutateClaudeQuota, nullptr },
     { "claude_quota_empty", UiPage::QUOTA, false, 0, 6500, mutateClaudeQuotaEmpty, nullptr },
     { "claude_quota_sync", UiPage::QUOTA, false, 0, 6500, mutateClaudeQuotaSweep, nullptr },
+    { "claude_quota_live", UiPage::QUOTA, false, 0, 6500, mutateClaudeQuotaLive, nullptr },
     { "claude_rank", UiPage::RANK, false, 0, 6500, mutateClaudeRank, nullptr },
     { "claude_rank_aes", UiPage::RANK, false, 0, 6500, mutateClaudeRankAes, nullptr },
     { "claude_rank_sel", UiPage::RANK, false, 0, 6500, mutateClaudeRankSel, nullptr },
@@ -2385,8 +2435,11 @@ int main(int argc, char** argv) {
                          (ui::claude::rkCells - 1) * ui::claude::rkCellGap;
     const int lastBarBottom = ui::claude::rkFirstY + (ui::claude::rkRowsMax - 1) * ui::claude::rkRowH +
                               ui::claude::rkBarYOff + ui::claude::rkCellH;
-    const int quoBottom = ui::claude::quoCardTop + ui::claude::quoBalH + ui::claude::quoWinH +
-                          ui::claude::quoWin1H;
+    // 稿子形态（余额 + 双条 + 单条）与线上形态（余额 + 两个双条）都不能越过页脚圆点上沿。
+    const int quoMockBottom = ui::claude::quoCardTop + ui::claude::quoBalH + ui::claude::quoWinH +
+                              ui::claude::quoWin1H;
+    const int quoLiveBottom = ui::claude::quoCardTop + ui::claude::quoBalH +
+                              ui::claude::quoWinH + ui::claude::quoWinH;
     const int dtLastRow = ui::claude::dtLogTop + (ui::claude::dtLogMax - 1) * ui::claude::dtLogStep;
     bool ok = true;
     if (barRight + 8 > ui::claude::rkVendorX) {
@@ -2399,9 +2452,14 @@ int main(int argc, char** argv) {
                   ui::claude::rkRuleBot);
       ok = false;
     }
-    if (quoBottom > ui::claude::quoRuleBot - 8) {
-      std::printf("claude_rank_geom: 3 quota cards end at %d, rule at %d\n", quoBottom,
-                  ui::claude::quoRuleBot);
+    if (quoMockBottom > ui::claude::quoContentBot) {
+      std::printf("claude_rank_geom: quota mock stack ends at %d, wall at %d\n", quoMockBottom,
+                  ui::claude::quoContentBot);
+      ok = false;
+    }
+    if (quoLiveBottom > ui::claude::quoContentBot) {
+      std::printf("claude_rank_geom: quota live stack (bal + 2x win2) ends at %d, wall at %d\n",
+                  quoLiveBottom, ui::claude::quoContentBot);
       ok = false;
     }
     if (dtLastRow + 6 > ui::claude::dtRuleB - 8) {

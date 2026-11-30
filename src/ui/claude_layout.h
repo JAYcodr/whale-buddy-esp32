@@ -85,8 +85,12 @@ constexpr int16_t foldBase      = 404;
 
 // ── 额度页（pages.html 的 drawQuota / brickBar）──────────────────────────
 // 22 格 × 13px + 21 × 2px 缝 = 328 = X1 - X0：整数像素，零抖动、零粘连。
-// 卡片高度由内容撑开（余额 77 / 双条 135 / 单条 83），全部从 quoCardTop 累加，
-// 最后一张卡落在 quoRuleBot 之前——稿子里三张卡正好收在 377。
+// 卡片高度由内容撑开（余额 77 / 双条 132 / 单条 80），全部从 quoCardTop 累加。
+//
+// 稿子底部那条「点卡刷新 · 余额低于 ￥5 转红 / SYNC 90s」注脚（底线 398、字基线 418）
+// 已整行删除：线上常见形态是「余额 + 两个双条卡」，82 + 77 + 132 + 132 = 423，
+// 注脚必然压住最后一张卡的「…后重置」，而它只是功能说明，卡片才是数据。
+// 现在卡片区一路铺到页脚圆点（431）上方；quoContentBot 是「最后一张卡不许越过」的硬墙。
 constexpr int16_t quoRuleTop    = 78;
 constexpr int16_t quoCardTop    = 82;      // 第一张卡上沿（也等于 78 线下的留白）
 constexpr int16_t quoCardGap    = 11;      // 卡上沿 → 名字基线的垂直距离（再 -12 见 page 内）
@@ -95,17 +99,16 @@ constexpr int16_t quoBalBase    = 69;      // 余额数字基线（cardTop + 69�
 constexpr int16_t quoBalH       = 77;      // 余额卡总高
 constexpr int16_t quoBarTop     = 50;      // 第一条砖槽 y = cardTop + 50
 constexpr int16_t quoBarPitch   = 52;      // 条间距（标签 42 / 砖 50 / 重置 73）
-constexpr int16_t quoWinH       = 135;     // 双条卡总高
-constexpr int16_t quoWin1H      = 83;      // 单条卡总高
+constexpr int16_t quoWinH       = 132;     // 双条卡总高（重置基线 125 + 7px 垫底）
+constexpr int16_t quoWin1H      = 80;      // 单条卡总高（重置基线 73 + 7px 垫底）
 constexpr int16_t quoNaH        = 60;      // 「无数据」卡（稿子没有这个状态，自定）
 constexpr int16_t quoCells      = 22;
 constexpr int16_t quoCellW      = 13;
 constexpr int16_t quoCellGap    = 2;
 constexpr int16_t quoCellH      = 7;
 constexpr int16_t quoBarInset   = 2;       // 砖槽左缘相对 X0 的缩进
-constexpr int16_t quoRuleBot    = 398;
-constexpr int16_t quoFootBase   = 418;
-constexpr int16_t quoFootIndent = 12;      // 页脚注释相对 ⎿ 的缩进
+// 卡片区硬底：余额 + 两个双条卡 = 423，正好在页脚圆点（431）上留 8px。
+constexpr int16_t quoContentBot = (int16_t)(footDotsY - 8);
 
 // ── 榜单页（pages.html 的 drawRank）────────────────────────────────────
 constexpr int16_t rkRuleTop     = 78;

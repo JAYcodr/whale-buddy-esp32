@@ -404,7 +404,6 @@ void drawQuotaClaude(NovaCanvas& c, const NovaState& st) {
   snprintf(noteBuf, sizeof(noteBuf), "%u 张卡", (unsigned)n);
   cl::eyebrow(c, "SPEND", "订阅额度", noteBuf, T.accent, false, ui::fontCjk14(), ox, oy);
   const int16_t x0 = (int16_t)(cl::X0 + ox);
-  const int16_t x1 = (int16_t)(cl::X1 + ox);
   cl::hline(c, x0, (int16_t)(cl::quoRuleTop + oy), (int16_t)(cl::X1 - cl::X0), T.line);
 
   if (n == 0) {
@@ -432,12 +431,8 @@ void drawQuotaClaude(NovaCanvas& c, const NovaState& st) {
     quoDrawCard(c, st, g, i, sweep, ox, oy);
   }
 
-  cl::hline(c, x0, (int16_t)(cl::quoRuleBot + oy), (int16_t)(cl::X1 - cl::X0), T.line);
-  cl::elbow(c, x0, (int16_t)(cl::quoFootBase - 10 + oy), 9, T.muted);
-  ui::drawText(c, ui::fontCjk14(), (int16_t)(x0 + cl::quoFootIndent), (int16_t)(cl::quoFootBase + oy),
-               "点卡刷新 · 余额低于 ￥5 转红", T.muted, T.bg);
-  cl::textRight(c, ui::fontAscii14(), x1, (int16_t)(cl::quoFootBase + oy), "SYNC 90s", T.muted,
-                T.bg);
+  // 底部不再画「点卡刷新 / SYNC」注脚：卡片栈在线上形态下会一直铺到页脚圆点上方，
+  // 注脚那一行必然与最后一张卡的「…后重置」重叠（见 claude_layout.h 的 quoContentBot）。
   cl::footer(c, 2, 6, cl::sigForPet(settingsGet().petKind), ox, oy);
 }
 
