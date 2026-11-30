@@ -11,11 +11,11 @@ enum Mode : uint8_t {
   ALWAYS = 2,   // 插电 + 电池常开
 };
 
-constexpr uint16_t kMinIdleSec  = 30;   // 进入待机的下限，防止设置写坏后秒进
+constexpr uint16_t kMinIdleSec  = 10;   // 进入待机/熄屏的下限，防止设置写坏后秒进
 constexpr uint8_t  kLowBattPct  = 10;   // 电池常开时低于这个就退出并熄屏
 
 // 闲置时长只看端侧输入：触摸 / 按键。**不看宿主的运行会话**——
-// 一个跑五六个小时的任务不该让屏幕亮一整天，到点就该进表盘。
+// 一个跑五六个小时的任务不该让屏幕亮一整天，到点就该进表盘或熄屏。
 inline uint32_t idleSince(uint32_t nowMs, uint32_t lastInputMs) {
   return (nowMs > lastInputMs) ? (nowMs - lastInputMs) : 0;
 }
@@ -25,12 +25,18 @@ inline uint32_t idleMsFor(uint16_t idleSec) {
   return s * 1000u;
 }
 
-// 进入：模式允许 + 供电条件满足 + 屏亮着 + 没翻扣 + 端侧没输入够久。
+// 当前供电与电量下，AOD 开关是否允许接管休眠态（代替直接黑屏）。
+inline bool canUseAod(uint8_t mode, bool usb, uint8_t pct) {
+  if (mode == USB) return usb;
+  if (mode == ALWAYS) return usb || pct > kLowBattPct;
+  return false;
+}
+
+// 进入：AOD 允许 + 屏亮着 + 没翻扣 + 端侧没输入够久。
 // 审批 / 配网是例外（要人看）。**任务是否在跑不参与判定**：长任务照样进表盘。
 inline bool shouldEnter(uint8_t mode, bool usb, bool approval, bool apMode, bool screenOff,
-                        bool dimmed, uint32_t idleMs, uint32_t thresholdMs) {
-  if (mode != USB && mode != ALWAYS) return false;
-  if (mode == USB && !usb) return false;
+                        bool dimmed, uint8_t pct, uint32_t idleMs, uint32_t thresholdMs) {
+  if (!canUseAod(mode, usb, pct)) return false;
   if (approval || apMode || screenOff || dimmed) return false;
   if (thresholdMs < (uint32_t)kMinIdleSec * 1000u) thresholdMs = (uint32_t)kMinIdleSec * 1000u;
   return idleMs >= thresholdMs;
@@ -40,11 +46,19 @@ inline bool shouldEnter(uint8_t mode, bool usb, bool approval, bool apMode, bool
 // 任务开始/结束也不退出：表盘上的状态行会自己更新，屏幕不用整夜亮着。
 inline bool shouldExit(uint8_t mode, bool usb, bool approval, bool apMode, bool screenOff,
                        uint8_t pct) {
-  if (mode != USB && mode != ALWAYS) return true;
-  if (mode == USB && !usb) return true;
+  if (!canUseAod(mode, usb, pct)) return true;
   if (approval || apMode || screenOff) return true;
-  if (!usb && pct <= kLowBattPct) return true;
   return false;
+}
+
+// 电池熄屏：只在未插电且 AOD 不接管时，按同一份亮屏时间阈值熄屏。
+// 插电且 AOD=关 时保持常亮（桌面摆件用法）。
+inline bool shouldScreenOff(uint8_t mode, bool usb, bool approval, bool apMode,
+                            uint8_t pct, uint32_t idleMs, uint32_t thresholdMs) {
+  if (usb || approval || apMode) return false;
+  if (canUseAod(mode, usb, pct)) return false;
+  if (thresholdMs < (uint32_t)kMinIdleSec * 1000u) thresholdMs = (uint32_t)kMinIdleSec * 1000u;
+  return idleMs >= thresholdMs;
 }
 
 inline bool isNight(uint8_t hour) { return hour >= 23 || hour < 7; }

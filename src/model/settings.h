@@ -28,15 +28,15 @@ struct NovaSettings {
   bool         ttsEnabled    = true;
   bool         quietHours    = true;
   bool         choreoEnabled = true;
-  uint16_t     batSleepSec   = 30;
+  uint16_t     batSleepSec   = 30;                   // 统一亮屏时间（秒）：到点进 AOD 或电池熄屏
   uint8_t      chargeLimitPct = 90;                  // 80 / 90 / 100
   ChargeSpeed  chargeSpeed    = ChargeSpeed::AUTO;   // 温和 / 自动 / 快速
-  // AOD（熄屏显示）—— 默认只在插电时出现，电池仍按 batSleepSec 熄屏。
+  // AOD（熄屏显示）—— 只做开关（关 / 仅插电 / 常开），超时统一由 batSleepSec 控制。
   uint8_t      aodMode       = aod::USB;             // 关 / 仅插电 / 常开
-  uint16_t     aodIdleSec    = 120;                  // 60 / 120 / 300
   uint8_t      aodNightCap   = 1;                    // 0=一档 1=两档 2=跟随用户
   uint8_t      micGainDb     = 24;                   // 18 / 24 / 30 / 36 / 42
   uint8_t      uiTheme       = 2;                    // 0=深海原版 1=深蓝潮汐 2=值班簿（默认，NVS key "theme"）
+  bool         claudeLight   = false;                // 值班簿浅色（暖纸 kPaper）
   uint8_t      petKind       = 0;                    // 0=诺瓦 1=Clawd（NVS key "pet"）
   char         brokerHost[40] = "192.168.31.15";
   uint16_t     brokerPort    = 1883;
@@ -75,7 +75,6 @@ constexpr uint16_t kChoicePwr[]      = { 0, 1, 2 };
 constexpr uint16_t kChoiceChgLim[]   = { 80, 90, 100 };
 constexpr uint16_t kChoiceChgSpd[]   = { 0, 1, 2 };
 constexpr uint16_t kChoiceAodMode[]  = { 0, 1, 2 };
-constexpr uint16_t kChoiceAodIdle[]  = { 60, 120, 300 };
 constexpr uint16_t kChoiceMicGain[]  = { 18, 24, 30, 36, 42 };
 constexpr uint16_t kChoiceTheme[]    = { 0, 1, 2 };
 constexpr uint16_t kChoicePet[]      = { 0, 1 };
@@ -92,10 +91,10 @@ constexpr SettingDef kSettings[] = {
   { "chg_lim",   SettingKind::CHOICE, 90,  0, 0,   kChoiceChgLim,  3, offsetof(NovaSettings, chargeLimitPct), false },
   { "chg_spd",   SettingKind::CHOICE, 1,   0, 0,   kChoiceChgSpd,  3, offsetof(NovaSettings, chargeSpeed),    false },
   { "aod",       SettingKind::CHOICE, 1,   0, 0,   kChoiceAodMode, 3, offsetof(NovaSettings, aodMode),        false },
-  { "aod_idle",  SettingKind::U16,    120, 0, 0,   kChoiceAodIdle, 3, offsetof(NovaSettings, aodIdleSec),     false },
   { "aod_night", SettingKind::U8,     1,   0, 2,   nullptr,        0, offsetof(NovaSettings, aodNightCap),   false },
   { "mic_gain",  SettingKind::CHOICE, 24,  0, 0,   kChoiceMicGain, 5, offsetof(NovaSettings, micGainDb),     false },
   { "theme",     SettingKind::CHOICE, 2,   0, 0,   kChoiceTheme,   3, offsetof(NovaSettings, uiTheme),       false },
+  { "cl_light",  SettingKind::BOOL,   0,   0, 0,   nullptr,        0, offsetof(NovaSettings, claudeLight),   false },
   { "pet",       SettingKind::CHOICE, 0,   0, 0,   kChoicePet,     2, offsetof(NovaSettings, petKind),       true  },
 };
 

@@ -14,6 +14,29 @@ extern const AaFont g_fontDin92;
 namespace ui {
 
 static UiTheme s_activeTheme = UiTheme::OCEAN;
+static bool    s_claudeLight = false;
+
+namespace claude {
+bool isLight() { return s_claudeLight; }
+void setLight(bool light) { s_claudeLight = light; }
+}  // namespace claude
+
+static constexpr ThemeSpec kClaudePaperSpec = {
+  UiTheme::CLAUDE,
+  "值班簿",
+  46,
+  0,
+  false,
+  { 0, 92,  UI_W, 74 },
+  { 0, 382, UI_W, 36 },
+  claude::kPaper.bg,
+  claude::kPaper.bg,
+  claude::kPaper.bg,
+  claude::kPaper.bg,
+  claude::kPaper.ink,
+  claude::kPaper.dim,
+  claude::kPaper.line,
+};
 
 static constexpr ThemeSpec kThemeSpecs[3] = {
   {
@@ -78,6 +101,7 @@ void setActiveTheme(UiTheme t) {
                                          : UiTheme::OCEAN;
 }
 const ThemeSpec& themeSpecFor(UiTheme t) {
+  if (t == UiTheme::CLAUDE && s_claudeLight) return kClaudePaperSpec;
   return kThemeSpecs[(t == UiTheme::TIDE) ? 1 : (t == UiTheme::CLAUDE) ? 2 : 0];
 }
 

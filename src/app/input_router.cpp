@@ -1,0 +1,366 @@
+#include "app/input_router.h"
+
+#include "app/action_dispatch.h"
+#include "app/pet_runtime.h"
+#include "app/power_fsm.h"
+#include "app/render_loop.h"
+#include "app/serial_cmd.h"
+#include "audio/sfx.h"
+#include "hw/audio.h"
+#include "hw/hw.h"
+#include "model/gesture_injector.h"
+#include "model/settings.h"
+#include "model/state.h"
+#include "ui/nav.h"
+#include "ui/pages.h"
+
+namespace app {
+
+namespace {
+
+inline void playPetSfx(SfxKind kind, uint8_t volPct) {
+  sfxPlayPet(kind, volPct, activeAudioPet());
+}
+
+void wakeScreen(PowerFsm& pwr, RenderLoop& rl, uint32_t nowMs, uint32_t& lastInteractMs) {
+  lastInteractMs = nowMs;
+  if (pwr.screenOff) {
+    hwDisplaySleep(false);
+    pwr.screenOff = false;
+    pwr.bright.invalidate();
+    rl.needFull = true;
+  }
+  if (pwr.dimmedForNap) {
+    pwr.dimmedForNap = false;
+    pwr.bright.invalidate();
+    rl.needFull = true;
+  }
+}
+
+bool pollNextInput(uint32_t nowMs, InputEvent* out) {
+  if (hwBusPollInput(out)) return true;
+  diag::InjTouchEvent inj{};
+  if (g_gestureInj.poll(nowMs, &inj)) {
+    out->type = (inj.type == diag::InjEvtType::TOUCH_DOWN)
+                  ? InputEvtType::TOUCH_DOWN
+                  : (inj.type == diag::InjEvtType::TOUCH_MOVE ? InputEvtType::TOUCH_MOVE
+                                                              : InputEvtType::TOUCH_UP);
+    out->x = inj.x;
+    out->y = inj.y;
+    out->tsMs = inj.tsMs;
+    return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot& snap,
+                       uint32_t& lastInteractMs) {
+  const uint32_t nowMs = ctx.nowMs;
+  NovaState& st = ctx.st;
+  const NovaSettings& cfg = ctx.cfg;
+  PowerFsm& pwr = ctx.pwr;
+  RenderLoop& rl = ctx.rl;
+  UiNav& nav = ctx.nav;
+
+  if (g_pendingInteract) {
+    g_pendingInteract = false;
+    lastInteractMs = nowMs;
+  }
+
+  if (g_pendingTap) {
+    const int16_t tx = g_pendingTapX;
+    const int16_t ty = g_pendingTapY;
+    g_pendingTap = false;
+    lastInteractMs = nowMs;
+    if (pwr.aodActive || pwr.aodFade == AodFade::ENTER_DIM) {
+      pwr.beginAodExit(nowMs, cfg, true, false, rl.needFull);
+    } else {
+      const UiAction act = nav.onTap(tx, ty, st, cfg);
+      if (act.kind != UiAction::NONE) handleAction(ctx, act);
+      else rl.needFull = true;
+    }
+  }
+
+  if (g_pendingTransPage >= 0) {
+    const UiPage targetP = (UiPage)g_pendingTransPage;
+    const int slideDir = (int)g_pendingTransDir;
+    g_pendingTransPage = -1;
+    g_pendingTransDir = 0;
+    lastInteractMs = nowMs;
+    if (pwr.aodActive || pwr.aodFade == AodFade::ENTER_DIM) {
+      pwr.beginAodExit(nowMs, cfg, true, true, rl.needFull);
+    }
+    wakeScreen(pwr, rl, nowMs, lastInteractMs);
+    handleAction(ctx, UiAction{ UiAction::GO_PAGE, (int)targetP }, slideDir);
+  }
+
+  InputEvent ev;
+  while (pollNextInput(nowMs, &ev)) {
+    if (ev.type == InputEvtType::TOUCH_DOWN) {
+      if (pwr.screenOff) {
+        wakeScreen(pwr, rl, nowMs, lastInteractMs);
+        tpActive = false;
+        continue;
+      }
+      hwAudioPaPrime();
+      if (pwr.aodActive || pwr.aodFade == AodFade::ENTER_DIM) {
+        pwr.beginAodExit(nowMs, cfg, true, false, rl.needFull);
+        pwr.swallowTap = true;
+      }
+      wakeScreen(pwr, rl, nowMs, lastInteractMs);
+      tpActive = true;
+      tpDraggedV = false;
+      settingsGrab = false;
+      tpStartX = ev.x;
+      tpStartY = ev.y;
+      tpLastY  = ev.y;
+      if (!st.approvalActive && nav.currentPage() == UiPage::RANK) {
+        pageRankTouchDown(ev.y, ev.tsMs);
+      }
+      if (!st.approvalActive && nav.currentPage() == UiPage::SETTINGS) {
+        settingsGrab = pageSettingsTouchDown(ev.x, ev.y, ev.tsMs);
+        if (settingsGrab) rl.needSettingsList = true;
+      }
+      if (!st.approvalActive && nav.currentPage() == UiPage::CHAT &&
+          !pwr.swallowTap && pageChatIsHoldBtn(ev.x, ev.y, st)) {
+        rl.cancelPress();
+        if (pageChatCanStartHold(st)) {
+          const uint8_t g = settingsGet().micGainDb ? settingsGet().micGainDb : 24;
+          if (hwAudioRecStart(g)) {
+            chatHoldActive = true;
+            const HwRecSnapshot startedRec = hwAudioRecSnapshot();
+            novaStateWithLock([&](NovaState& s) {
+              s.recState = 1;
+              s.recClipId = startedRec.clipId;
+              s.recWaitStartMs = 0;
+              s.recLevel = 0;
+              s.recDurMs = 0;
+              s.recGainDb = g;
+              s.recErr[0] = '\0';
+              s.boardHoldCancel = false;
+              s.chatDraftActive = false;
+              s.chatDraftText[0] = '\0';
+              s.chatDraftTruncated = false;
+              s.recGen++;
+              s.chatGen++;
+            });
+            novaStateRead(&st);
+            rl.needFull = true;
+          }
+        }
+        continue;
+      }
+      ui::Rect hitRect{ 0, 0, 0, 0 };
+      if (!pwr.swallowTap && !pwr.dimmedForNap && canvas &&
+          nav.pressedRect(ev.x, ev.y, st, cfg, &hitRect)) {
+        rl.startPressIn(canvas, hitRect, nowMs);
+      } else if (rl.pressPhase == PressPhase::FADE_IN || rl.pressPhase == PressPhase::HELD) {
+        rl.cancelPress();
+      }
+    } else if (ev.type == InputEvtType::TOUCH_MOVE && tpActive) {
+      wakeScreen(pwr, rl, nowMs, lastInteractMs);
+      if (chatHoldActive) {
+        const bool wantCancel = (tpStartY - ev.y) > 55;
+        if (wantCancel != st.boardHoldCancel) {
+          novaStateWithLock([&](NovaState& s) { s.boardHoldCancel = wantCancel; });
+          st.boardHoldCancel = wantCancel;
+          rl.needFull = true;
+        }
+        tpLastY = ev.y;
+        continue;
+      }
+      const int16_t adx = ev.x > tpStartX ? (ev.x - tpStartX) : (tpStartX - ev.x);
+      const int16_t ady = ev.y > tpStartY ? (ev.y - tpStartY) : (tpStartY - ev.y);
+      if ((rl.pressPhase == PressPhase::FADE_IN || rl.pressPhase == PressPhase::HELD) &&
+          (adx >= 12 || ady >= 12)) {
+        rl.startPressOut(nowMs);
+      }
+      if (!st.approvalActive && nav.currentPage() == UiPage::RANK) {
+        if (!tpDraggedV && ady >= 12 && ady > adx) tpDraggedV = true;
+        if (tpDraggedV && pageRankTouchMove(ev.y, ev.tsMs, st.nRows)) rl.needRankList = true;
+      }
+      if (!st.approvalActive && nav.currentPage() == UiPage::SETTINGS) {
+        if (settingsGrab) {
+          if (pageSettingsTouchMove(ev.x, ev.y, ev.tsMs)) rl.needSettingsList = true;
+        } else {
+          if (!tpDraggedV && ady >= 8 && ady > adx) {
+            tpDraggedV = true;
+            if (rl.pressPhase != PressPhase::NONE) {
+              rl.cancelPress();
+              rl.needSettingsList = true;
+            }
+          }
+          if (tpDraggedV && pageSettingsScrollTouchMove(ev.y, ev.tsMs)) rl.needSettingsList = true;
+        }
+      }
+      if (!st.approvalActive && nav.currentPage() == UiPage::CHAT &&
+          tpStartY >= 90 && tpStartY < (st.chatDraftActive ? 200 : 332)) {
+        if (!tpDraggedV && ady >= 10 && ady > adx) {
+          tpDraggedV = true;
+          rl.cancelPress();
+        }
+        if (tpDraggedV && pageChatScrollTouchMove(ev.y, ev.tsMs, st)) rl.needFull = true;
+      }
+      tpLastY = ev.y;
+    } else if (ev.type == InputEvtType::TOUCH_UP && tpActive) {
+      tpActive = false;
+      wakeScreen(pwr, rl, nowMs, lastInteractMs);
+      if (pwr.swallowTap) {
+        pwr.swallowTap = false;
+        rl.cancelPress();
+        continue;
+      }
+      if (chatHoldActive) {
+        chatHoldActive = false;
+        const HwRecSnapshot curRec = hwAudioRecSnapshot();
+        const bool cancelled = st.boardHoldCancel;
+        novaStateWithLock([](NovaState& s) { s.boardHoldCancel = false; });
+        if (curRec.recording) {
+          if (cancelled) {
+            hwAudioRecCancel();
+            novaStateWithLock([&](NovaState& s) {
+              s.recState = 0;
+              novaSafeUtf8Copy(s.boardToast, sizeof(s.boardToast), "已取消");
+              s.boardToastStartMs = nowMs;
+              s.recGen++;
+              s.boardGen++;
+            });
+          } else if (curRec.durMs < 350u) {
+            hwAudioRecCancel();
+            novaStateWithLock([&](NovaState& s) {
+              s.recState = 0;
+              novaSafeUtf8Copy(s.boardToast, sizeof(s.boardToast), "说得太短了");
+              s.boardToastStartMs = nowMs;
+              s.recGen++;
+              s.boardGen++;
+            });
+            playPetSfx(SfxKind::DENY, cfg.soundPct);
+          } else {
+            hwAudioRecStop();
+          }
+        }
+        novaStateRead(&st);
+        rl.needFull = true;
+        continue;
+      }
+      if (settingsGrab) {
+        rl.cancelPress();
+        settingsGrab = false;
+        if (!st.approvalActive && nav.currentPage() == UiPage::SETTINGS) {
+          const UiAction up = pageSettingsTouchUp(ev.tsMs);
+          if (up.kind != UiAction::NONE) handleAction(ctx, up);
+        } else {
+          pageSettingsCancelDrag();
+        }
+        rl.needSettingsList = true;
+        continue;
+      }
+      if (tpDraggedV) {
+        tpDraggedV = false;
+        if (!st.approvalActive && nav.currentPage() == UiPage::SETTINGS) {
+          rl.cancelPress();
+          pageSettingsScrollTouchUp(ev.tsMs);
+          if (!pageSettingsIsAnimating()) rl.needSettingsList = true;
+        } else {
+          rl.startPressOut(nowMs);
+        }
+        if (!st.approvalActive && nav.currentPage() == UiPage::RANK) {
+          pageRankTouchUp(ev.tsMs, st.nRows);
+          if (!pageRankIsFlinging()) rl.needFull = true;
+        }
+        if (!st.approvalActive && nav.currentPage() == UiPage::CHAT) {
+          pageChatScrollTouchUp(ev.tsMs, st);
+          if (!pageChatIsFlinging()) rl.needFull = true;
+        }
+        continue;
+      }
+      if (!st.approvalActive && nav.currentPage() == UiPage::RANK) pageRankTouchUp(ev.tsMs, st.nRows);
+      if (!st.approvalActive && nav.currentPage() == UiPage::SETTINGS) pageSettingsScrollCancel();
+      if (!st.approvalActive && nav.currentPage() == UiPage::CHAT) pageChatScrollCancel();
+
+      const int16_t dx = ev.x - tpStartX;
+      const int16_t dy = ev.y - tpStartY;
+      const int16_t adx = dx < 0 ? -dx : dx;
+      const int16_t ady = dy < 0 ? -dy : dy;
+      const UiPage prevPage = nav.currentPage();
+      const bool blockSwipe = st.approvalActive || (prevPage == UiPage::CHAT && st.recState == 1);
+      UiAction act = blockSwipe ? UiAction{} : nav.onSwipe(dx, dy);
+      if (act.kind != UiAction::NONE) {
+        const int slideDir = (prevPage == UiPage::SETTINGS && dy >= 60 && dy > adx)
+                                 ? 0
+                                 : (dx < 0 ? 1 : -1);
+        handleAction(ctx, act, slideDir, (int)prevPage);
+        if (rl.needFull) rl.cancelPress();
+      } else if (!(prevPage == UiPage::SETTINGS && (adx >= 16 || ady >= 16))) {
+        act = nav.onTap(ev.x, ev.y, st, cfg);
+        handleAction(ctx, act);
+        if (rl.needFull || (nav.currentPage() == UiPage::SETTINGS && pageSettingsIsScrolling())) {
+          rl.cancelPress();
+        } else {
+          rl.startPressOut(nowMs);
+        }
+      } else {
+        rl.startPressOut(nowMs);
+      }
+    } else if (ev.type == InputEvtType::KEY1_DOWN) {
+      hwAudioPaPrime();
+      if (pwr.aodActive || pwr.aodFade == AodFade::ENTER_DIM) {
+        pwr.beginAodExit(nowMs, cfg, true, false, rl.needFull);
+      }
+      wakeScreen(pwr, rl, nowMs, lastInteractMs);
+      key1DownAt = nowMs;
+      key1LongFired = false;
+    } else if (ev.type == InputEvtType::KEY1_UP) {
+      if (!key1LongFired && key1DownAt != 0) {
+        const UiPage prev = nav.currentPage();
+        nav.goHome(cfg.homePage, nowMs);
+        const UiPage next = nav.currentPage();
+        if (prev == UiPage::SETTINGS && next != UiPage::SETTINGS) settingsGrab = false;
+        if (prev == UiPage::HOME && next != UiPage::HOME && st.dockExpanded) {
+          novaStateWithLock([](NovaState& s) { s.dockExpanded = false; });
+          st.dockExpanded = false;
+        }
+        playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
+        if (next != prev && ctx.playTransition) {
+          const TransKind kind = (uiPageRingIndex(next) > uiPageRingIndex(prev))
+                                   ? TransKind::SLIDE_LEFT
+                                   : TransKind::SLIDE_RIGHT;
+          TransPillOpts pillOpts;
+          ctx.playTransition(ctx.transCtx, kind, 180,
+                             makeSlidePillOpts(prev, next, st.burnInStep, &pillOpts));
+        }
+      }
+      key1DownAt = 0;
+    } else if (ev.type == InputEvtType::AXP_SHORT) {
+      if (pwr.aodActive || pwr.aodFade == AodFade::ENTER_DIM) {
+        pwr.beginAodExit(nowMs, cfg, true, false, rl.needFull);
+      } else if (pwr.screenOff) {
+        wakeScreen(pwr, rl, nowMs, lastInteractMs);
+      } else {
+        hwDisplaySleep(true);
+        pwr.screenOff = true;
+        pwr.aodFade = AodFade::NONE;
+      }
+    }
+  }
+
+  if (snap.key1Down && key1DownAt != 0 && !key1LongFired && (nowMs - key1DownAt >= kKey1LongMs)) {
+    key1LongFired = true;
+    if (nav.currentPage() != UiPage::SETTINGS) {
+      const UiPage prev = nav.currentPage();
+      nav.switchPage(UiPage::SETTINGS, nowMs);
+      if (prev == UiPage::HOME && st.dockExpanded) {
+        novaStateWithLock([](NovaState& s) { s.dockExpanded = false; });
+        st.dockExpanded = false;
+      }
+      playPetSfx(SfxKind::NEW_EVENT, cfg.soundPct);
+      if (ctx.playTransition) ctx.playTransition(ctx.transCtx, TransKind::SHEET_UP, 220, nullptr);
+    } else {
+      playPetSfx(SfxKind::NEW_EVENT, cfg.soundPct);
+    }
+  }
+}
+
+}  // namespace app
