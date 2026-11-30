@@ -399,7 +399,6 @@ int main() {
     NovaState st;
     novaStateRead(&st);
     CHECK(st.recGainDb == 24);
-    CHECK(st.nChatMsgs == 0);
     CHECK(!st.chatDraftActive);
 
     // 7a. ASR 成功（先验证未录音/旧编号会被丢弃）
@@ -472,25 +471,19 @@ int main() {
     CHECK(st.recState == 5);
     CHECK(std::strcmp(st.recErr, "识别超时") == 0);
 
-    // 7c. Reply 成功 + 队列左移（超过 MAX_CHAT_MSGS = 8）
+    // 7c. Reply 成功：落回复卡与播报文本（历史缓冲已删，只留「最近一条」）
     novaStateWithLock([](NovaState& s) {
       s.recState = 0;
       s.chatWaitingReply = true;
-      for (int i = 0; i < MAX_CHAT_MSGS; i++) {
-        char msg[24];
-        std::snprintf(msg, sizeof(msg), "msg-%d", i);
-        novaChatAppend(s, (i % 2) == 0, (uint16_t)(i + 1), msg);
-      }
     });
     const char* replyOk = "{\"t\":\"reply\",\"id\":99,\"ok\":true,\"text\":\"当前一切正常\"}";
     CHECK(protoApplyMessage("chat", replyOk, std::strlen(replyOk), 4300));
     novaStateRead(&st);
     CHECK(!st.chatWaitingReply);
-    CHECK(st.nChatMsgs == MAX_CHAT_MSGS);
-    CHECK(std::strcmp(st.chatMsgs[0].text, "msg-1") == 0);
-    CHECK(!st.chatMsgs[MAX_CHAT_MSGS - 1].isUser);
-    CHECK(st.chatMsgs[MAX_CHAT_MSGS - 1].id == 99);
-    CHECK(std::strcmp(st.chatMsgs[MAX_CHAT_MSGS - 1].text, "当前一切正常") == 0);
+    CHECK(st.chatDelivery.kind == ChatDelivKind::REPLY);
+    CHECK(st.chatDelivery.id == 99);
+    CHECK(std::strcmp(st.chatDelivery.text, "当前一切正常") == 0);
+    CHECK(std::strcmp(st.lastSayText, "当前一切正常") == 0);
     CHECK(st.recErr[0] == '\0');
 
     // 7d. Reply 失败
@@ -518,12 +511,97 @@ int main() {
     CHECK(std::strstr(chatBuf, "\\\"quote\\\"") != nullptr);
     CHECK(protoBuildChatTts(chatBuf, 12, tricky) == 0);
 
-    // 159-byte UTF-8 text fits within NetTxMsg::payload[448].
-    char maxText[160];
-    std::memset(maxText, 'a', 159);
-    maxText[159] = '\0';
-    CHECK(protoBuildChatSend(chatBuf, 448, 65535, maxText) > 0);
-    CHECK(protoBuildChatTts(chatBuf, 448, maxText) > 0);
+    // 300 字节正文 + 47 字节会话 id 仍要装进 NetTxMsg::payload[448]。
+    char maxText[NOVA_CHAT_TEXT_MAX + 1];
+    std::memset(maxText, 'a', NOVA_CHAT_TEXT_MAX);
+    maxText[NOVA_CHAT_TEXT_MAX] = '\0';
+    char longTarget[48];
+    std::memset(longTarget, 't', 47);
+    longTarget[47] = '\0';
+    size_t budgetLen = protoBuildChatSend(chatBuf, sizeof(chatBuf), 65535, maxText, longTarget, "steer");
+    CHECK(budgetLen > 0 && budgetLen < sizeof(chatBuf));
+    CHECK(protoBuildChatSend(chatBuf, sizeof(chatBuf), 65535, maxText) > 0);
+
+    // 301 字节整条拒绝：发送层不许靠 JSON 装不下来的方式「意外」丢消息。
+    char overText[NOVA_CHAT_TEXT_MAX + 2];
+    std::memset(overText, 'a', NOVA_CHAT_TEXT_MAX + 1);
+    overText[NOVA_CHAT_TEXT_MAX + 1] = '\0';
+    CHECK(protoBuildChatSend(chatBuf, sizeof(chatBuf), 1, overText) == 0);
+
+    // 320 字节回复要能进播报缓冲并构造出 chat_tts。
+    char maxReply[NOVA_CHAT_REPLY_MAX + 1];
+    std::memset(maxReply, 'a', NOVA_CHAT_REPLY_MAX);
+    maxReply[NOVA_CHAT_REPLY_MAX] = '\0';
+    CHECK(protoBuildChatTts(chatBuf, sizeof(chatBuf), maxReply) > 0);
+
+    char overReply[NOVA_CHAT_REPLY_MAX + 2];
+    std::memset(overReply, 'a', NOVA_CHAT_REPLY_MAX + 1);
+    overReply[NOVA_CHAT_REPLY_MAX + 1] = '\0';
+    CHECK(protoBuildChatTts(chatBuf, sizeof(chatBuf), overReply) == 0);
+  }
+
+  // ── 7f. 长文本：草稿完整保留到 100 汉字，超限只截不丢并留下可见标记 ──
+  {
+    novaStateInit("testdev", "0.5.0");
+    NovaState st;
+
+    auto armRec = [](uint16_t id) {
+      novaStateWithLock([&](NovaState& s) {
+        s.recState = 4;
+        s.recClipId = id;
+        s.chatDraftActive = false;
+        s.chatDraftText[0] = '\0';
+        s.chatDraftTruncated = false;
+      });
+    };
+    auto applyAsr = [](uint16_t id, const std::string& text, uint32_t now) {
+      std::string js = "{\"t\":\"asr\",\"id\":" + std::to_string(id) +
+                       ",\"ok\":true,\"text\":\"" + text + "\"}";
+      return protoApplyMessage("chat", js.c_str(), js.size(), now);
+    };
+
+    // 7f-1. 60 汉字（180 B）整句落盘：旧缓冲只有 160 B，会砍在第 52 字。
+    armRec(61);
+    std::string sixty;
+    for (int i = 0; i < 60; i++) sixty += "汉";
+    CHECK(applyAsr(61, sixty, 6000));
+    novaStateRead(&st);
+    CHECK(st.chatDraftActive);
+    CHECK(std::strlen(st.chatDraftText) == 180);
+    CHECK(std::strcmp(st.chatDraftText, sixty.c_str()) == 0);
+    CHECK(!st.chatDraftTruncated);
+
+    // 7f-2. 100 汉字（300 B）正好顶到上限，仍算完整。
+    armRec(62);
+    std::string hundred;
+    for (int i = 0; i < 100; i++) hundred += "鲸";
+    CHECK(applyAsr(62, hundred, 6100));
+    novaStateRead(&st);
+    CHECK(std::strlen(st.chatDraftText) == NOVA_CHAT_TEXT_MAX);
+    CHECK(!st.chatDraftTruncated);
+
+    // 7f-3. 101 汉字（303 B）：存到上限、标记截断（发送侧据此拒发），且不劈开半个汉字。
+    armRec(63);
+    std::string hundredOne = hundred + "鲸";
+    CHECK(applyAsr(63, hundredOne, 6200));
+    novaStateRead(&st);
+    CHECK(std::strlen(st.chatDraftText) == NOVA_CHAT_TEXT_MAX);
+    CHECK(st.chatDraftTruncated);
+    CHECK(validUtf8(st.chatDraftText));
+
+    // 7f-4. 超长回复（400 B）：回复卡与播报各留 320 B，同样不劈字。
+    novaStateWithLock([](NovaState& s) { s.chatWaitingReply = true; });
+    std::string longReply;
+    for (int i = 0; i < 400; i++) longReply += "答";
+    std::string replyJs = "{\"t\":\"reply\",\"id\":77,\"ok\":true,\"text\":\"" + longReply + "\"}";
+    CHECK(protoApplyMessage("chat", replyJs.c_str(), replyJs.size(), 6300));
+    novaStateRead(&st);
+    // 汉字 3 字节，按字符边界截断后是 318 B（≤ 320，且不会多出半个字）。
+    CHECK(std::strlen(st.chatDelivery.text) <= NOVA_CHAT_REPLY_MAX);
+    CHECK(std::strlen(st.chatDelivery.text) >= NOVA_CHAT_REPLY_MAX - 3);
+    CHECK(std::strlen(st.lastSayText) == std::strlen(st.chatDelivery.text));
+    CHECK(validUtf8(st.chatDelivery.text));
+    CHECK(validUtf8(st.lastSayText));
   }
 
   // ── 8. 命令方块模式：sessions 看板 + 自动锁目标 + delivery 回执 ───

@@ -23,9 +23,14 @@ struct QuotaCard {
 constexpr int MAX_RANK_ROWS = 24;
 constexpr int MAX_CHOREO_STEPS = 6;
 constexpr int MAX_TOKEN_DAYS = 14;
-constexpr int MAX_CHAT_MSGS = 8;
 constexpr int MAX_BOARD_SESSIONS = 4;
 constexpr int MAX_SESS_STEPS = 3;
+
+// 单条聊天正文上限 300 字节（≈100 汉字）。出站 JSON 还得塞进 NetTxMsg::payload[448]：
+// 300B 正文 + 47B 会话 id + 协议字段仍有余量；超限一律拒绝发送，绝不静默截断。
+constexpr size_t NOVA_CHAT_TEXT_MAX = 300;
+// 回复卡 / 播报缓冲比出站上限宽 20 字节，入站长回复不会砍在半句上。
+constexpr size_t NOVA_CHAT_REPLY_MAX = 320;
 
 enum class BoardSessState : uint8_t {
   IDLE = 0,
@@ -69,13 +74,7 @@ struct ChatDelivery {
   uint32_t      updatedMs;
   char          targetId[48];
   char          targetName[44];
-  char          text[160];
-};
-
-struct ChatMsg {
-  bool     isUser;
-  uint16_t id;
-  char     text[160];
+  char          text[NOVA_CHAT_REPLY_MAX + 1];
 };
 
 struct TokenDay {
@@ -234,12 +233,11 @@ struct NovaState {
   uint32_t   recGen;
 
   // Multi-turn voice chat (CHAT page) & Command Block Mode (Session Board)
-  ChatMsg      chatMsgs[MAX_CHAT_MSGS];
-  uint8_t      nChatMsgs;
   bool         chatDraftActive;
   uint16_t     chatDraftId;
   uint32_t     chatDraftStartMs;
-  char         chatDraftText[160];
+  char         chatDraftText[NOVA_CHAT_TEXT_MAX + 1];
+  bool         chatDraftTruncated;   // ASR 原串超上限被截过：屏上必须可见，发送时拒绝
   bool         chatWaitingReply;
   uint32_t     chatGen;
 
@@ -252,7 +250,7 @@ struct NovaState {
   bool         boardHoldCancel;
   char         boardToast[40];
   uint32_t     boardToastStartMs;
-  char         lastSayText[160];
+  char         lastSayText[NOVA_CHAT_REPLY_MAX + 1];
   uint32_t     lastSayAgeSec;
   uint32_t     lastSayRxMs;
   ChatDelivery chatDelivery;
@@ -265,8 +263,8 @@ constexpr uint32_t NOVA_REC_ASR_TIMEOUT_MS = 20000u; // 等待云端 ASR（高�
 
 void novaStateInit(const char* devId, const char* fwVer);
 void novaStateRead(NovaState* out);
-void novaSafeUtf8Copy(char* dst, size_t cap, const char* src);
-void novaChatAppend(NovaState& st, bool isUser, uint16_t id, const char* text);
+// UTF-8 安全拷贝：按整字符截断，返回实际写入的字节数（不含结尾 NUL）。
+size_t novaSafeUtf8Copy(char* dst, size_t cap, const char* src);
 bool novaRecCheckWaitTimeout(NovaState& st, uint32_t nowMs);
 const BoardSession* novaBoardFind(const NovaState& st, const char* id);
 const BoardSession* novaBoardDefaultTarget(const NovaState& st);

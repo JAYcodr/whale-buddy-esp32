@@ -51,7 +51,6 @@ struct UiAction {
     DOCK_TOGGLE,   // 主屏码头：展开/收起异常详情
     CHAT_REC_TOGGLE,
     CHAT_GAIN_CYCLE,
-    CHAT_PLAY_TTS,
     CHAT_DRAFT_CANCEL,
     CHAT_DRAFT_SEND,
     CHAT_DRAFT_SEND_MODE,

@@ -858,11 +858,20 @@ void uiTaskFn(void*) {
 
     auto confirmAndSendChatDraft = [&](const char* mode) {
       uint16_t did = 0;
-      char dtext[160] = {};
+      char dtext[NOVA_CHAT_TEXT_MAX + 1] = {};
       char targetId[48] = {};
       bool sent = false;
+      bool tooLong = false;
       novaStateWithLock([&](NovaState& s) {
         if (!s.chatDraftActive) return;
+        // 草稿在 ASR 阶段被截过就整条拒发：宁可让主人重说一句，也不把半句话送进会话。
+        if (s.chatDraftTruncated) {
+          tooLong = true;
+          novaSafeUtf8Copy(s.boardToast, sizeof(s.boardToast), "超过 100 字，请重说");
+          s.boardToastStartMs = nowMs;
+          s.boardGen++;
+          return;
+        }
         const BoardSession* target = novaBoardFind(s, s.boardTargetId);
         if (!target || target->state == BoardSessState::WAIT) {
           target = novaBoardDefaultTarget(s);
@@ -878,7 +887,6 @@ void uiTaskFn(void*) {
         novaSafeUtf8Copy(targetId, sizeof(targetId), target->id);
         novaSafeUtf8Copy(s.boardTargetId, sizeof(s.boardTargetId), target->id);
         if (dtext[0]) {
-          novaChatAppend(s, true, did, dtext);
           s.chatWaitingReply = true;
           s.recErr[0] = '\0';
           if (s.recState == 5) s.recState = 0;
@@ -895,9 +903,16 @@ void uiTaskFn(void*) {
         }
         s.chatDraftActive = false;
         s.chatDraftText[0] = '\0';
+        s.chatDraftTruncated = false;
         s.chatGen++;
         s.boardGen++;
       });
+      if (tooLong) {
+        playPetSfx(SfxKind::DENY, cfg.soundPct);
+        novaStateRead(&st);
+        needFull = true;
+        return;
+      }
       if (sent && dtext[0]) {
         netPublishChatSend(did, dtext, targetId, mode ? mode : "queue");
         playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
@@ -1479,6 +1494,7 @@ void uiTaskFn(void*) {
                 s.recErr[0] = '\0';
                 s.chatDraftActive = false;
                 s.chatDraftText[0] = '\0';
+                s.chatDraftTruncated = false;
                 s.recGen++;
                 s.chatGen++;
               });
@@ -1502,17 +1518,11 @@ void uiTaskFn(void*) {
             playPetSfx(SfxKind::SETTING_OK, cfg.soundPct);
           }
           break;
-        case UiAction::CHAT_PLAY_TTS:
-          needFull = false;
-          if (act.value >= 0 && act.value < (int)st.nChatMsgs && !st.chatMsgs[act.value].isUser) {
-            netPublishChatTts(st.chatMsgs[act.value].text);
-            playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
-          }
-          break;
         case UiAction::CHAT_DRAFT_CANCEL:
           novaStateWithLock([](NovaState& s) {
             s.chatDraftActive = false;
             s.chatDraftText[0] = '\0';
+            s.chatDraftTruncated = false;
             s.chatGen++;
             s.boardGen++;
           });
@@ -1780,6 +1790,7 @@ void uiTaskFn(void*) {
                 s.boardHoldCancel = false;
                 s.chatDraftActive = false;
                 s.chatDraftText[0] = '\0';
+                s.chatDraftTruncated = false;
                 s.recGen++;
                 s.chatGen++;
               });

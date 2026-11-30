@@ -632,12 +632,18 @@ void drawDraftView(NovaCanvas& c, const NovaState& st) {
     ui::drawText(c, ui::fontCjk14(), (int16_t)(dc.x + 14), (int16_t)(dc.y + 232),
                  "目标在跑 · 排队等本轮，打断立即插话", ui::COL_MUTED, COL_DRAFT_BG);
   } else if (target) {
+    // 草稿被截过（超 100 字）时按钮直接变「超长」：让人一眼知道这句发不出去。
+    const bool over = st.chatDraftTruncated;
     ui::aaFillRoundRect(c, rPrimary.x, rPrimary.y, rPrimary.w, rPrimary.h, 10,
-                        ui::COL_ACCENT, ui::COL_ACCENT);
-    ui::drawTextCenteredInRect(c, ui::fontCjk14(), rPrimary, "发送", ui::COL_BG, ui::COL_ACCENT);
+                        over ? ui::COL_TRACK : ui::COL_ACCENT,
+                        over ? ui::COL_BORDER : ui::COL_ACCENT);
+    ui::drawTextCenteredInRect(c, ui::fontCjk14(), rPrimary, over ? "超长" : "发送",
+                               over ? ui::COL_MUTED : ui::COL_BG,
+                               over ? ui::COL_TRACK : ui::COL_ACCENT);
 
     ui::drawText(c, ui::fontCjk14(), (int16_t)(dc.x + 14), (int16_t)(dc.y + 232),
-                 "确认无误后发送，永不自动倒计时", ui::COL_MUTED, COL_DRAFT_BG);
+                 over ? "超过 100 字上限 · 请重说" : "确认无误后发送，永不自动倒计时",
+                 over ? ui::COL_AMBER : ui::COL_MUTED, COL_DRAFT_BG);
   } else {
     ui::aaFillRoundRect(c, rPrimary.x, rPrimary.y, rPrimary.w, rPrimary.h, 10,
                         ui::COL_TRACK, ui::COL_BORDER);
@@ -1116,11 +1122,15 @@ void drawDraftViewTide(NovaCanvas& c, const NovaState& st) {
                  "目标在跑 · 排队等本轮，打断立即插话",
                  ui::tide::MUTED_ON_W, ui::tide::WHITE);
   } else if (target) {
-    c.fillRect(rPrimary.x, rPrimary.y, rPrimary.w, rPrimary.h, ui::tide::BG_COBALT);
-    ui::drawTextCenteredInRect(c, ui::fontCjk14(), rPrimary, "发送",
-                               ui::tide::WHITE, ui::tide::BG_COBALT);
+    // 草稿被截过（超 100 字）时按钮直接变「超长」：让人一眼知道这句发不出去。
+    const bool over = st.chatDraftTruncated;
+    c.fillRect(rPrimary.x, rPrimary.y, rPrimary.w, rPrimary.h,
+               over ? ui::tide::SURF_TINT : ui::tide::BG_COBALT);
+    ui::drawTextCenteredInRect(c, ui::fontCjk14(), rPrimary, over ? "超长" : "发送",
+                               over ? ui::tide::MUTED_ON_W : ui::tide::WHITE,
+                               over ? ui::tide::SURF_TINT : ui::tide::BG_COBALT);
     ui::drawText(c, ui::fontCjk14(), (int16_t)(dc.x + 14), (int16_t)(dc.y + 232),
-                 "确认无误后发送，永不自动倒计时",
+                 over ? "超过 100 字上限 · 请重说" : "确认无误后发送，永不自动倒计时",
                  ui::tide::MUTED_ON_W, ui::tide::WHITE);
   } else {
     c.fillRect(rPrimary.x, rPrimary.y, rPrimary.w, rPrimary.h, ui::tide::SURF_TINT);
@@ -1482,8 +1492,10 @@ void clDrawDraftCard(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy)
                   sizeof(line));
   ui::drawText(c, ui::fontCjk14(), (int16_t)(x0 + 12), (int16_t)(cl::chRecvBase + oy), line, T.dim,
                T.bg);
-  cl::textRight(c, ui::fontCjk14(), x1, (int16_t)(cl::chRecvBase + oy), "待确认", T.accentInk,
-                T.bg);
+  // 草稿被截过（超 100 字）时把「待确认」换成「超长」，发送键同时灰掉。
+  const bool over = st.chatDraftTruncated;
+  cl::textRight(c, ui::fontCjk14(), x1, (int16_t)(cl::chRecvBase + oy),
+                over ? "超长" : "待确认", over ? T.accent : T.accentInk, T.bg);
 
   char textBuf[80];
   ui::fitUtf8Line(c, ui::fontCjk14(), st.chatDraftText,
@@ -1496,8 +1508,9 @@ void clDrawDraftCard(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy)
   ui::drawTextCenteredInRect(c, ui::fontCjk16(), redo, "重录", T.ink, T.bg);
 
   const ui::Rect send = clDraftSendRect(ox, oy);
-  c.fillRect(send.x, send.y, send.w, send.h, T.accent);
-  ui::drawTextCenteredInRect(c, ui::fontCjk16(), send, "发送", T.bg, T.accent);
+  c.fillRect(send.x, send.y, send.w, send.h, over ? T.line2 : T.accent);
+  ui::drawTextCenteredInRect(c, ui::fontCjk16(), send, "发送",
+                             over ? T.dim : T.bg, over ? T.line2 : T.accent);
 }
 
 void drawChatClaude(NovaCanvas& c, const NovaState& st) {
@@ -1530,7 +1543,8 @@ void drawChatClaude(NovaCanvas& c, const NovaState& st) {
   if (st.chatDraftActive) {
     clDrawDraftCard(c, st, ox, oy);
     ui::drawText(c, ui::fontCjk14(), x0, (int16_t)(cl::chHintBase + oy),
-                 "点重录可重说 · 点发送交给会话", T.muted, T.bg);
+                 st.chatDraftTruncated ? "超 100 字 · 点重录重说" : "点重录可重说 · 点发送交给会话",
+                 T.muted, T.bg);
     cl::footer(c, 5, 6, cl::sigForPet(settingsGet().petKind), ox, oy);
     return;
   }
