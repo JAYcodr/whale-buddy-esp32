@@ -11,13 +11,11 @@ namespace claude_draw {
 
 namespace cl = ui::claude;
 
-constexpr int16_t C_TITLE_BASE = 60;    // 标题带 47..61 的基线（别压到 46 那条发丝线）
-// 标题带必须是不透明底：列表滚到标题下面时要被它挡住，否则「试听语音」会压在「设置」上。
-// 68 比 SET_LIST_TOP(61) 多 7px：既盖住 14px 字在基线 60 下面的降部，又给滚上来的
-// 行留 5px 呼吸，不会贴成两行挤在一起。
-constexpr int16_t C_HDR_FILL_H = 68;
-constexpr int16_t C_BACK_X     = 18;
-constexpr int16_t C_BACK_Y     = 48;
+// 0..46 是 topBar，46..86（40px 高）是独立返回标题栏，和列表发丝线隔开。
+constexpr int16_t C_HDR_FILL_H = ui::themes::SET_HDR_H_CLAUDE;  // 86
+constexpr int16_t C_BACK_X     = 20;
+constexpr int16_t C_TITLE_TOP  = 46;
+constexpr int16_t C_TITLE_H    = C_HDR_FILL_H - C_TITLE_TOP;     // 40
 constexpr int16_t C_TOG_W      = 40;
 constexpr int16_t C_TOG_H      = 26;
 
@@ -48,19 +46,23 @@ void drawHeaderClaude(NovaCanvas& c, const NovaState& st) {
   c.fillRect(0, 0, UI_W, C_HDR_FILL_H, T.bg);   // 不透明标题带，先擦掉滚上来的行
   cl::topBar(c, st);   // 0..46 + 46 处发丝线，自带烧屏偏移
 
-  // 返回尖角：1px 折线，和 ❯ 同一语法、方向相反（稿子没有设置页，这枚是自定的）
+  // 返回尖角：2px 粗折线，居中于 46..86 标题带，提升可见度与触控体验
   const int16_t bx = (int16_t)(C_BACK_X + ox);
-  const int16_t by = (int16_t)(C_BACK_Y + oy);
-  c.drawLine((int16_t)(bx + 7), by, bx, (int16_t)(by + 6), T.muted);
-  c.drawLine(bx, (int16_t)(by + 6), (int16_t)(bx + 7), (int16_t)(by + 12), T.muted);
+  const int16_t cy = (int16_t)(C_TITLE_TOP + C_TITLE_H / 2 + oy);
+  c.drawLine((int16_t)(bx + 7), (int16_t)(cy - 7), bx, cy, T.ink);
+  c.drawLine(bx, cy, (int16_t)(bx + 7), (int16_t)(cy + 7), T.ink);
+  c.drawLine((int16_t)(bx + 8), (int16_t)(cy - 7), (int16_t)(bx + 1), cy, T.ink);
+  c.drawLine((int16_t)(bx + 1), cy, (int16_t)(bx + 8), (int16_t)(cy + 7), T.ink);
 
-  ui::drawText(c, ui::fontCjk14(), (int16_t)(bx + 16), (int16_t)(C_TITLE_BASE + oy), "设置",
-               T.ink, T.bg);
+  ui::themes::setDrawTextVC(c, ui::fontCjk16(), (int16_t)(bx + 18),
+                            (int16_t)(C_TITLE_TOP + oy), C_TITLE_H, "设置", T.ink, T.bg);
 
   char ver[24];
   snprintf(ver, sizeof(ver), "v%s", NOVA_FW_VER);
-  cl::textRight(c, ui::fontAscii14(), (int16_t)(cl::X1 + ox),
-                (int16_t)(C_TITLE_BASE + oy), ver, T.muted, T.bg);
+  cTextRightVC(c, ui::fontAscii14(), (int16_t)(cl::X1 + ox),
+               (int16_t)(C_TITLE_TOP + oy), C_TITLE_H, ver, T.muted, T.bg);
+
+  cl::hline(c, 0, (int16_t)(C_HDR_FILL_H - 1 + oy), UI_W, T.line);
 }
 
 void drawGroupClaude(NovaCanvas& c, int16_t labelTop, const char* label, uint8_t idx,
@@ -231,10 +233,12 @@ void drawItemClaude(NovaCanvas& c, const NovaSettings& cfg, int16_t top, uint8_t
 void drawScrollbarClaude(NovaCanvas& c, int16_t oy, const ui::themes::SettingsDrawCtx& ctx) {
   const cl::Palette& T = cl::T();
   const int16_t total = ctx.contentH();
-  if (total <= ui::themes::SET_VIEW_H) return;
-  const int16_t trackY = (int16_t)(ui::themes::SET_LIST_TOP + ui::themes::SET_BAR_INSET + oy);
-  const int16_t trackH = (int16_t)(ui::themes::SET_VIEW_H - 2 * ui::themes::SET_BAR_INSET);
-  int16_t thumbH = (int16_t)((int32_t)trackH * ui::themes::SET_VIEW_H / total);
+  const int16_t listTop = ui::themes::SET_LIST_TOP_CLAUDE;
+  const int16_t viewH   = ui::themes::SET_VIEW_H_CLAUDE;
+  if (total <= viewH) return;
+  const int16_t trackY = (int16_t)(listTop + ui::themes::SET_BAR_INSET + oy);
+  const int16_t trackH = (int16_t)(viewH - 2 * ui::themes::SET_BAR_INSET);
+  int16_t thumbH = (int16_t)((int32_t)trackH * viewH / total);
   if (thumbH < 28) thumbH = 28;
   const float m = ctx.maxScrollF();
   float clamped = ctx.scrollY;
@@ -251,12 +255,14 @@ void drawScrollbarClaude(NovaCanvas& c, int16_t oy, const ui::themes::SettingsDr
 void drawListClaude(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg,
                     int16_t ox, int16_t oy, const ui::themes::SettingsDrawCtx& ctx) {
   const cl::Palette& T = cl::T();
+  const int16_t listTop = ui::themes::SET_LIST_TOP_CLAUDE;
+  const int16_t viewH   = ui::themes::SET_VIEW_H_CLAUDE;
   // 清屏带比列表上下各宽 2px：烧屏偏移 ±2 都不会在带边留旧像素。
-  c.fillRect(0, (int16_t)(ui::themes::SET_LIST_TOP + oy - 2), UI_W, (int16_t)(ui::themes::SET_VIEW_H + 4), T.bg);
+  c.fillRect(0, (int16_t)(listTop + oy - 2), UI_W, (int16_t)(viewH + 4), T.bg);
 
   // 这里的 y 一律是「未偏移」坐标；偏移由各行绘制函数自己加（只加一次）。
   const int16_t scrollPx = (int16_t)lroundf(ctx.scrollY);
-  int16_t y = (int16_t)(ui::themes::SET_LIST_TOP - scrollPx);
+  int16_t y = (int16_t)(listTop - scrollPx);
 
   uint8_t i = 0;
   while (i < kRowCount) {
@@ -268,7 +274,7 @@ void drawListClaude(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg,
 
     const int16_t gh = ctx.rowH(i);
     const int16_t labelTop = (i == 0) ? y : (int16_t)(y + ui::themes::SET_GRP_GAP);
-    if (y + gh + oy > ui::themes::SET_LIST_TOP - 2 && y + oy < UI_H) {
+    if (gh > 0 && y + gh + oy > listTop - 2 && y + oy < UI_H) {
       drawGroupClaude(c, labelTop, kRows[i].label, i, ox, oy);
     }
     y = (int16_t)(y + gh);
@@ -284,14 +290,16 @@ void drawListClaude(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg,
     int16_t iy = y;
     for (uint8_t j = firstItem; j < endItem; j++) {
       const int16_t rh = ctx.rowH(j);
-      if (iy + rh + oy > ui::themes::SET_LIST_TOP - 2 && iy + oy < UI_H) drawItemClaude(c, cfg, iy, j, ox, oy, ctx);
+      if (rh > 0 && iy + rh + oy > listTop - 2 && iy + oy < UI_H) {
+        drawItemClaude(c, cfg, iy, j, ox, oy, ctx);
+      }
       iy = (int16_t)(iy + rh);
     }
     y = (int16_t)(y + groupH);
     i = endItem;
   }
 
-  if (y + ui::themes::SET_TAIL_H + oy > ui::themes::SET_LIST_TOP - 2 && y + oy < UI_H) {
+  if (y + ui::themes::SET_TAIL_H + oy > listTop - 2 && y + oy < UI_H) {
     char tail[48];
     snprintf(tail, sizeof(tail), "v%s · Nova-%s", NOVA_FW_VER, st.deviceId);
     ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(UI_W / 2 + ox),

@@ -282,7 +282,7 @@ void drawListTide(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, c
     int16_t iy = y;
     for (uint8_t j = firstItem; j < endItem; j++) {
       const int16_t rh = ctx.rowH(j);
-      if (iy + rh > ui::themes::SET_LIST_TOP - 1 && iy < UI_H) {
+      if (rh > 0 && iy + rh > ui::themes::SET_LIST_TOP - 1 && iy < UI_H) {
         drawItemRowTide(c, iy, cfg, j, j + 1 == endItem, ctx);
       }
       iy = (int16_t)(iy + rh);

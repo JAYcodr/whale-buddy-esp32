@@ -86,38 +86,44 @@ struct RowDef {
 };
 
 constexpr RowDef kRows[] = {
-  { RK_GROUP,  R_GRP_SCR,   "屏幕",           0 },
+  { RK_GROUP,  R_GRP_SCR,   "外观与显示",     0 },
   { RK_CHOICE, R_THEME,     "界面风格",       SET_THEME },
-  { RK_TOGGLE, R_CL_LIGHT,  "值班簿浅色",     0 },
+  { RK_TOGGLE, R_CL_LIGHT,  "浅色模式",       0 },
+  { RK_CHOICE, R_PET,       "桌面宠物",       SET_PET },
+  { RK_CHOICE, R_HOME,      "默认首页",       SET_HOME },
   { RK_SLIDER, R_BRIGHT,    "亮度",           0 },
   { RK_CHOICE, R_SLEEP,     "亮屏时间",       SET_SLEEP },
+  { RK_CHOICE, R_AOD,       "熄屏显示",       SET_AOD },
+  { RK_CHOICE, R_AOD_NIGHT, "AOD 亮度保护",   SET_NIGHT },
 
-  { RK_GROUP,  R_GRP_AOD,   "熄屏显示",       0 },
-  { RK_CHOICE, R_AOD,       "什么时候开",     SET_AOD },
-  { RK_CHOICE, R_AOD_NIGHT, "亮度保护",       SET_NIGHT },
-
-  { RK_GROUP,  R_GRP_SND,   "声音",           0 },
+  { RK_GROUP,  R_GRP_SND,   "声音与语音",     0 },
   { RK_SLIDER, R_VOLUME,    "音量",           0 },
   { RK_TOGGLE, R_TTS,       "语音播报",       0 },
   { RK_TOGGLE, R_QUIET,     "夜间静音 23-08", 0 },
-  { RK_CHOICE, R_MIC_GAIN,  "麦克风增益",     SET_MIC_GAIN },
   { RK_ACT,    R_TEST,      "试听语音",       0 },
+  { RK_CHOICE, R_MIC_GAIN,  "收音增益",       SET_MIC_GAIN },
 
-  { RK_GROUP,  R_GRP_BAT,   "电池",           0 },
+  { RK_GROUP,  R_GRP_BAT,   "电池与续航",     0 },
+  { RK_CHOICE, R_PWR,       "功耗档",         SET_PWR },
   { RK_CHOICE, R_CHGLIM,    "充电上限",       SET_CHGLIM },
   { RK_CHOICE, R_CHGSPD,    "充电速度",       SET_CHGSPD },
 
-  { RK_GROUP,  R_GRP_BEH,   "行为",           0 },
-  { RK_CHOICE, R_PET,       "桌面宠物",       SET_PET },
-  { RK_CHOICE, R_HOME,      "默认首页",       SET_HOME },
-  { RK_CHOICE, R_PWR,       "功耗档",         SET_PWR },
+  { RK_GROUP,  R_GRP_DEV,   "系统与设备",     0 },
   { RK_TOGGLE, R_CHOREO,    "AI 编排",        0 },
-
-  { RK_GROUP,  R_GRP_DEV,   "设备",           0 },
   { RK_ACT,    R_REPROV,    "重新配网",       0 },
   { RK_ACT,    R_RESET,     "恢复默认",       0 },
 };
 constexpr uint8_t kRowCount = (uint8_t)(sizeof(kRows) / sizeof(kRows[0]));
+
+// 仅在当前上下文有效时显示：非值班簿隐藏浅色模式，AOD 关闭隐藏亮度保护，播报关闭隐藏夜间静音。
+inline bool rowVisible(const NovaSettings& cfg, uint8_t id) {
+  switch (id) {
+    case R_CL_LIGHT:  return cfg.uiTheme == 2;
+    case R_AOD_NIGHT: return cfg.aodMode != aod::OFF;
+    case R_QUIET:     return cfg.ttsEnabled;
+    default:          return true;
+  }
+}
 
 inline int8_t findRowById(uint8_t id) {
   for (uint8_t i = 0; i < kRowCount; i++) {

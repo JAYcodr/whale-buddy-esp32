@@ -22,11 +22,11 @@
 
 namespace {
 
-// ---------- 尺寸（368×448，header 60 + 列表 387）----------
-constexpr int16_t HDR_H          = 60;
-constexpr int16_t LIST_TOP       = HDR_H + 1;
-constexpr int16_t VIEW_H         = UI_H - LIST_TOP;
-constexpr int16_t BACK_TAP_W     = 120;
+// ---------- 尺寸（368×448；值班簿留 46px topBar + 40px 标题栏）----------
+inline int16_t hdrH()     { return ui::themes::setHdrH(); }
+inline int16_t listTop()  { return ui::themes::setListTop(); }
+inline int16_t viewH()    { return ui::themes::setViewH(); }
+inline int16_t backTapW() { return ui::themes::setBackTapW(); }
 
 constexpr int16_t CARD_X         = 16;
 constexpr int16_t CARD_W         = UI_W - 2 * CARD_X;   // 336
@@ -201,6 +201,7 @@ float rowExpandFrac(uint8_t i) {
 
 int16_t rowH(uint8_t i) {
   const RowDef& r = kRows[i];
+  if (!rowVisible(settingsGet(), r.id)) return 0;
   if (r.kind == RK_GROUP) {
     return (i == 0) ? GRP_H : (int16_t)(GRP_H + GRP_GAP);
   }
@@ -212,6 +213,7 @@ int16_t rowH(uint8_t i) {
 // 目标终态下的行高（用于计算展开动画目标 scrollY）。
 int16_t targetRowH(uint8_t i) {
   const RowDef& r = kRows[i];
+  if (!rowVisible(settingsGet(), r.id)) return 0;
   if (r.kind == RK_GROUP) {
     return (i == 0) ? GRP_H : (int16_t)(GRP_H + GRP_GAP);
   }
@@ -247,12 +249,14 @@ int16_t targetRowTop(uint8_t i) {
 
 float maxScrollF() {
   const int16_t h = contentH();
-  return (h > VIEW_H) ? (float)(h - VIEW_H) : 0.0f;
+  const int16_t vh = viewH();
+  return (h > vh) ? (float)(h - vh) : 0.0f;
 }
 
 float targetMaxScrollF() {
   const int16_t h = targetContentH();
-  return (h > VIEW_H) ? (float)(h - VIEW_H) : 0.0f;
+  const int16_t vh = viewH();
+  return (h > vh) ? (float)(h - vh) : 0.0f;
 }
 
 void clampScroll() {
@@ -284,8 +288,8 @@ float visibleScrollForTargetRow(int8_t idx, float curTargetScroll) {
   const float bot = top + (float)targetRowH((uint8_t)idx);
   if (top < sy) {
     sy = top;
-  } else if (bot > sy + (float)VIEW_H) {
-    sy = bot - (float)VIEW_H;
+  } else if (bot > sy + (float)viewH()) {
+    sy = bot - (float)viewH();
   }
   return clampTargetScroll(sy);
 }
@@ -299,14 +303,15 @@ struct Hit {
 
 Hit hitTest(int16_t x, int16_t y) {
   Hit h{ -1, 0, 0 };
-  if (y < LIST_TOP) return h;
+  const int16_t lTop = listTop();
+  if (y < lTop) return h;
 
   const int16_t scrollPx = (int16_t)lroundf(s_scrollY);
-  const int16_t contentY = (int16_t)(y - LIST_TOP + scrollPx);
+  const int16_t contentY = (int16_t)(y - lTop + scrollPx);
   int16_t acc = 0;
   for (uint8_t i = 0; i < kRowCount; i++) {
     const int16_t rh = rowH(i);
-    if (contentY >= acc && contentY < acc + rh) {
+    if (rh > 0 && contentY >= acc && contentY < acc + rh) {
       h.row = (int8_t)i;
       const RowDef& r = kRows[i];
       if (r.kind == RK_GROUP) return h;
@@ -406,7 +411,7 @@ void resetTransientState(bool resetScroll) {
 // ================= 对外接口 =================
 
 void pageSettingsSetTab(uint8_t tab) {
-  static const uint8_t kTarget[4] = { R_GRP_SCR, R_GRP_AOD, R_GRP_SND, R_GRP_BAT };
+  static const uint8_t kTarget[4] = { R_GRP_SCR, R_GRP_SND, R_GRP_BAT, R_GRP_DEV };
   resetTransientState(false);
   const int8_t idx = (tab < 4) ? findRowById(kTarget[tab]) : 0;
   if (idx > 0) {
@@ -455,7 +460,7 @@ void pageSettingsDebugConfirm(uint8_t id) {
   s_confirmRow = idx;
   s_confirmAtMs = 0;
   const int16_t top = rowTop((uint8_t)idx);
-  s_scrollY = (float)(top - VIEW_H / 2);
+  s_scrollY = (float)(top - viewH() / 2);
   clampScroll();
 }
 #endif
@@ -474,11 +479,13 @@ bool pageSettingsIsScrolling() {
 }
 
 ui::Rect pageSettingsListRect() {
+  const int16_t lTop = listTop();
+  const int16_t vh = viewH();
   if (ui::isClaudeTheme()) {
     // 底/顶各放宽 2px：列表吃烧屏偏移，推屏矩形要跟着宽，否则带边留旧像素。
-    return { 0, (int16_t)(LIST_TOP - 2), UI_W, (int16_t)(VIEW_H + 2) };
+    return { 0, (int16_t)(lTop - 2), UI_W, (int16_t)(vh + 2) };
   }
-  return { 0, LIST_TOP, UI_W, VIEW_H };
+  return { 0, lTop, UI_W, vh };
 }
 
 bool pageSettingsTick(uint32_t nowMs) {
@@ -657,8 +664,9 @@ bool pageSettingsTick(uint32_t nowMs) {
 // 保证两种主题下手感和命中完全一致。
 // ══════════════════════════════════════════════════════════════════════
 
-static ui::themes::SettingsDrawCtx buildDrawCtx() {
+static ui::themes::SettingsDrawCtx buildDrawCtx(const NovaSettings& cfg) {
   return ui::themes::SettingsDrawCtx{
+    &cfg,
     s_scrollY, s_openRow, s_openFrac, s_closeRow, s_closeFrac,
     s_dragRow, s_confirmRow, s_knobRow, s_knobScale,
     s_sliderAnimRow, s_sliderShownVal,
@@ -666,18 +674,25 @@ static ui::themes::SettingsDrawCtx buildDrawCtx() {
   };
 }
 
-void pageSettingsDrawList(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg) {
+static void syncVisibilityAndScroll(const NovaSettings& cfg) {
+  if (s_openRow >= 0 && !rowVisible(cfg, kRows[s_openRow].id)) {
+    s_openRow = -1;
+    s_openFrac = 0.0f;
+    s_animActive = false;
+  }
   if (!s_scrollTouchActive && !s_flinging && !s_bouncing && !s_scrollTween) {
     clampScroll();
   }
-  ui::themes::settingsOps(ui::activeTheme()).drawList(c, st, cfg, buildDrawCtx());
+}
+
+void pageSettingsDrawList(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg) {
+  syncVisibilityAndScroll(cfg);
+  ui::themes::settingsOps(ui::activeTheme()).drawList(c, st, cfg, buildDrawCtx(cfg));
 }
 
 void pageSettingsDraw(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg) {
-  if (!s_scrollTouchActive && !s_flinging && !s_bouncing && !s_scrollTween) {
-    clampScroll();
-  }
-  ui::themes::settingsOps(ui::activeTheme()).draw(c, st, cfg, buildDrawCtx());
+  syncVisibilityAndScroll(cfg);
+  ui::themes::settingsOps(ui::activeTheme()).draw(c, st, cfg, buildDrawCtx(cfg));
 }
 
 UiAction pageSettingsTap(int16_t x, int16_t y, const NovaSettings& cfg) {
@@ -689,8 +704,8 @@ UiAction pageSettingsTap(int16_t x, int16_t y, const NovaSettings& cfg) {
   }
 
   // header：左上返回（覆盖 < 与「设置」标题）
-  if (y <= HDR_H) {
-    if (x < BACK_TAP_W) {
+  if (y <= hdrH()) {
+    if (x < backTapW()) {
       resetTransientState(false);
       return UiAction{ UiAction::GO_PAGE, (int)UiPage::DETAIL };
     }
@@ -826,25 +841,26 @@ bool pageSettingsHitRect(int16_t x, int16_t y, const NovaState&, const NovaSetti
     x = (int16_t)(x - s_viewOx);
     y = (int16_t)(y - s_viewOy);
   }
-  if (y <= HDR_H) return false;
+  if (y <= hdrH()) return false;
   const Hit h = hitTest(x, y);
   if (h.row < 0) return false;
   if (kRows[h.row].kind == RK_GROUP) return false;
   if (h.zone == 2 || h.zone == 3) return false;
 
+  const int16_t lTop = listTop();
   const int16_t scrollPx = (int16_t)lroundf(s_scrollY);
   ui::Rect r{ 0, 0, 0, 0 };
   if (h.zone == 1) {
-    const int16_t rTop = (int16_t)(LIST_TOP - scrollPx + rowTop((uint8_t)h.row));
+    const int16_t rTop = (int16_t)(lTop - scrollPx + rowTop((uint8_t)h.row));
     r = ui::isClaudeTheme() ? pillRectBase(rTop, kRows[h.row].set, h.opt)
                             : choicePillRect(rTop, kRows[h.row].set, h.opt);
   } else {
-    const int16_t rTop = (int16_t)(LIST_TOP - scrollPx + rowTop((uint8_t)h.row));
+    const int16_t rTop = (int16_t)(lTop - scrollPx + rowTop((uint8_t)h.row));
     r = ui::Rect{ (int16_t)(CARD_X + 2), (int16_t)(rTop + 2),
                   (int16_t)(CARD_W - 4), (int16_t)(ROW_H - 4) };
   }
 
-  int16_t y0 = r.y < LIST_TOP ? LIST_TOP : r.y;
+  int16_t y0 = r.y < lTop ? lTop : r.y;
   int16_t y1 = (int16_t)(r.y + r.h);
   if (y1 > UI_H) y1 = UI_H;
   if (y1 <= y0) return false;

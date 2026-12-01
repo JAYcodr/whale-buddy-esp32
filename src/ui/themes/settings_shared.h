@@ -11,9 +11,18 @@
 namespace ui::themes {
 
 constexpr int16_t SET_HDR_H          = 60;
+constexpr int16_t SET_HDR_H_CLAUDE   = 86;   // 值班簿：46px topBar + 40px 返回标题栏
 constexpr int16_t SET_LIST_TOP       = SET_HDR_H + 1;
+constexpr int16_t SET_LIST_TOP_CLAUDE = SET_HDR_H_CLAUDE + 1;
 constexpr int16_t SET_VIEW_H         = UI_H - SET_LIST_TOP;
+constexpr int16_t SET_VIEW_H_CLAUDE  = UI_H - SET_LIST_TOP_CLAUDE;
 constexpr int16_t SET_BACK_TAP_W     = 120;
+constexpr int16_t SET_BACK_TAP_W_CLAUDE = 140;
+
+inline int16_t setHdrH()     { return ui::isClaudeTheme() ? SET_HDR_H_CLAUDE : SET_HDR_H; }
+inline int16_t setListTop()  { return (int16_t)(setHdrH() + 1); }
+inline int16_t setViewH()    { return (int16_t)(UI_H - setListTop()); }
+inline int16_t setBackTapW() { return ui::isClaudeTheme() ? SET_BACK_TAP_W_CLAUDE : SET_BACK_TAP_W; }
 
 constexpr int16_t SET_CARD_X         = 16;
 constexpr int16_t SET_CARD_W         = UI_W - 2 * SET_CARD_X;
@@ -40,6 +49,7 @@ constexpr int16_t SET_BAR_W          = 3;
 constexpr int16_t SET_BAR_INSET      = 10;
 
 struct SettingsDrawCtx {
+  const NovaSettings* cfg;
   float       scrollY;
   int8_t      openRow;
   float       openFrac;
@@ -55,6 +65,10 @@ struct SettingsDrawCtx {
   const float* toggleT;
   int16_t*    viewOx;
   int16_t*    viewOy;
+
+  bool rowShown(uint8_t i) const {
+    return !cfg || settings_menu::rowVisible(*cfg, settings_menu::kRows[i].id);
+  }
 
   float rowExpandFrac(uint8_t i) const {
     if ((int8_t)i == openRow) return openFrac;
@@ -74,6 +88,7 @@ struct SettingsDrawCtx {
   }
 
   int16_t rowH(uint8_t i) const {
+    if (!rowShown(i)) return 0;
     const settings_menu::RowDef& r = settings_menu::kRows[i];
     if (r.kind == settings_menu::RK_GROUP) {
       return (i == 0) ? SET_GRP_H : (int16_t)(SET_GRP_H + SET_GRP_GAP);
@@ -91,7 +106,8 @@ struct SettingsDrawCtx {
 
   float maxScrollF() const {
     const int16_t h = contentH();
-    return (h > SET_VIEW_H) ? (float)(h - SET_VIEW_H) : 0.0f;
+    const int16_t vh = setViewH();
+    return (h > vh) ? (float)(h - vh) : 0.0f;
   }
 };
 

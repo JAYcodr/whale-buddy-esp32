@@ -280,11 +280,15 @@ void drawList(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, const
 
     if (cardH > 0 && y + cardH > ui::themes::SET_LIST_TOP - 1 && y < UI_H) {
       ui::drawCard(c, ui::themes::SET_CARD_X, y, ui::themes::SET_CARD_W, cardH, ui::COL_CARD, ui::COL_BORDER, ui::themes::SET_CARD_R);
+      int8_t lastVis = -1;
+      for (uint8_t j = firstItem; j < endItem; j++) {
+        if (ctx.rowH(j) > 0) lastVis = (int8_t)j;
+      }
       int16_t iy = y;
       for (uint8_t j = firstItem; j < endItem; j++) {
         const int16_t rh = ctx.rowH(j);
-        if (iy + rh > ui::themes::SET_LIST_TOP - 1 && iy < UI_H) {
-          drawItemRow(c, iy, cfg, j, j + 1 == endItem, ctx);
+        if (rh > 0 && iy + rh > ui::themes::SET_LIST_TOP - 1 && iy < UI_H) {
+          drawItemRow(c, iy, cfg, j, (int8_t)j == lastVis, ctx);
         }
         iy = (int16_t)(iy + rh);
       }
