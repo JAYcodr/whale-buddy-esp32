@@ -53,6 +53,25 @@ void novaStateRead(NovaState* out) {
   novaStateUnlock();
 }
 
+void novaStateSync(NovaState* out) {
+  if (!out) return;
+  const bool first = !out->ui.synced;
+  novaStateLock();
+  out->net = s_state.net;
+  out->tel = s_state.tel;
+  out->rec = s_state.rec;
+  if (first || out->live.gen     != s_state.live.gen)     out->live     = s_state.live;
+  if (first || out->quota.gen    != s_state.quota.gen)    out->quota    = s_state.quota;
+  if (first || out->rank.gen     != s_state.rank.gen)     out->rank     = s_state.rank;
+  if (first || out->approval.gen != s_state.approval.gen) out->approval = s_state.approval;
+  if (first || out->choreo.gen   != s_state.choreo.gen)   out->choreo   = s_state.choreo;
+  if (first || out->tokens.gen   != s_state.tokens.gen)   out->tokens   = s_state.tokens;
+  if (first || out->chat.gen     != s_state.chat.gen)     out->chat     = s_state.chat;
+  if (first || out->board.gen    != s_state.board.gen)    out->board    = s_state.board;
+  novaStateUnlock();
+  out->ui.synced = true;
+}
+
 size_t novaSafeUtf8Copy(char* dst, size_t cap, const char* src) {
   if (!dst || cap == 0) return 0;
   if (!src) { dst[0] = '\0'; return 0; }

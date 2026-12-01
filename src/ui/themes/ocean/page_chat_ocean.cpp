@@ -444,7 +444,7 @@ void drawRecordingOverlay(NovaCanvas& c, const NovaState& st) {
   constexpr int16_t totalW = kBars * barW + (kBars - 1) * barGap;
   const int16_t x0 = (int16_t)(UI_W / 2 - totalW / 2 + ox);
   const int16_t cy = (int16_t)(164 + oy);
-  const uint16_t barCol = st.board.holdCancel ? ui::COL_RED : ui::COL_ACCENT;
+  const uint16_t barCol = st.ui.holdCancel ? ui::COL_RED : ui::COL_ACCENT;
   const float phase = (float)(st.rec.durMs / 90u) * 0.65f;
   const float amp = 0.25f + 0.75f * ((float)(st.rec.level > 100 ? 100 : st.rec.level) / 100.0f);
 
@@ -467,25 +467,25 @@ void drawRecordingOverlay(NovaCanvas& c, const NovaState& st) {
                        durBuf, ui::COL_TEXT, ui::COL_BG);
 
   ui::drawTextCentered(c, ui::fontCjk16(), (int16_t)(UI_W / 2 + ox), (int16_t)(294 + oy),
-                       st.board.holdCancel ? "松开取消" : "松开发送 · 上滑取消",
-                       st.board.holdCancel ? ui::COL_RED : ui::COL_DIM, ui::COL_BG);
+                       st.ui.holdCancel ? "松开取消" : "松开发送 · 上滑取消",
+                       st.ui.holdCancel ? ui::COL_RED : ui::COL_DIM, ui::COL_BG);
 
   ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(UI_W / 2 + ox), (int16_t)(322 + oy),
                        "最长 10 秒", ui::COL_MUTED, ui::COL_BG);
 }
 
 void drawToast(NovaCanvas& c, const NovaState& st) {
-  if (!st.board.toast[0]) return;
-  if (st.tel.nowMs < st.board.toastStartMs || (st.tel.nowMs - st.board.toastStartMs) >= 1500u) return;
+  if (!st.ui.toast[0]) return;
+  if (st.tel.nowMs < st.ui.toastStartMs || (st.tel.nowMs - st.ui.toastStartMs) >= 1500u) return;
   const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
   const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
-  const ui::TextMetrics tm = ui::measureText(c, ui::fontCjk14(), st.board.toast);
+  const ui::TextMetrics tm = ui::measureText(c, ui::fontCjk14(), st.ui.toast);
   int16_t tw = (int16_t)(tm.w + 28);
   if (tw < 96) tw = 96;
   if (tw > UI_SAFE_W) tw = UI_SAFE_W;
   const ui::Rect tr{ (int16_t)((UI_W - tw) / 2 + ox), (int16_t)(66 + oy), tw, 28 };
   ui::aaFillRoundRect(c, tr.x, tr.y, tr.w, tr.h, 14, ui::COL_CARD_HI, ui::COL_BORDER);
-  ui::drawTextCenteredInRect(c, ui::fontCjk14(), tr, st.board.toast, ui::COL_TEXT, ui::COL_CARD_HI);
+  ui::drawTextCenteredInRect(c, ui::fontCjk14(), tr, st.ui.toast, ui::COL_TEXT, ui::COL_CARD_HI);
 }
 
 void drawChatOcean(NovaCanvas& c, const NovaState& st) {

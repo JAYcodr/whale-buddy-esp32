@@ -147,7 +147,7 @@ void clDrawButton(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy) {
   const int16_t bw = (int16_t)(cl::X1 - cl::X0);
   const int16_t x1 = (int16_t)(cl::X1 + ox);
   const bool rec = (st.rec.state == 1);
-  const bool cancel = rec && st.board.holdCancel;
+  const bool cancel = rec && st.ui.holdCancel;
 
   if (!rec) {
     c.fillRect(bx, by, bw, cl::chBtnH, T.accent);
@@ -310,7 +310,7 @@ void drawChatClaude(NovaCanvas& c, const NovaState& st) {
   clDrawButton(c, st, ox, oy);
 
   ui::drawText(c, ui::fontCjk14(), x0, (int16_t)(cl::chHintBase + oy),
-               "松开发送 · 上滑取消 · 确认再发", st.board.holdCancel ? T.danger : T.muted, T.bg);
+               "松开发送 · 上滑取消 · 确认再发", st.ui.holdCancel ? T.danger : T.muted, T.bg);
   cl::footer(c, 5, 6, cl::sigForPet(settingsGet().petKind), ox, oy);
 }
 

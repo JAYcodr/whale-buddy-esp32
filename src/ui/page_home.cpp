@@ -634,7 +634,7 @@ UiAction pageHomeTap(int16_t x, int16_t y, const NovaState& st) {
     return UiAction{ UiAction::CANCEL_PORTAL, 0 };
   }
 
-  if (st.live.dockExpanded && st.live.turnError && st.live.errMsg[0]) {
+  if (st.ui.dockExpanded && st.live.turnError && st.live.errMsg[0]) {
     return UiAction{ UiAction::DOCK_TOGGLE, 0 };
   }
   const ui::Rect dockHit = ui::themes::homeOps(ui::activeTheme()).dockHitRect(st);

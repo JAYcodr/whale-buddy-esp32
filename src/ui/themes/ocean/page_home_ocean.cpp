@@ -206,7 +206,7 @@ void drawHomeOcean(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, 
 
   // 异常详情浮层：点码头展开，铺在舞台区上。码头本身只有两行，
   // 完整原因（最多 errMsg 136 字节）靠这块看全，不挤占日常布局。
-  if (st.live.dockExpanded && st.live.turnError && st.live.errMsg[0]) {
+  if (st.ui.dockExpanded && st.live.turnError && st.live.errMsg[0]) {
     drawDockDetail(c, st);
   }
 
@@ -297,7 +297,7 @@ void drawHomeOcean(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, 
     }
     if (st.live.turnError) {
       ui::drawTextRight(c, ui::fontCjk14(), dockX + dockW - 14, row2Y,
-                        st.live.dockExpanded ? "收起" : "详情", ui::COL_RED, ui::COL_CARD);
+                        st.ui.dockExpanded ? "收起" : "详情", ui::COL_RED, ui::COL_CARD);
     }
 
   } else {

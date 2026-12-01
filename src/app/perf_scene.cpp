@@ -79,9 +79,6 @@ void apply(const perf::Step& p, uint32_t nowMs, UiNav& nav, bool& needFull) {
   if (p.page != perf::PAGE_NONE) {
     if (p.page == (uint8_t)UiPage::SETTINGS) pageSettingsSetTab(p.tab);
     nav.switchPage((UiPage)p.page, nowMs);
-    if (p.page != (uint8_t)UiPage::HOME) {
-      novaStateWithLock([](NovaState& st) { st.live.dockExpanded = false; });
-    }
     needFull = true;
   }
 

@@ -182,7 +182,7 @@ void RenderLoop::stepAndYield(Arduino_Canvas* canvas, UiNav& nav, const NovaStat
   fpIn.wifiApMode         = st.net.wifiApMode;
   fpIn.screenOff          = pwr.screenOff;
   fpIn.dimmedForNap       = pwr.dimmedForNap;
-  fpIn.homeDockErrOverlay = (st.live.dockExpanded && st.live.turnError && st.live.errMsg[0] != '\0');
+  fpIn.homeDockErrOverlay = (st.ui.dockExpanded && st.live.turnError && st.live.errMsg[0] != '\0');
   fpIn.tokensWantAnim     = (p4PageNow == UiPage::TOKENS) && pageTokensIsAnimating(st, cfg, nowMs);
   fpIn.p4WantAnim         = p4WantAnim;
   fpIn.interactive        = interactive;

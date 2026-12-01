@@ -158,14 +158,14 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
               s.rec.durMs = 0;
               s.rec.gainDb = g;
               s.rec.err[0] = '\0';
-              s.board.holdCancel = false;
               s.chat.draftActive = false;
               s.chat.draftText[0] = '\0';
               s.chat.draftTruncated = false;
               s.rec.gen++;
               s.chat.gen++;
             });
-            novaStateRead(&st);
+            st.ui.holdCancel = false;
+            novaStateSync(&st);
             rl.needFull = true;
           }
         }
@@ -182,9 +182,8 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
       wakeScreen(pwr, rl, nowMs, lastInteractMs);
       if (chatHoldActive) {
         const bool wantCancel = (tpStartY - ev.y) > 55;
-        if (wantCancel != st.board.holdCancel) {
-          novaStateWithLock([&](NovaState& s) { s.board.holdCancel = wantCancel; });
-          st.board.holdCancel = wantCancel;
+        if (wantCancel != st.ui.holdCancel) {
+          st.ui.holdCancel = wantCancel;
           rl.needFull = true;
         }
         tpLastY = ev.y;
@@ -246,33 +245,31 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
       if (chatHoldActive) {
         chatHoldActive = false;
         const HwRecSnapshot curRec = hwAudioRecSnapshot();
-        const bool cancelled = st.board.holdCancel;
-        novaStateWithLock([](NovaState& s) { s.board.holdCancel = false; });
+        const bool cancelled = st.ui.holdCancel;
+        st.ui.holdCancel = false;
         if (curRec.recording) {
           if (cancelled) {
             hwAudioRecCancel();
             novaStateWithLock([&](NovaState& s) {
               s.rec.state = 0;
-              novaSafeUtf8Copy(s.board.toast, sizeof(s.board.toast), "已取消");
-              s.board.toastStartMs = nowMs;
               s.rec.gen++;
-              s.board.gen++;
             });
+            novaSafeUtf8Copy(st.ui.toast, sizeof(st.ui.toast), "已取消");
+            st.ui.toastStartMs = nowMs;
           } else if (curRec.durMs < 350u) {
             hwAudioRecCancel();
             novaStateWithLock([&](NovaState& s) {
               s.rec.state = 0;
-              novaSafeUtf8Copy(s.board.toast, sizeof(s.board.toast), "说得太短了");
-              s.board.toastStartMs = nowMs;
               s.rec.gen++;
-              s.board.gen++;
             });
+            novaSafeUtf8Copy(st.ui.toast, sizeof(st.ui.toast), "说得太短了");
+            st.ui.toastStartMs = nowMs;
             playPetSfx(SfxKind::DENY, cfg.soundPct);
           } else {
             hwAudioRecStop();
           }
         }
-        novaStateRead(&st);
+        novaStateSync(&st);
         rl.needFull = true;
         continue;
       }
@@ -354,9 +351,8 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
         nav.goHome(cfg.homePage, nowMs);
         const UiPage next = nav.currentPage();
         if (prev == UiPage::SETTINGS && next != UiPage::SETTINGS) settingsGrab = false;
-        if (prev == UiPage::HOME && next != UiPage::HOME && st.live.dockExpanded) {
-          novaStateWithLock([](NovaState& s) { s.live.dockExpanded = false; });
-          st.live.dockExpanded = false;
+        if (prev == UiPage::HOME && next != UiPage::HOME) {
+          st.ui.dockExpanded = false;
         }
         playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
         if (next != prev && ctx.playTransition) {
@@ -388,9 +384,8 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
     if (nav.currentPage() != UiPage::SETTINGS) {
       const UiPage prev = nav.currentPage();
       nav.switchPage(UiPage::SETTINGS, nowMs);
-      if (prev == UiPage::HOME && st.live.dockExpanded) {
-        novaStateWithLock([](NovaState& s) { s.live.dockExpanded = false; });
-        st.live.dockExpanded = false;
+      if (prev == UiPage::HOME) {
+        st.ui.dockExpanded = false;
       }
       playPetSfx(SfxKind::NEW_EVENT, cfg.soundPct);
       if (ctx.playTransition) ctx.playTransition(ctx.transCtx, TransKind::SHEET_UP, 220, nullptr);

@@ -246,7 +246,7 @@ static void mutateDockError(NovaState& st, NovaSettings& cfg) {
 
 static void mutateDockErrorExpanded(NovaState& st, NovaSettings& cfg) {
   mutateDockError(st, cfg);
-  st.live.dockExpanded = true;
+  st.ui.dockExpanded = true;
 }
 
 // AP 配网页（wifiApMode && !wifiConnected）：决定 #3 加二维码前后的基准图。
@@ -762,7 +762,7 @@ static void mutateClaudeChatRec(NovaState& st, NovaSettings& cfg) {
 // 录音态上滑取消：按钮转红 + 文案换成「松开取消录音」。
 static void mutateClaudeChatRecCancel(NovaState& st, NovaSettings& cfg) {
   mutateClaudeChatRec(st, cfg);
-  st.board.holdCancel = true;
+  st.ui.holdCancel = true;
 }
 
 // 草稿态：ASR 出字后待确认 —— 回执位换成草稿卡，底部切「重录 / 发送」双键。
@@ -907,13 +907,13 @@ static void mutateChatRec(NovaState& st, NovaSettings& cfg) {
   st.rec.gainDb = 24;
   st.rec.level = 72;
   st.rec.durMs = 4200;
-  st.board.holdCancel = false;
+  st.ui.holdCancel = false;
   st.chat.gen = 2;
 }
 
 static void mutateChatRecCancel(NovaState& st, NovaSettings& cfg) {
   mutateChatRec(st, cfg);
-  st.board.holdCancel = true;
+  st.ui.holdCancel = true;
 }
 
 static void mutateChatDraft(NovaState& st, NovaSettings& cfg) {

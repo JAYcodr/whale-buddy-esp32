@@ -205,9 +205,6 @@ void handlePageCommand(const char* p, UiNav& nav, bool& needFull) {
   else if (strcmp(p, "settings_display") == 0 || strcmp(p, "settings_aod") == 0) { nav.switchPage(UiPage::SETTINGS, serialNowMs); pageSettingsSetTab(1); needFull = true; }
   else if (strcmp(p, "tokens") == 0)   { nav.switchPage(UiPage::TOKENS, serialNowMs); needFull = true; }
   else if (strcmp(p, "chat") == 0)     { nav.switchPage(UiPage::CHAT, serialNowMs); needFull = true; }
-  if (prevSerialPage == UiPage::HOME && nav.currentPage() != UiPage::HOME) {
-    novaStateWithLock([](NovaState& s) { s.live.dockExpanded = false; });
-  }
   g_pendingInteract = true;
 }
 

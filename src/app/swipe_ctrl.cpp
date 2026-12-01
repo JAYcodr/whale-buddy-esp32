@@ -150,9 +150,8 @@ bool SwipeCtrl::tickAndRender(ActionCtx& ctx, Arduino_Canvas* canvas, uint64_t n
     hwDisplayPushRect(0, pushY, UI_W, (int16_t)(UI_H - pushY));
 
     ctx.nav.switchPage(targetPage, ctx.nowMs);
-    if (originPage == UiPage::HOME && targetPage != UiPage::HOME && ctx.st.live.dockExpanded) {
-      novaStateWithLock([](NovaState& s) { s.live.dockExpanded = false; });
-      ctx.st.live.dockExpanded = false;
+    if (originPage == UiPage::HOME && targetPage != UiPage::HOME) {
+      ctx.st.ui.dockExpanded = false;
     }
     sfxPlayPet(SfxKind::NAV_TICK, ctx.cfg.soundPct, activeAudioPet());
     fromCaptured = false;

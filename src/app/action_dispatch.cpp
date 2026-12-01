@@ -25,12 +25,8 @@ inline void playPetSfx(SfxKind kind, uint8_t volPct) {
 }
 
 void setChatToast(NovaState& st, uint32_t nowMs, const char* msg) {
-  novaStateWithLock([&](NovaState& s) {
-    novaSafeUtf8Copy(s.board.toast, sizeof(s.board.toast), msg);
-    s.board.toastStartMs = nowMs;
-    s.board.gen++;
-  });
-  st.board.toastStartMs = nowMs;
+  novaSafeUtf8Copy(st.ui.toast, sizeof(st.ui.toast), msg);
+  st.ui.toastStartMs = nowMs;
 }
 
 void triggerTransition(ActionCtx& ctx, TransKind kind, uint32_t ms,
@@ -122,10 +118,7 @@ void handleSettingApplied(ActionCtx& ctx, const UiAction& act) {
     case UiAction::SET_THEME:
     case UiAction::SET_CLAUDE_LIGHT:
       ctx.nav.applyTheme((ui::UiTheme)settingsGet().uiTheme, ctx.nowMs);
-      if (ctx.st.live.dockExpanded) {
-        novaStateWithLock([](NovaState& s) { s.live.dockExpanded = false; });
-        ctx.st.live.dockExpanded = false;
-      }
+      ctx.st.ui.dockExpanded = false;
       ctx.rl.needFull = true;
       ctx.pwr.bright.invalidate();
       playPetSfx(SfxKind::SETTING_OK, ctx.cfg.soundPct);
@@ -185,14 +178,11 @@ void confirmAndSendChatDraft(ActionCtx& ctx, const char* mode) {
   char dtext[NOVA_CHAT_TEXT_MAX + 1] = {};
   char targetId[48] = {};
   bool sent = false;
-  bool tooLong = false;
+  const char* toastMsg = nullptr;
   novaStateWithLock([&](NovaState& s) {
     if (!s.chat.draftActive) return;
     if (s.chat.draftTruncated) {
-      tooLong = true;
-      novaSafeUtf8Copy(s.board.toast, sizeof(s.board.toast), "超过 100 字，请重说");
-      s.board.toastStartMs = ctx.nowMs;
-      s.board.gen++;
+      toastMsg = "超过 100 字，请重说";
       return;
     }
     const BoardSession* target = novaBoardFind(s, s.board.targetId);
@@ -200,9 +190,7 @@ void confirmAndSendChatDraft(ActionCtx& ctx, const char* mode) {
       target = novaBoardDefaultTarget(s);
     }
     if (!target) {
-      novaSafeUtf8Copy(s.board.toast, sizeof(s.board.toast), "请先选可用会话");
-      s.board.toastStartMs = ctx.nowMs;
-      s.board.gen++;
+      toastMsg = "请先选可用会话";
       return;
     }
     did = s.chat.draftId;
@@ -230,9 +218,10 @@ void confirmAndSendChatDraft(ActionCtx& ctx, const char* mode) {
     s.chat.gen++;
     s.board.gen++;
   });
-  if (tooLong) {
+  novaStateSync(&ctx.st);
+  if (toastMsg) {
+    setChatToast(ctx.st, ctx.nowMs, toastMsg);
     playPetSfx(SfxKind::DENY, ctx.cfg.soundPct);
-    novaStateRead(&ctx.st);
     ctx.rl.needFull = true;
     return;
   }
@@ -242,7 +231,6 @@ void confirmAndSendChatDraft(ActionCtx& ctx, const char* mode) {
   } else {
     playPetSfx(SfxKind::DENY, ctx.cfg.soundPct);
   }
-  novaStateRead(&ctx.st);
   ctx.rl.needFull = true;
 }
 
@@ -258,9 +246,8 @@ void handleAction(ActionCtx& ctx, const UiAction& act, int slideDir, int swipeOr
       const UiPage newPage  = (UiPage)act.value;
       ctx.nav.switchPage(newPage, ctx.nowMs);
       if (prevPage == UiPage::SETTINGS && newPage != UiPage::SETTINGS) ctx.settingsGrab = false;
-      if (prevPage == UiPage::HOME && newPage != UiPage::HOME && st.live.dockExpanded) {
-        novaStateWithLock([](NovaState& s) { s.live.dockExpanded = false; });
-        st.live.dockExpanded = false;
+      if (prevPage == UiPage::HOME && newPage != UiPage::HOME) {
+        st.ui.dockExpanded = false;
       }
       playPetSfx(SfxKind::NAV_TICK, cfg.soundPct);
       if (prevPage != UiPage::SETTINGS && newPage == UiPage::SETTINGS) {
@@ -306,7 +293,7 @@ void handleAction(ActionCtx& ctx, const UiAction& act, int slideDir, int swipeOr
       const bool toPc  = (act.kind == UiAction::TO_PC);
       netPublishDecision(st.approval.id, allow, toPc);
       novaStateWithLock([](NovaState& s) { s.approval.active = false; s.approval.gen++; });
-      novaStateRead(&st);
+      novaStateSync(&st);
       ctx.lastApGen = st.approval.gen;
       ctx.wasApprovalActive = false;
       ctx.choreo.oneShotKey = toPc ? NvaAnimKey::THINKING
@@ -331,10 +318,7 @@ void handleAction(ActionCtx& ctx, const UiAction& act, int slideDir, int swipeOr
       resolveActivePetRoot(settingsGet().petKind, nextRoot, sizeof(nextRoot));
       nvaSwitchRoot(nextRoot);
       ctx.choreo.clearTransient();
-      if (st.live.dockExpanded) {
-        novaStateWithLock([](NovaState& s) { s.live.dockExpanded = false; });
-        st.live.dockExpanded = false;
-      }
+      st.ui.dockExpanded = false;
       ctx.pwr.bright.invalidate();
       netPublishPrefs();
       ctx.rl.needFull = true;
@@ -356,7 +340,7 @@ void handleAction(ActionCtx& ctx, const UiAction& act, int slideDir, int swipeOr
       else playPetSfx(SfxKind::NAV_TICK, cfg.soundPct);
       break;
     case UiAction::DOCK_TOGGLE:
-      novaStateWithLock([](NovaState& s) { s.live.dockExpanded = !s.live.dockExpanded; });
+      st.ui.dockExpanded = !st.ui.dockExpanded;
       playPetSfx(SfxKind::NAV_TICK, cfg.soundPct);
       ctx.rl.needFull = true;
       break;
@@ -382,7 +366,7 @@ void handleAction(ActionCtx& ctx, const UiAction& act, int slideDir, int swipeOr
             s.rec.gen++;
             s.chat.gen++;
           });
-          novaStateRead(&st);
+          novaStateSync(&st);
         }
       }
       break;
@@ -407,7 +391,7 @@ void handleAction(ActionCtx& ctx, const UiAction& act, int slideDir, int swipeOr
         s.chat.gen++;
         s.board.gen++;
       });
-      novaStateRead(&st);
+      novaStateSync(&st);
       playPetSfx(SfxKind::NAV_TICK, cfg.soundPct);
       ctx.rl.needFull = true;
       break;
@@ -425,7 +409,7 @@ void handleAction(ActionCtx& ctx, const UiAction& act, int slideDir, int swipeOr
           s.board.gen++;
         }
       });
-      novaStateRead(&st);
+      novaStateSync(&st);
       playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
       ctx.rl.needFull = true;
       break;
@@ -453,14 +437,18 @@ void handleAction(ActionCtx& ctx, const UiAction& act, int slideDir, int swipeOr
         s.board.gen++;
       });
       if (waitClicked && !st.approval.active) setChatToast(st, ctx.nowMs, "请回电脑端确认此审批");
-      novaStateRead(&st);
+      novaStateSync(&st);
       playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
       ctx.rl.needFull = true;
       break;
     }
     case UiAction::CHAT_DELIVERY_DISMISS:
-      novaStateWithLock([](NovaState& s) { s.chat.delivery.kind = ChatDelivKind::NONE; s.board.gen++; });
-      novaStateRead(&st);
+      novaStateWithLock([](NovaState& s) {
+        s.chat.delivery.kind = ChatDelivKind::NONE;
+        s.chat.gen++;
+        s.board.gen++;
+      });
+      novaStateSync(&st);
       playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
       ctx.rl.needFull = true;
       break;

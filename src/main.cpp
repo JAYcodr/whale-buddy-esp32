@@ -170,7 +170,8 @@ void uiTaskFn(void*) {
     });
 
     static NovaState st;
-    novaStateRead(&st);
+    novaStateSync(&st);
+    if (nav.currentPage() != UiPage::HOME) st.ui.dockExpanded = false;
 
     const HwRecSnapshot recSnap = hwAudioRecSnapshot();
     if (recSnap.recording) {
@@ -215,11 +216,11 @@ void uiTaskFn(void*) {
         s.rec.err[0] = '\0';
         s.rec.gen++;
       });
-      novaStateRead(&st);
+      novaStateSync(&st);
       if (!netStartMicUpload(recSnap.pcmData, recSnap.sampleCount, recSnap.clipId,
                              recSnap.gainDb, recSnap.durMs, recSnap.peakDb,
                              recSnap.rmsDb, recSnap.clipPermille)) {
-        novaStateRead(&st);
+        novaStateSync(&st);
       }
       playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
       rl.needFull = true;
@@ -237,7 +238,7 @@ void uiTaskFn(void*) {
         timedOut = novaRecCheckWaitTimeout(s, nowMs);
       });
       if (timedOut) {
-        novaStateRead(&st);
+        novaStateSync(&st);
         rl.needFull = true;
       }
     }
@@ -247,17 +248,13 @@ void uiTaskFn(void*) {
         delivTimedOut = novaChatCheckDelivTimeout(s, nowMs);
       });
       if (delivTimedOut) {
-        novaStateRead(&st);
+        novaStateSync(&st);
         rl.needFull = true;
       }
     }
-    if (st.board.toast[0] && nowMs >= st.board.toastStartMs &&
-        (uint32_t)(nowMs - st.board.toastStartMs) >= 1500u) {
-      novaStateWithLock([](NovaState& s) {
-        s.board.toast[0] = '\0';
-        s.board.gen++;
-      });
-      novaStateRead(&st);
+    if (st.ui.toast[0] && nowMs >= st.ui.toastStartMs &&
+        (uint32_t)(nowMs - st.ui.toastStartMs) >= 1500u) {
+      st.ui.toast[0] = '\0';
     }
 
     // ── AOD / 亮屏时间状态机 ────────────────────────────────────────
@@ -577,7 +574,7 @@ void uiTaskFn(void*) {
         rl.needFull = true;
       }
     }
-    if (st.live.dockExpanded && st.live.turnError && st.live.errMsg[0] && !pwr.screenOff) {
+    if (st.ui.dockExpanded && st.live.turnError && st.live.errMsg[0] && !pwr.screenOff) {
       rl.needFull = true;  // 浮层期间锁全量重绘，压住宠物动画
     }
     if (!st.approval.active && nav.currentPage() == UiPage::SETTINGS) {

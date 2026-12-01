@@ -504,7 +504,7 @@ void drawHomeTide(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, u
   hs.prevHadBubble = false;
   drawStageContentTide(c, st, cfg, frame, nullptr, nullptr, nullptr, nullptr);
   drawTideDock(c, st, cfg, bg);
-  if (st.live.dockExpanded && st.live.turnError && st.live.errMsg[0]) {
+  if (st.ui.dockExpanded && st.live.turnError && st.live.errMsg[0]) {
     drawDockDetail(c, st);
   }
 }

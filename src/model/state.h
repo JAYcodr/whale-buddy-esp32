@@ -128,7 +128,6 @@ struct LiveState {
   char     sessTitle[40];   // 当前会话标题
   char     lastTool[24];    // 上一个工具名
   char     errMsg[136];     // 本轮异常原文，供展开查看
-  bool     dockExpanded;    // 异常详情是否展开（纯本地 UI 状态）
   uint32_t rxMs;
   uint32_t gen;
 };
@@ -263,9 +262,15 @@ struct BoardState {
   uint32_t     gen;
   char         targetId[48];
   char         expandedId[48];
-  bool         holdCancel;
-  char         toast[40];
-  uint32_t     toastStartMs;
+};
+
+// 纯本地 UI 瞬态：仅由 task_ui 单线程读写，novaStateSync 不会覆盖它，无需进跨任务锁。
+struct UiLocalState {
+  bool     synced;
+  bool     dockExpanded;
+  bool     holdCancel;
+  char     toast[40];
+  uint32_t toastStartMs;
 };
 
 struct NovaState {
@@ -280,6 +285,7 @@ struct NovaState {
   VoiceRecState  rec;
   ChatState      chat;
   BoardState     board;
+  UiLocalState   ui;
 };
 
 constexpr uint32_t NOVA_REC_ACK_TIMEOUT_MS    = 10000u;  // 等待宿主 mic_ack（本地 MQTT 往返）
@@ -288,6 +294,8 @@ constexpr uint32_t NOVA_CHAT_DELIV_TIMEOUT_MS = 180000u; // 等待宿主会话�
 
 void novaStateInit(const char* devId, const char* fwVer);
 void novaStateRead(NovaState* out);
+// 按版本增量同步共享状态到 out（保留 out->ui 纯本地瞬态不被覆盖）。
+void novaStateSync(NovaState* out);
 // UTF-8 安全拷贝：按整字符截断，返回实际写入的字节数（不含结尾 NUL）。
 size_t novaSafeUtf8Copy(char* dst, size_t cap, const char* src);
 bool novaRecCheckWaitTimeout(NovaState& st, uint32_t nowMs);

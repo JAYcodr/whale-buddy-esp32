@@ -434,12 +434,12 @@ void drawDockTide(NovaCanvas& c, const NovaState& st) {
 void drawRecordingOverlayTide(NovaCanvas& c, const NovaState& st) {
   const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
   const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
-  const uint16_t bg = st.board.holdCancel ? ui::tide::BG_CRIMSON : ui::tide::BG_NIGHT;
+  const uint16_t bg = st.ui.holdCancel ? ui::tide::BG_CRIMSON : ui::tide::BG_NIGHT;
   const uint16_t dim = ui::tide::dimOn(bg);
   c.fillScreen(bg);
 
   ui::drawTextCentered(c, ui::fontAscii14(), (int16_t)(UI_W / 2 + ox), (int16_t)(82 + oy),
-                       st.board.holdCancel ? "RELEASE TO CANCEL" : "RECORDING // VOICE", dim, bg);
+                       st.ui.holdCancel ? "RELEASE TO CANCEL" : "RECORDING // VOICE", dim, bg);
 
   constexpr int kBars = 15;
   constexpr int16_t barW = 5;
@@ -469,7 +469,7 @@ void drawRecordingOverlayTide(NovaCanvas& c, const NovaState& st) {
                        durBuf, ui::tide::WHITE, bg);
 
   ui::drawTextCentered(c, ui::fontCjk16(), (int16_t)(UI_W / 2 + ox), (int16_t)(334 + oy),
-                       st.board.holdCancel ? "松开手指即作废" : "松开发送 · 上滑取消",
+                       st.ui.holdCancel ? "松开手指即作废" : "松开发送 · 上滑取消",
                        ui::tide::WHITE, bg);
 
   ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(UI_W / 2 + ox), (int16_t)(362 + oy),
@@ -477,17 +477,17 @@ void drawRecordingOverlayTide(NovaCanvas& c, const NovaState& st) {
 }
 
 void drawToastTide(NovaCanvas& c, const NovaState& st) {
-  if (!st.board.toast[0]) return;
-  if (st.tel.nowMs < st.board.toastStartMs || (st.tel.nowMs - st.board.toastStartMs) >= 1500u) return;
+  if (!st.ui.toast[0]) return;
+  if (st.tel.nowMs < st.ui.toastStartMs || (st.tel.nowMs - st.ui.toastStartMs) >= 1500u) return;
   const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
   const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
-  const ui::TextMetrics tm = ui::measureText(c, ui::fontCjk14(), st.board.toast);
+  const ui::TextMetrics tm = ui::measureText(c, ui::fontCjk14(), st.ui.toast);
   int16_t tw = (int16_t)(tm.w + 28);
   if (tw < 96) tw = 96;
   if (tw > UI_SAFE_W) tw = UI_SAFE_W;
   const ui::Rect tr{ (int16_t)((UI_W - tw) / 2 + ox), (int16_t)(66 + oy), tw, 28 };
   c.fillRect(tr.x, tr.y, tr.w, tr.h, ui::tide::WHITE);
-  ui::drawTextCenteredInRect(c, ui::fontCjk14(), tr, st.board.toast,
+  ui::drawTextCenteredInRect(c, ui::fontCjk14(), tr, st.ui.toast,
                              ui::tide::SURF_INK, ui::tide::WHITE);
 }
 

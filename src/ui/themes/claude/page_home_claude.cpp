@@ -354,7 +354,7 @@ void drawHomeClaude(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg,
   hc::footer(c, 1, 6, hc::sigForPet(cfg.petKind), ox, oy);
 
   // 异常详情浮层：码头会话列表在值班簿里不画（账本只留计数），但这张卡还能用。
-  if (st.live.dockExpanded && st.live.turnError && st.live.errMsg[0]) {
+  if (st.ui.dockExpanded && st.live.turnError && st.live.errMsg[0]) {
     drawDockDetail(c, st);
   }
 }
