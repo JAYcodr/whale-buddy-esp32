@@ -102,8 +102,8 @@ Agent 突然想执行 `rm -rf` 或者敏感工具时，无论你当前停在哪�
 
 ## 给折腾党：底子有多硬核
 
-- **满血 60fps 局部脏矩形 + 双缓存滑屏**：自研 `NVA2` 帧动画（24 动作槽位、XOR 帧间差分 + zlib 压缩），PSRAM 解码配合内部 SRAM 分带 DMA 局部刷新，稳定跑满 **60 fps**；页面左右滑动采用 `180ms` PSRAM 双缓存 `easeOutCubic` 合成，全套缓动体系收在 `src/ui/easing.h`。
-- **双角色统一档案与零依赖单测**：角色尺寸边界、镜像白名单、台词开关与资产路径收敛在 [`src/model/pet_profile.h`](src/model/pet_profile.h)，配合主机端纯逻辑单测与 100 项像素基线回归（`tools/check_all.sh`）。
+- **满血 60fps 局部脏矩形 + 跟手双缓存滑屏**：自研 `NVA2` 帧动画（24 动作槽位、XOR 帧间差分 + zlib 压缩），PSRAM 解码配合内部 SRAM 分带 DMA 局部刷新，稳定跑满 **60 fps**；页面左右滑动采用 PSRAM 双缓存交互式跟手合成（支持半路悬停、弹簧落位与中途接住），全套缓动体系收在 `src/ui/easing.h`。
+- **分域状态、增量同步与零依赖单测**：`NovaState` 按业务域拆分为 11 个嵌套子结构体并支持按版本增量同步（`novaStateSync`），角色尺寸边界、镜像白名单、台词开关与资产路径收敛在 [`src/model/pet_profile.h`](src/model/pet_profile.h)，配合主机端纯逻辑单测与 100 项像素基线回归（`tools/check_all.sh`）。
 - **专门定制的 `4-bpp` 抗锯齿字体**：内嵌 `PingFang SC`（覆盖 ASCII + GB2312 一级 3,755 常用字及宠萌符号，共 3,902 字形）和 `DIN Alternate Bold` 仪表大数字，配合亚像素抗锯齿圆角与图元。
 - **省电不装死**：插电活跃时 UI 忙率 ~52%（240MHz），进入 AOD 熄屏时钟后直降到每分钟仅 5 次刷新、UI 忙率 **~2%**（80MHz），带防烧屏周期微漂移。
 - **认真的电量估算与热保护充电**：补齐 AXP2101 针对 600mAh 小电池的充电参数与动态限流（PMU 到 49°C / 53°C / 59°C 自动降流/停充）；结合 **OCV 曲线 + 充电阶段机 + 满空锚点 + 单调平滑** 计算百分比。
@@ -115,7 +115,8 @@ Agent 突然想执行 `rm -rf` 或者敏感工具时，无论你当前停在哪�
 ```text
 .
 ├── src/
-│   ├── main.cpp           # UI 主循环、180ms 滑屏合成、双宠物加载与串口截图命令
+│   ├── main.cpp           # setup/loop 与 task_ui 主循环入口
+│   ├── app/               # 应用调度（输入路由、跟手滑屏、UiAction 分发、电源状态机、动作编排、串口调试）
 │   ├── anim/              # .nva 帧动画解码与 PSRAM 调度
 │   ├── audio/             # ES8311 提示音、Clawd 8-bit chiptune 电子音与 ADPCM 播放
 │   ├── boards/            # Waveshare ESP32-S3-Touch-AMOLED-1.8 引脚与屏参
