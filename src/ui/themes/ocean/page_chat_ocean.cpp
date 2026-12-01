@@ -233,8 +233,7 @@ void drawDeliveryCard(NovaCanvas& c, const NovaState& st, const ui::Rect& dr) {
   } else {
     char body[160] = {};
     if (d.kind == ChatDelivKind::SENT) {
-      if (d.queuePos > 0) snprintf(body, sizeof(body), "排队第 %u 位 · 已送入会话", (unsigned)d.queuePos);
-      else snprintf(body, sizeof(body), "已进入会话队列");
+      snprintf(body, sizeof(body), "已送入会话");
     } else if (d.kind == ChatDelivKind::RUN) {
       snprintf(body, sizeof(body), "它正在处理这句话，等它说完");
     } else if (d.kind == ChatDelivKind::FAIL) {

@@ -619,4 +619,116 @@ describe('导演上下文摘要（今日 Token）', () => {
     assert.equal(seenOpts[seenOpts.length - 1].pet, 1);
     bridge.stop();
   });
+
+  it('buffers delivery in outbox when disconnected, coalesces per clipId, and flushes once on reconnect', async () => {
+    const mockClient = createMockMqttClient();
+    const bridge = createNovaBridge({
+      mqttConnect: () => mockClient,
+      fetchAllQuota: async () => ({ t: 'quota', cards: [] }),
+      fetchModelDialRank: async () => null,
+      tokensEnabled: false,
+      powerLogEnabled: false,
+      replySummarizer: async ({ assistantText }) => assistantText,
+    });
+    bridge.start();
+    mockClient.emit('connect');
+    mockClient.emit('message', 'nova/D93468/hello', Buffer.from(JSON.stringify({ online: true })));
+    bridge.onSessionEvent({ id: 's1' }, { type: 'session/title', data: { title: '测试会话' } });
+
+    const mockController = {
+      async list() {
+        return { items: [{ sessionId: 's1', title: '测试会话', cwd: '/tmp/nova-buddy', running: false }] };
+      },
+      async prompt() {},
+      follow() {
+        return (async function* () {
+          // Simulate disconnect right after prompt, before run/reply
+          mockClient.connected = false;
+          yield { type: 'event', event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '离线期间完成的回复' }] } } } };
+          yield { type: 'event', event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } };
+        })();
+      },
+    };
+    bridge.setSessionController(mockController);
+
+    mockClient.emit(
+      'message',
+      'nova/D93468/up',
+      Buffer.from(JSON.stringify({ evt: 'chat_send', id: 77, text: '在吗', target: 's1', mode: 'queue' })),
+    );
+    await new Promise((r) => setTimeout(r, 30));
+
+    // Reconnect: outbox should emit only the final 'reply' for clipId=77, no duplicate 'sent'/'run', no pos
+    const beforeCount = mockClient.published.length;
+    mockClient.connected = true;
+    mockClient.emit('connect');
+    await new Promise((r) => setTimeout(r, 20));
+    const flushed = mockClient.published.slice(beforeCount).filter((p) => p.topic === 'nova/D93468/chat');
+    assert.equal(flushed.length, 1);
+    assert.equal(flushed[0].payload.t, 'delivery');
+    assert.equal(flushed[0].payload.id, 77);
+    assert.equal(flushed[0].payload.kind, 'reply');
+    assert.equal(flushed[0].payload.pos, undefined);
+
+    // Second reconnect must NOT resend
+    const afterFirstCount = mockClient.published.length;
+    mockClient.emit('connect');
+    await new Promise((r) => setTimeout(r, 20));
+    const secondFlushed = mockClient.published.slice(afterFirstCount).filter((p) => p.topic === 'nova/D93468/chat');
+    assert.equal(secondFlushed.length, 0);
+
+    bridge.stop();
+  });
+
+  it('emits merged fail with ids on per-device pendingChatQueue overflow and backfills fail when follow ends early', async () => {
+    const mockClient = createMockMqttClient();
+    const bridge = createNovaBridge({
+      mqttConnect: () => mockClient,
+      fetchAllQuota: async () => ({ t: 'quota', cards: [] }),
+      fetchModelDialRank: async () => null,
+      tokensEnabled: false,
+      powerLogEnabled: false,
+    });
+    bridge.start();
+    mockClient.emit('connect');
+    mockClient.emit('message', 'nova/D93468/hello', Buffer.from(JSON.stringify({ online: true })));
+
+    // Enqueue 9 messages while sessionController is null -> 1st (id=1) overflows
+    for (let i = 1; i <= 9; i++) {
+      mockClient.emit(
+        'message',
+        'nova/D93468/up',
+        Buffer.from(JSON.stringify({ evt: 'chat_send', id: i, text: `msg ${i}`, target: 's1' })),
+      );
+    }
+    await new Promise((r) => setTimeout(r, 20));
+    const overflowFails = mockClient.published.filter(
+      (p) => p.topic === 'nova/D93468/chat' && p.payload.kind === 'fail' && Array.isArray(p.payload.ids),
+    );
+    assert.equal(overflowFails.length, 1);
+    assert.deepEqual(overflowFails[0].payload.ids, [1]);
+    const sentWithoutPos = mockClient.published.filter(
+      (p) => p.topic === 'nova/D93468/chat' && p.payload.kind === 'sent',
+    );
+    assert.ok(sentWithoutPos.every((p) => p.payload.pos === undefined));
+
+    // When follow() ends without turn/end, backfill kind:'fail'
+    const earlyController = {
+      async list() {
+        return { items: [{ sessionId: 's1', title: '测试会话', cwd: '/tmp/nova-buddy', running: true }] };
+      },
+      async prompt() {},
+      follow() {
+        return (async function* () {})();
+      },
+    };
+    bridge.setSessionController(earlyController);
+    await new Promise((r) => setTimeout(r, 30));
+    const earlyFails = mockClient.published.filter(
+      (p) => p.topic === 'nova/D93468/chat' && p.payload.kind === 'fail' && p.payload.text === '会话连接提前结束',
+    );
+    assert.ok(earlyFails.length >= 1);
+
+    bridge.stop();
+  });
 });

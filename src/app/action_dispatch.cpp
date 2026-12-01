@@ -211,11 +211,11 @@ void confirmAndSendChatDraft(ActionCtx& ctx, const char* mode) {
     novaSafeUtf8Copy(s.boardTargetId, sizeof(s.boardTargetId), target->id);
     if (dtext[0]) {
       s.chatWaitingReply = true;
+      s.chatPendingClipId = did;
       s.recErr[0] = '\0';
       if (s.recState == 5) s.recState = 0;
       s.chatDelivery.kind = ChatDelivKind::SENT;
       s.chatDelivery.id = did;
-      s.chatDelivery.queuePos = 1;
       s.chatDelivery.secs = 0;
       s.chatDelivery.updatedMs = ctx.nowMs;
       novaSafeUtf8Copy(s.chatDelivery.targetId, sizeof(s.chatDelivery.targetId), target->id);

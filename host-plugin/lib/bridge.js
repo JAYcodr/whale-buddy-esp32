@@ -184,7 +184,11 @@ export function createNovaBridge(options = {}) {
   // 拿实时标题：list() 的 SessionSummary 不含 title，重启后收不到历史 session/title 事件，
   // 只能靠 sessionTitle.get(session) 补，否则看板会退化成 cwd 末段（工作区名）。
   let titleSource = options.titleSource || null;
-  const pendingChatQueue = []; // { id, clipId, text, target, mode, enqueuedAt }
+  const CHAT_QUEUE_LIMIT = 8;
+  const CHAT_DELIV_TTL_MS = 180_000; // 与设备侧 NOVA_CHAT_DELIV_TIMEOUT_MS (180000) 对齐
+  const pendingChatQueues = new Map(); // deviceId -> [{ id, clipId, text, target, mode, enqueuedAt }]
+  const deliveryOutbox = new Map();    // `${id}:${clipId}` -> { id, suffix, obj, qos, retain, enqueuedAt }
+  let flushingOutbox = false;
   const activeFollowAborts = new Set();
   let monoReqSeq = 1;
   let lastSayText = '';
@@ -297,10 +301,63 @@ export function createNovaBridge(options = {}) {
   }
 
   function publishTo(id, suffix, obj, { qos = 1, retain = false } = {}) {
-    if (!client?.connected) return;
+    if (!client?.connected) {
+      if (obj && obj.t === 'delivery' && obj.id != null) {
+        deliveryOutbox.set(`${id}:${obj.id}`, {
+          id,
+          suffix,
+          obj,
+          qos,
+          retain,
+          enqueuedAt: Date.now(),
+        });
+        warn(`nova-buddy: mqtt 离线，暂存 delivery nova/${id}/${suffix} id=${obj.id} kind=${obj.kind}`);
+      }
+      return;
+    }
     client.publish(`nova/${id}/${suffix}`, JSON.stringify(obj), { qos, retain }, (err) => {
       if (err) warn(`nova-buddy: publish 失败 nova/${id}/${suffix}: ${err.message || err}`);
     });
+  }
+
+  function flushDeliveryOutbox() {
+    if (flushingOutbox || !client?.connected || deliveryOutbox.size === 0) return;
+    flushingOutbox = true;
+    const now = Date.now();
+    let expiredCount = 0;
+    const items = [];
+    for (const [key, entry] of deliveryOutbox.entries()) {
+      deliveryOutbox.delete(key);
+      if (now - entry.enqueuedAt > CHAT_DELIV_TTL_MS) {
+        expiredCount++;
+      } else {
+        items.push(entry);
+      }
+    }
+    if (expiredCount > 0) {
+      warn(`nova-buddy: outbox 清理过期 delivery ${expiredCount} 条 (TTL=${CHAT_DELIV_TTL_MS}ms)`);
+    }
+    let idx = 0;
+    const next = () => {
+      if (idx >= items.length || !client?.connected) {
+        flushingOutbox = false;
+        return;
+      }
+      const entry = items[idx++];
+      const topic = `nova/${entry.id}/${entry.suffix}`;
+      const payload = JSON.stringify(entry.obj);
+      const opts = { qos: entry.qos, retain: entry.retain };
+      if (client.publish.length >= 4) {
+        client.publish(topic, payload, opts, (err) => {
+          if (err) warn(`nova-buddy: outbox 补发失败 ${topic}: ${err.message || err}`);
+          next();
+        });
+      } else {
+        client.publish(topic, payload, opts);
+        next();
+      }
+    };
+    next();
   }
 
   function publishAll(suffix, obj, opts) {
@@ -740,22 +797,25 @@ export function createNovaBridge(options = {}) {
     sessionController = ctrl || null;
     if (!sessionController) return;
     syncSessionsFromController().catch(() => {});
-    while (pendingChatQueue.length > 0) {
-      const item = pendingChatQueue.shift();
-      if (Date.now() - item.enqueuedAt > 15000) {
-        publishTo(item.id, 'chat', {
-          t: 'delivery',
-          id: item.clipId,
-          kind: 'fail',
-          target: item.target,
-          text: '宿主会话服务启动超时',
-        }, { qos: 1, retain: false });
-        continue;
+    for (const [, q] of pendingChatQueues.entries()) {
+      while (q.length > 0) {
+        const item = q.shift();
+        if (Date.now() - item.enqueuedAt > 15000) {
+          publishTo(item.id, 'chat', {
+            t: 'delivery',
+            id: item.clipId,
+            kind: 'fail',
+            target: item.target,
+            text: '宿主会话服务启动超时',
+          }, { qos: 1, retain: false });
+          continue;
+        }
+        handleChatSend(item.id, item.clipId, item.text, item.target, item.mode).catch((err) => {
+          warn(`nova-buddy: queued chat_send 异常 ${err?.message || err}`);
+        });
       }
-      handleChatSend(item.id, item.clipId, item.text, item.target, item.mode).catch((err) => {
-        warn(`nova-buddy: queued chat_send 异常 ${err?.message || err}`);
-      });
     }
+    pendingChatQueues.clear();
   }
 
   async function resolveTargetSession(requestedTarget) {
@@ -827,13 +887,28 @@ export function createNovaBridge(options = {}) {
       if (hasCustomChatReply && !target) {
         return handleLegacyChatSend(id, clipId, text);
       }
-      if (pendingChatQueue.length >= 8) pendingChatQueue.shift();
-      pendingChatQueue.push({ id, clipId, text, target, mode, enqueuedAt: Date.now() });
+      let q = pendingChatQueues.get(id);
+      if (!q) {
+        q = [];
+        pendingChatQueues.set(id, q);
+      }
+      if (q.length >= CHAT_QUEUE_LIMIT) {
+        const dropped = q.splice(0, q.length - CHAT_QUEUE_LIMIT + 1);
+        const ids = dropped.map((d) => d.clipId);
+        publishTo(id, 'chat', {
+          t: 'delivery',
+          id: ids[0],
+          ids,
+          kind: 'fail',
+          target,
+          text: `排队溢出，${ids.length} 条未送达`,
+        }, { qos: 1, retain: false });
+      }
+      q.push({ id, clipId, text, target, mode, enqueuedAt: Date.now() });
       publishTo(id, 'chat', {
         t: 'delivery',
         id: clipId,
         kind: 'sent',
-        pos: 1,
         target,
         name: cleanBoardName(sessions.get(target)?.boardName || sessions.get(target)?.title || '', ''),
       }, { qos: 1, retain: false });
@@ -859,6 +934,7 @@ export function createNovaBridge(options = {}) {
     activeFollowAborts.add(ac);
     const timeout = setTimeout(() => ac.abort(), 10 * 60 * 1000);
 
+    let terminalSent = false;
     try {
       const frames = sessionController.follow({ address: { kind: 'session', sessionId } }, ac.signal);
       await sessionController.prompt({
@@ -872,7 +948,6 @@ export function createNovaBridge(options = {}) {
         t: 'delivery',
         id: clipId,
         kind: 'sent',
-        pos: safeMode === 'steer' ? 0 : 1,
         target: sessionId,
         name,
       }, { qos: 1, retain: false });
@@ -885,7 +960,7 @@ export function createNovaBridge(options = {}) {
         const ev = frame.event;
         if (ev.type === 'user/message') {
           const src = ev.data?.source;
-          if (src?.rpcId === requestId && (!src.kind || src.kind === 'user')) {
+          if (!admitted && (!src?.rpcId || src.rpcId === requestId) && (!src?.kind || src.kind === 'user')) {
             admitted = true;
             publishTo(id, 'chat', {
               t: 'delivery',
@@ -898,17 +973,29 @@ export function createNovaBridge(options = {}) {
           }
           continue;
         }
-        if (!admitted) continue;
         if (ev.type === 'assistant/message') {
+          if (!admitted) {
+            admitted = true;
+            publishTo(id, 'chat', {
+              t: 'delivery',
+              id: clipId,
+              kind: 'run',
+              secs: 0,
+              target: sessionId,
+              name,
+            }, { qos: 1, retain: false });
+          }
           const chunk = extractAssistantText(ev.data);
           if (chunk) turnTexts.push(chunk);
           continue;
         }
+        if (!admitted) continue;
         if (ev.type === 'turn/end') {
           const kind = ev.data?.reason?.kind;
           if (kind === 'error') {
             const errMsg = ev.data?.reason?.error?.message || '本轮异常结束';
             const outErr = await replySummarizer({ userText: text, errText: errMsg }, aiCfg, log);
+            terminalSent = true;
             publishTo(id, 'chat', {
               t: 'delivery',
               id: clipId,
@@ -919,6 +1006,7 @@ export function createNovaBridge(options = {}) {
             }, { qos: 1, retain: false });
             await publishTts(clipForTts(outErr), { force: true, targetIds: [id] });
           } else if (turnTexts.length === 0) {
+            terminalSent = true;
             publishTo(id, 'chat', {
               t: 'delivery',
               id: clipId,
@@ -932,6 +1020,7 @@ export function createNovaBridge(options = {}) {
               assistantText: turnTexts.join('\n'),
             }, aiCfg, log);
             if (!summary) {
+              terminalSent = true;
               publishTo(id, 'chat', {
                 t: 'delivery',
                 id: clipId,
@@ -942,6 +1031,7 @@ export function createNovaBridge(options = {}) {
             } else {
               lastSayText = summary;
               lastSayAt = Date.now();
+              terminalSent = true;
               publishTo(id, 'chat', {
                 t: 'delivery',
                 id: clipId,
@@ -958,9 +1048,24 @@ export function createNovaBridge(options = {}) {
           break;
         }
       }
+      if (!closed && !terminalSent) {
+        terminalSent = true;
+        publishTo(id, 'chat', {
+          t: 'delivery',
+          id: clipId,
+          kind: 'fail',
+          target: sessionId,
+          name,
+          text: '会话连接提前结束',
+        }, { qos: 1, retain: false });
+      }
     } catch (err) {
-      if (!closed && err?.name !== 'AbortError') {
-        const msg = clipByDisplayWidth(`未送达：${sanitizeOneLine(err?.message || '投递失败', 28)}`, DEVICE_REPLY_WIDTH);
+      if (!closed && !terminalSent) {
+        terminalSent = true;
+        const rawMsg = err?.name === 'AbortError'
+          ? '等待回复超时'
+          : `未送达：${sanitizeOneLine(err?.message || '投递失败', 28)}`;
+        const msg = clipByDisplayWidth(rawMsg, DEVICE_REPLY_WIDTH);
         publishTo(id, 'chat', {
           t: 'delivery',
           id: clipId,
@@ -1042,6 +1147,7 @@ export function createNovaBridge(options = {}) {
     client.on('connect', () => {
       log(`connected to ${brokerUrl}`);
       client.subscribe(['nova/+/hello', 'nova/+/up', 'nova/+/mic/+'], { qos: 1 });
+      flushDeliveryOutbox();
       refreshQuota().catch(() => {});
       refreshRank(false).catch(() => {});
       refreshChoreo('boot', 30000).catch(() => {});

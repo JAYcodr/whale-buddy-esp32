@@ -69,7 +69,6 @@ enum class ChatDelivKind : uint8_t {
 struct ChatDelivery {
   ChatDelivKind kind;
   uint16_t      id;
-  uint8_t       queuePos;
   uint32_t      secs;
   uint32_t      updatedMs;
   char          targetId[48];
@@ -239,6 +238,7 @@ struct NovaState {
   char         chatDraftText[NOVA_CHAT_TEXT_MAX + 1];
   bool         chatDraftTruncated;   // ASR 原串超上限被截过：屏上必须可见，发送时拒绝
   bool         chatWaitingReply;
+  uint16_t     chatPendingClipId;    // 当前等待回执的 clipId（防 mqtt.js 重复投递与跨 clip 乱序）
   uint32_t     chatGen;
 
   BoardSession boardSessions[MAX_BOARD_SESSIONS];
@@ -258,14 +258,16 @@ struct NovaState {
   char         apNote[64];
 };
 
-constexpr uint32_t NOVA_REC_ACK_TIMEOUT_MS = 10000u; // 等待宿主 mic_ack（本地 MQTT 往返）
-constexpr uint32_t NOVA_REC_ASR_TIMEOUT_MS = 20000u; // 等待云端 ASR（高于宿主 15s 超时并留 5s 裕量）
+constexpr uint32_t NOVA_REC_ACK_TIMEOUT_MS    = 10000u;  // 等待宿主 mic_ack（本地 MQTT 往返）
+constexpr uint32_t NOVA_REC_ASR_TIMEOUT_MS    = 20000u;  // 等待云端 ASR（高于宿主 15s 超时并留 5s 裕量）
+constexpr uint32_t NOVA_CHAT_DELIV_TIMEOUT_MS = 180000u; // 等待宿主会话回执（与宿主 outbox TTL 对齐）
 
 void novaStateInit(const char* devId, const char* fwVer);
 void novaStateRead(NovaState* out);
 // UTF-8 安全拷贝：按整字符截断，返回实际写入的字节数（不含结尾 NUL）。
 size_t novaSafeUtf8Copy(char* dst, size_t cap, const char* src);
 bool novaRecCheckWaitTimeout(NovaState& st, uint32_t nowMs);
+bool novaChatCheckDelivTimeout(NovaState& st, uint32_t nowMs);
 const BoardSession* novaBoardFind(const NovaState& st, const char* id);
 const BoardSession* novaBoardDefaultTarget(const NovaState& st);
 const BoardSession* novaBoardCycleTarget(const NovaState& st, const char* curId);

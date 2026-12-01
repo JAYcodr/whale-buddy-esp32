@@ -241,6 +241,16 @@ void uiTaskFn(void*) {
         rl.needFull = true;
       }
     }
+    if (st.chatWaitingReply) {
+      bool delivTimedOut = false;
+      novaStateWithLock([&](NovaState& s) {
+        delivTimedOut = novaChatCheckDelivTimeout(s, nowMs);
+      });
+      if (delivTimedOut) {
+        novaStateRead(&st);
+        rl.needFull = true;
+      }
+    }
     if (st.boardToast[0] && nowMs >= st.boardToastStartMs &&
         (uint32_t)(nowMs - st.boardToastStartMs) >= 1500u) {
       novaStateWithLock([](NovaState& s) {

@@ -721,7 +721,6 @@ static void seedDesignChat(NovaState& st) {
   ChatDelivery& d = st.chatDelivery;
   d.kind = ChatDelivKind::SENT;      // 稿子那行写的就是「已送达」
   d.id = 7;
-  d.queuePos = 0;
   d.secs = 12;
   d.updatedMs = st.nowMs;
   std::strcpy(d.targetId, "b1");

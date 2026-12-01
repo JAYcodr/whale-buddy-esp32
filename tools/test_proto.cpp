@@ -475,11 +475,13 @@ int main() {
     novaStateWithLock([](NovaState& s) {
       s.recState = 0;
       s.chatWaitingReply = true;
+      s.chatPendingClipId = 99;
     });
     const char* replyOk = "{\"t\":\"reply\",\"id\":99,\"ok\":true,\"text\":\"当前一切正常\"}";
     CHECK(protoApplyMessage("chat", replyOk, std::strlen(replyOk), 4300));
     novaStateRead(&st);
     CHECK(!st.chatWaitingReply);
+    CHECK(st.chatPendingClipId == 0);
     CHECK(st.chatDelivery.kind == ChatDelivKind::REPLY);
     CHECK(st.chatDelivery.id == 99);
     CHECK(std::strcmp(st.chatDelivery.text, "当前一切正常") == 0);
@@ -487,7 +489,10 @@ int main() {
     CHECK(st.recErr[0] == '\0');
 
     // 7d. Reply 失败
-    novaStateWithLock([](NovaState& s) { s.chatWaitingReply = true; });
+    novaStateWithLock([](NovaState& s) {
+      s.chatWaitingReply = true;
+      s.chatPendingClipId = 100;
+    });
     const char* replyFail = "{\"t\":\"reply\",\"id\":100,\"ok\":false,\"err\":\"回复超时\"}";
     CHECK(protoApplyMessage("chat", replyFail, std::strlen(replyFail), 4400));
     novaStateRead(&st);
@@ -590,7 +595,10 @@ int main() {
     CHECK(validUtf8(st.chatDraftText));
 
     // 7f-4. 超长回复（400 B）：回复卡与播报各留 320 B，同样不劈字。
-    novaStateWithLock([](NovaState& s) { s.chatWaitingReply = true; });
+    novaStateWithLock([](NovaState& s) {
+      s.chatWaitingReply = true;
+      s.chatPendingClipId = 77;
+    });
     std::string longReply;
     for (int i = 0; i < 400; i++) longReply += "答";
     std::string replyJs = "{\"t\":\"reply\",\"id\":77,\"ok\":true,\"text\":\"" + longReply + "\"}";
@@ -658,26 +666,67 @@ int main() {
     novaStateRead(&st);
     CHECK(std::strcmp(st.boardTargetId, "s3") == 0);
 
-    // delivery: sent -> run -> reply -> mute -> fail
-    const char* dSent = "{\"t\":\"delivery\",\"id\":7,\"kind\":\"sent\",\"pos\":1,\"target\":\"s1\",\"name\":\"电量四改\"}";
+    // delivery: sent -> run -> reply -> mute -> fail（含 chatPendingClipId 幂等、ids 溢出与 180s 超时）
+    novaStateWithLock([](NovaState& s) { s.chatPendingClipId = 7; });
+    const char* dSent = "{\"t\":\"delivery\",\"id\":7,\"kind\":\"sent\",\"target\":\"s1\",\"name\":\"电量四改\"}";
     CHECK(protoApplyMessage("chat", dSent, std::strlen(dSent), 5400));
     novaStateRead(&st);
     CHECK(st.chatWaitingReply);
     CHECK(st.chatDelivery.kind == ChatDelivKind::SENT);
-    CHECK(st.chatDelivery.queuePos == 1);
+
+    // 跨 clip 乱序：旧 clipId=6 的迟到 sent 不得覆盖当前卡片
+    const char* dStaleSent = "{\"t\":\"delivery\",\"id\":6,\"kind\":\"sent\",\"target\":\"s1\",\"text\":\"stale\"}";
+    CHECK(!protoApplyMessage("chat", dStaleSent, std::strlen(dStaleSent), 5450));
+    novaStateRead(&st);
+    CHECK(st.chatDelivery.id == 7);
 
     const char* dReply = "{\"t\":\"delivery\",\"id\":7,\"kind\":\"reply\",\"target\":\"s1\",\"text\":\"还剩 2 个断言失败\"}";
     CHECK(protoApplyMessage("chat", dReply, std::strlen(dReply), 5500));
     novaStateRead(&st);
     CHECK(!st.chatWaitingReply);
+    CHECK(st.chatPendingClipId == 0);
     CHECK(st.chatDelivery.kind == ChatDelivKind::REPLY);
     CHECK(std::strcmp(st.lastSayText, "还剩 2 个断言失败") == 0);
 
+    // 重复投递：chatPendingClipId 已清 0，重复 reply 必须忽略
+    CHECK(!protoApplyMessage("chat", dReply, std::strlen(dReply), 5550));
+
+    novaStateWithLock([](NovaState& s) { s.chatPendingClipId = 8; });
     const char* dMute = "{\"t\":\"delivery\",\"id\":8,\"kind\":\"mute\",\"target\":\"s1\"}";
     CHECK(protoApplyMessage("chat", dMute, std::strlen(dMute), 5600));
     novaStateRead(&st);
     CHECK(!st.chatWaitingReply);
+    CHECK(st.chatPendingClipId == 0);
     CHECK(st.chatDelivery.kind == ChatDelivKind::MUTE);
+
+    // 溢出汇总 fail：ids:[10, 11] 命中当前 chatPendingClipId=11
+    novaStateWithLock([](NovaState& s) {
+      s.chatWaitingReply = true;
+      s.chatPendingClipId = 11;
+    });
+    const char* dOverflow = "{\"t\":\"delivery\",\"id\":10,\"ids\":[10,11],\"kind\":\"fail\",\"target\":\"s1\",\"text\":\"排队溢出，2 条未送达\"}";
+    CHECK(protoApplyMessage("chat", dOverflow, std::strlen(dOverflow), 5700));
+    novaStateRead(&st);
+    CHECK(!st.chatWaitingReply);
+    CHECK(st.chatPendingClipId == 0);
+    CHECK(st.chatDelivery.kind == ChatDelivKind::FAIL);
+    CHECK(st.chatDelivery.id == 11);
+    CHECK(std::strcmp(st.chatDelivery.text, "排队溢出，2 条未送达") == 0);
+
+    // 180s 交付等待超时：未到 180s 不超时，到 180s 清 chatWaitingReply 并落 FAIL
+    novaStateWithLock([](NovaState& s) {
+      s.chatWaitingReply = true;
+      s.chatPendingClipId = 12;
+      s.chatDelivery.kind = ChatDelivKind::SENT;
+      s.chatDelivery.id = 12;
+      s.chatDelivery.updatedMs = 10000;
+      CHECK(!novaChatCheckDelivTimeout(s, 10000 + NOVA_CHAT_DELIV_TIMEOUT_MS - 1));
+      CHECK(s.chatWaitingReply);
+      CHECK(novaChatCheckDelivTimeout(s, 10000 + NOVA_CHAT_DELIV_TIMEOUT_MS));
+      CHECK(!s.chatWaitingReply);
+      CHECK(s.chatPendingClipId == 0);
+      CHECK(s.chatDelivery.kind == ChatDelivKind::FAIL);
+    });
 
     char chatBuf[448] = {};
     size_t n = protoBuildChatSend(chatBuf, sizeof(chatBuf), 88, "跑测试", "s1", "steer");

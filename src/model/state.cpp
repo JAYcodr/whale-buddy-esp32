@@ -88,6 +88,23 @@ bool novaRecCheckWaitTimeout(NovaState& st, uint32_t nowMs) {
   return true;
 }
 
+bool novaChatCheckDelivTimeout(NovaState& st, uint32_t nowMs) {
+  if (!st.chatWaitingReply || st.chatDelivery.updatedMs == 0) return false;
+  if (nowMs < st.chatDelivery.updatedMs ||
+      (uint32_t)(nowMs - st.chatDelivery.updatedMs) < NOVA_CHAT_DELIV_TIMEOUT_MS) {
+    return false;
+  }
+  st.chatWaitingReply = false;
+  st.chatPendingClipId = 0;
+  st.chatDelivery.kind = ChatDelivKind::FAIL;
+  novaSafeUtf8Copy(st.chatDelivery.text, sizeof(st.chatDelivery.text),
+                   "回复超时，未收到宿主回执");
+  st.chatDelivery.updatedMs = nowMs;
+  st.chatGen++;
+  st.boardGen++;
+  return true;
+}
+
 const BoardSession* novaBoardFind(const NovaState& st, const char* id) {
   if (!id || !id[0]) return nullptr;
   const uint8_t n = (st.nBoardSessions <= MAX_BOARD_SESSIONS)

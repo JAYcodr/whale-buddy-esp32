@@ -544,10 +544,23 @@ bool applyChat(JsonDocument& doc, uint32_t nowMs) {
   if (strcmp(t, "delivery") == 0) {
     const ChatDelivKind kind = parseDelivKind(doc["kind"] | "");
     if (kind == ChatDelivKind::NONE) return false;
+    bool applied = false;
     novaStateWithLock([&](NovaState& st) {
+      bool matchesIds = false;
+      if (st.chatPendingClipId != 0 && doc["ids"].is<JsonArrayConst>()) {
+        for (JsonVariantConst v : doc["ids"].as<JsonArrayConst>()) {
+          if ((uint16_t)(v | 0u) == st.chatPendingClipId) {
+            matchesIds = true;
+            break;
+          }
+        }
+      }
+      // 防 mqtt.js 重复投递与跨 clip 乱序：只接受当前待回复 clipId（或包含它的溢出汇总 ids）
+      if (st.chatPendingClipId == 0 || (id != st.chatPendingClipId && !matchesIds)) {
+        return;
+      }
       st.chatDelivery.kind = kind;
-      st.chatDelivery.id = id;
-      st.chatDelivery.queuePos = (uint8_t)(doc["pos"] | 0u);
+      st.chatDelivery.id = matchesIds ? st.chatPendingClipId : id;
       st.chatDelivery.secs = doc["secs"] | (doc["ago"] | (uint32_t)0);
       st.chatDelivery.updatedMs = nowMs;
       const char* tgt = doc["target"] | "";
@@ -569,6 +582,7 @@ bool applyChat(JsonDocument& doc, uint32_t nowMs) {
         st.chatWaitingReply = true;
       } else {
         st.chatWaitingReply = false;
+        st.chatPendingClipId = 0;
         if (kind == ChatDelivKind::REPLY && hasNonWhitespace(body)) {
           copyChatText(st.lastSayText, sizeof(st.lastSayText), body, "lastSayText");
           st.lastSayAgeSec = doc["ago"] | (uint32_t)0;
@@ -580,13 +594,20 @@ bool applyChat(JsonDocument& doc, uint32_t nowMs) {
       st.chatGen++;
       st.boardGen++;
       st.lastMqttRxMs = nowMs;
+      applied = true;
     });
-    return true;
+    return applied;
   }
 
   if (strcmp(t, "reply") == 0) {
+    bool applied = false;
     novaStateWithLock([&](NovaState& st) {
+      // 防 mqtt.js 重复投递与跨 clip 乱序
+      if (st.chatPendingClipId == 0 || id != st.chatPendingClipId) {
+        return;
+      }
       st.chatWaitingReply = false;
+      st.chatPendingClipId = 0;
       st.boardExpandedId[0] = '\0';
       st.chatDelivery.id = id;
       st.chatDelivery.updatedMs = nowMs;
@@ -616,8 +637,9 @@ bool applyChat(JsonDocument& doc, uint32_t nowMs) {
       st.boardGen++;
       st.recGen++;
       st.lastMqttRxMs = nowMs;
+      applied = true;
     });
-    return true;
+    return applied;
   }
 
   return false;
