@@ -33,6 +33,7 @@ clang++ -std=c++17 -O2 -funsigned-char ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} -DN
   "$ROOT/src/anim/nva.cpp" \
   "$ROOT/src/model/settings.cpp" \
   "$ROOT/src/model/state.cpp" \
+  "$ROOT/src/model/rank_view.cpp" \
   "$ROOT/src/ui/theme.cpp" \
   "$ROOT/src/ui/icons_data.cpp" \
   "$ROOT/src/ui/page_home.cpp" \

@@ -113,6 +113,7 @@ bool pageRankTouchMove(int16_t y, uint32_t ms, uint8_t nRows);
 void pageRankTouchUp(uint32_t ms, uint8_t nRows);
 bool pageRankTick(uint32_t nowMs, bool allowIdleNudge = true);
 bool pageRankIsFlinging();
+bool pageRankIsScrolling();
 void pageRankOnExit();
 
 void pageDetailDraw(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg);

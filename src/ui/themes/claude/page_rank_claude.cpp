@@ -1,71 +1,26 @@
-#include "ui/themes/theme_ops.h"
+#include "model/rank_view.h"
 #include "ui/theme.h"
+#include "ui/themes/theme_ops.h"
+#include <math.h>
 #include <stdio.h>
 
 namespace {
 // 设计真值：design-preview/pages.html 的 drawRank / rankRows
-// （cells 14 / cw 5 / gap 2 → 砖条 x=60..156；厂商 172；行距 37，一屏 8 行）。
-// 双维度是稿子明确的交互：B·F·K 按 row.s 排、右侧看价格；审美·耗时按 row.a 排、右侧看时长。
-// 排序在本地做（宿主给的 r 只是 B·F·K 序），换成审美维度后名次会重排——这是稿子的行为。
+// （cells 14 / cw 5 / gap 2 → 砖条 x=60..156；厂商 172；行距 37，一屏可见 8 行，支持滚动到 24 行）。
 namespace cl = ui::claude;
 
 uint8_t s_rkMode = 0;    // 0 = B·F·K，1 = 审美 · 耗时
 int8_t  s_rkSel  = -1;   // 选中行（排序后的下标，-1 = 没选）
 
-struct RkRowView {
-  const RankRow* row;
-  float          score;
-  uint8_t        rank;
-};
-
-struct RkView {
-  RkRowView rows[cl::rkRowsMax];
-  uint8_t   n;
-  float     maxS;
-  float     minS;
-};
-
-float rkScoreFor(const RankRow& r, uint8_t mode) {
-  return (mode == 0) ? r.s : (float)r.a;
-}
-
-RkView rkViewFor(const NovaState& st, uint8_t mode) {
-  RkView v{};
-  const uint8_t n = (st.nRows > MAX_RANK_ROWS) ? (uint8_t)MAX_RANK_ROWS : st.nRows;
-  uint8_t idx[MAX_RANK_ROWS];
-  for (uint8_t i = 0; i < n; i++) idx[i] = i;
-  // 选择排序；并列时保留宿主顺序（宿主已经按 r 排好），和稿子的 Array.sort 稳定语义一致。
-  for (uint8_t i = 0; i < n; i++) {
-    uint8_t best = i;
-    for (uint8_t j = (uint8_t)(i + 1); j < n; j++) {
-      if (rkScoreFor(st.rows[idx[j]], mode) > rkScoreFor(st.rows[idx[best]], mode)) best = j;
-    }
-    if (best != i) {
-      const uint8_t t = idx[i];
-      idx[i] = idx[best];
-      idx[best] = t;
-    }
-  }
-  v.n = (n > cl::rkRowsMax) ? (uint8_t)cl::rkRowsMax : n;
-  for (uint8_t i = 0; i < v.n; i++) {
-    v.rows[i].row = &st.rows[idx[i]];
-    v.rows[i].score = rkScoreFor(st.rows[idx[i]], mode);
-    v.rows[i].rank = (uint8_t)(i + 1);
-  }
-  v.maxS = (v.n > 0) ? v.rows[0].score : 0.0f;
-  v.minS = (v.n > 0) ? v.rows[v.n - 1].score : 0.0f;
-  return v;
-}
-
-void rkDrawRow(NovaCanvas& c, const RkView& v, uint8_t i, int16_t ox, int16_t oy, int8_t liftPx = 0) {
+void rkDrawRow(NovaCanvas& c, const rank_model::RankListView& v, uint8_t i,
+               int16_t ox, int16_t oy, int16_t y) {
   const cl::Palette& T = cl::T();
-  const RankRow& r = *v.rows[i].row;
-  const uint8_t rk = v.rows[i].rank;
-  const bool isTop = (rk == 1);
+  const rank_model::RankItem& item = v.items[i];
+  const RankRow& r = *item.row;
+  const bool isTop = (item.rank == 1);
   const bool isSel = (s_rkSel == (int8_t)i);
   const int16_t x0 = (int16_t)(cl::X0 + ox);
   const int16_t x1 = (int16_t)(cl::X1 + ox);
-  const int16_t y = (int16_t)(cl::rkFirstY + oy + (int16_t)i * cl::rkRowH + liftPx);
 
   // 第一名实心星、选中行 ❯、其余空心星（稿子三态）。
   if (isSel) {
@@ -77,15 +32,11 @@ void rkDrawRow(NovaCanvas& c, const RkView& v, uint8_t i, int16_t ox, int16_t oy
                     ui::blend565(T.bg, T.ghostInk, 230));
   }
 
-  char rkBuf[8];
-  snprintf(rkBuf, sizeof(rkBuf), "%02u", (unsigned)rk);
-  ui::drawText(c, ui::fontAscii14(), (int16_t)(cl::rkRankX + ox), (int16_t)(y + 4), rkBuf,
+  ui::drawText(c, ui::fontAscii14(), (int16_t)(cl::rkRankX + ox), (int16_t)(y + 4), item.rankText,
                (isTop || isSel) ? T.accentInk : T.muted, T.bg);
 
-  char scoreBuf[12];
-  snprintf(scoreBuf, sizeof(scoreBuf), "%.1f", v.rows[i].score);
-  const int16_t sw = (int16_t)ui::textAdvance(c, ui::fontAscii18(), scoreBuf);
-  cl::textRight(c, ui::fontAscii18(), x1, (int16_t)(y + cl::rkScoreLift), scoreBuf,
+  const int16_t sw = (int16_t)ui::textAdvance(c, ui::fontAscii18(), item.scoreText);
+  cl::textRight(c, ui::fontAscii18(), x1, (int16_t)(y + cl::rkScoreLift), item.scoreText,
                 (isTop || isSel) ? T.accentInk : T.ink, T.bg);
 
   const int16_t nameX = (int16_t)(cl::rkNameX + ox);
@@ -104,8 +55,8 @@ void rkDrawRow(NovaCanvas& c, const RkView& v, uint8_t i, int16_t ox, int16_t oy
 
   const int16_t barX = (int16_t)(cl::rkNameX + ox);
   const int16_t barY = (int16_t)(y + cl::rkBarYOff);
-  const float span = (v.maxS - v.minS > 0.1f) ? (v.maxS - v.minS) : 0.1f;
-  float ratio = (v.rows[i].score - v.minS) / span;
+  const float span = (v.maxScore - v.minScore > 0.1f) ? (v.maxScore - v.minScore) : 0.1f;
+  float ratio = (item.score - v.minScore) / span;
   if (ratio < 0.0f) ratio = 0.0f;
   if (ratio > 1.0f) ratio = 1.0f;
   int on = (int)lroundf(4.0f + ratio * (float)(cl::rkCells - 4));
@@ -119,10 +70,8 @@ void rkDrawRow(NovaCanvas& c, const RkView& v, uint8_t i, int16_t ox, int16_t oy
     else cl::ghostBox(c, bx, barY, cl::rkCellW, cl::rkCellH, slotCol);
   }
 
-  // 右端数值：B·F·K 维度看价格，审美维度看时长（稿子同）。
-  char valBuf[16];
-  snprintf(valBuf, sizeof(valBuf), "%s", (s_rkMode == 0) ? r.cost : r.dur);
-  const int16_t vw = (int16_t)ui::textAdvance(c, ui::fontAscii14(), valBuf);
+  // 右端数值：B·F·K 维度看价格，审美维度看时长。
+  const int16_t vw = (int16_t)ui::textAdvance(c, ui::fontAscii14(), item.subText);
   const int16_t vendX = (int16_t)(cl::rkVendorX + ox);
   int16_t vendMax = (int16_t)(x1 - vw - 12 - vendX);
   if (vendMax < 20) vendMax = 20;
@@ -133,10 +82,34 @@ void rkDrawRow(NovaCanvas& c, const RkView& v, uint8_t i, int16_t ox, int16_t oy
     const int16_t nvx = (int16_t)(vendX + (int16_t)ui::textAdvance(c, ui::fontCjk14(), vendBuf) + 6);
     ui::drawText(c, ui::fontAscii14(), nvx, (int16_t)(barY + 6), "NEW", T.warn, T.bg);
   }
-  cl::textRight(c, ui::fontAscii14(), x1, (int16_t)(barY + 6), valBuf, T.muted, T.bg);
+  cl::textRight(c, ui::fontAscii14(), x1, (int16_t)(barY + 6), item.subText, T.muted, T.bg);
 }
 
-void drawRankClaude(NovaCanvas& c, const NovaState& st, int8_t topLiftPx) {
+void rkDrawClippedRows(NovaCanvas& c, const rank_model::RankListView& v,
+                       int16_t ox, int16_t oy, int16_t scrollPx, int8_t topLiftPx) {
+  const cl::Palette& T = cl::T();
+  const int16_t viewTop = (int16_t)(cl::rkRuleTop + 3 + oy);
+  const int16_t viewBot = (int16_t)(cl::rkRuleBot - 3 + oy);
+
+  for (uint8_t i = 0; i < v.count; i++) {
+    const int16_t lift = (i == 0) ? topLiftPx : 0;
+    const int16_t y = (int16_t)(cl::rkFirstY + oy + (int16_t)i * cl::rkRowH - scrollPx + lift);
+    // 半截行最多允许在边界外 8px，超出直接跳过，避免越界擦到眉标或页脚。
+    if (y + 20 <= viewTop || y - 10 >= viewBot) continue;
+    if (y - 10 < viewTop - 8 || y + 20 > viewBot + 8) continue;
+    rkDrawRow(c, v, i, ox, oy, y);
+  }
+
+  // 用底色收齐上下边界 2..8px 溢出，并保持两条分隔线完整（局部重绘不碰 eyebrow/footer）。
+  const int16_t maskTop = (int16_t)(cl::rkRuleTop - 8 + oy);
+  if (viewTop > maskTop) c.fillRect(0, maskTop, UI_W, (int16_t)(viewTop - maskTop), T.bg);
+  c.fillRect(0, viewBot, UI_W, 8, T.bg);
+  const int16_t x0 = (int16_t)(cl::X0 + ox);
+  cl::hline(c, x0, (int16_t)(cl::rkRuleTop + oy), (int16_t)(cl::X1 - cl::X0), T.line);
+  cl::hline(c, x0, (int16_t)(cl::rkRuleBot + oy), (int16_t)(cl::X1 - cl::X0), T.line);
+}
+
+void drawRankClaude(NovaCanvas& c, const NovaState& st, float scrollY, int8_t topLiftPx) {
   const cl::Palette& T = cl::T();
   const int16_t ox = ui::burnOffsetX(st.burnInStep);
   const int16_t oy = ui::burnOffsetY(st.burnInStep);
@@ -149,8 +122,8 @@ void drawRankClaude(NovaCanvas& c, const NovaState& st, int8_t topLiftPx) {
   const int16_t x1 = (int16_t)(cl::X1 + ox);
   cl::hline(c, x0, (int16_t)(cl::rkRuleTop + oy), (int16_t)(cl::X1 - cl::X0), T.line);
 
-  const RkView v = rkViewFor(st, s_rkMode);
-  if (v.n == 0) {
+  const rank_model::RankListView v = rank_model::buildRankListView(st, s_rkMode, true);
+  if (v.count == 0) {
     ui::drawTextCentered(c, ui::fontCjk16(), (int16_t)(cl::CX + ox), (int16_t)(200 + oy),
                          "暂无榜单数据", T.ink, T.bg);
     ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(cl::CX + ox), (int16_t)(232 + oy),
@@ -159,13 +132,13 @@ void drawRankClaude(NovaCanvas& c, const NovaState& st, int8_t topLiftPx) {
     return;
   }
 
-  for (uint8_t i = 0; i < v.n; i++) rkDrawRow(c, v, i, ox, oy, (i == 0) ? topLiftPx : 0);
+  const int16_t scrollPx = (int16_t)lroundf(scrollY);
+  rkDrawClippedRows(c, v, ox, oy, scrollPx, topLiftPx);
 
-  cl::hline(c, x0, (int16_t)(cl::rkRuleBot + oy), (int16_t)(cl::X1 - cl::X0), T.line);
   cl::elbow(c, x0, (int16_t)(cl::rkFootBase - 10 + oy), 9, T.muted);
   const int16_t fx = (int16_t)(x0 + cl::rkFootIndent);
-  if (s_rkSel >= 0 && s_rkSel < (int8_t)v.n) {
-    const RankRow& cur = *v.rows[s_rkSel].row;
+  if (s_rkSel >= 0 && s_rkSel < (int8_t)v.count) {
+    const RankRow& cur = *v.items[s_rkSel].row;
     char lineBuf[64];
     snprintf(lineBuf, sizeof(lineBuf), "%s · %s", cur.m, cur.dur);
     char fit[64];
@@ -177,41 +150,50 @@ void drawRankClaude(NovaCanvas& c, const NovaState& st, int8_t topLiftPx) {
                   T.bg);
   } else {
     ui::drawText(c, ui::fontCjk14(), fx, (int16_t)(cl::rkFootBase + oy),
-                 "点右上切维度 · 点行看明细", T.muted, T.bg);
+                 "点右上切维度 · 滑动翻榜", T.muted, T.bg);
     char topBuf[20];
-    snprintf(topBuf, sizeof(topBuf), "TOP %u/%u", (unsigned)v.n, (unsigned)st.nRows);
+    if (v.count > cl::rkRowsMax) {
+      int firstVis = (int)(scrollPx / cl::rkRowH) + 1;
+      if (firstVis < 1) firstVis = 1;
+      if (firstVis > (int)v.count) firstVis = (int)v.count;
+      int lastVis = firstVis + (int)cl::rkRowsMax - 1;
+      if (lastVis > (int)v.count) lastVis = (int)v.count;
+      snprintf(topBuf, sizeof(topBuf), "%d-%d/%u", firstVis, lastVis, (unsigned)v.count);
+    } else {
+      snprintf(topBuf, sizeof(topBuf), "TOP %u/%u", (unsigned)v.count, (unsigned)st.nRows);
+    }
     cl::textRight(c, ui::fontAscii14(), x1, (int16_t)(cl::rkFootBase + oy), topBuf, T.muted, T.bg);
   }
   cl::footer(c, 3, 6, cl::sigForPet(settingsGet().petKind), ox, oy);
 }
 
-
-void drawClaude(NovaCanvas& c, const NovaState& st, float, bool, uint8_t, int8_t topLiftPx) {
-  drawRankClaude(c, st, topLiftPx);
+void drawClaude(NovaCanvas& c, const NovaState& st, float scrollY, bool, uint8_t, int8_t topLiftPx) {
+  drawRankClaude(c, st, scrollY, topLiftPx);
 }
 
-void drawListClaude(NovaCanvas& c, const NovaState& st, float, bool, uint8_t, int8_t topLiftPx) {
-  const RkView v = rkViewFor(st, s_rkMode);
-  if (v.n == 0) return;
+void drawListClaude(NovaCanvas& c, const NovaState& st, float scrollY, bool, uint8_t,
+                    int8_t topLiftPx) {
+  const rank_model::RankListView v = rank_model::buildRankListView(st, s_rkMode, true);
+  if (v.count == 0) return;
   const cl::Palette& T = cl::T();
   const int16_t ox = ui::burnOffsetX(st.burnInStep);
   const int16_t oy = ui::burnOffsetY(st.burnInStep);
   const ui::Rect rr = pageRankListRect();
   c.fillRect(rr.x, rr.y, rr.w, rr.h, T.bg);
-  for (uint8_t i = 0; i < v.n; i++) {
-    rkDrawRow(c, v, i, ox, oy, (i == 0) ? topLiftPx : 0);
-  }
+  const int16_t scrollPx = (int16_t)lroundf(scrollY);
+  rkDrawClippedRows(c, v, ox, oy, scrollPx, topLiftPx);
 }
 
-UiAction tapClaude(int16_t x, int16_t y, uint8_t&) {
+UiAction tapClaude(int16_t x, int16_t y, uint8_t&, float scrollY) {
   if (y >= 46 && y <= 80 && x >= cl::rkNoteHitX) {
     s_rkMode = (uint8_t)((s_rkMode + 1) % 2);
     s_rkSel = -1;
     return UiAction{ UiAction::RANK_REDRAW, 0 };
   }
-  if (y >= 80 && y <= 394) {
-    const int idx = (int)((y - 80) / cl::rkRowH);
-    if (idx >= 0 && idx < (int)cl::rkRowsMax) {
+  if (y >= (cl::rkRuleTop + 3) && y < (cl::rkRuleBot - 3)) {
+    const int16_t scrollPx = (int16_t)lroundf(scrollY);
+    const int idx = (int)((y - (cl::rkFirstY - 14) + scrollPx) / cl::rkRowH);
+    if (idx >= 0 && idx < MAX_RANK_ROWS) {
       s_rkSel = (s_rkSel == (int8_t)idx) ? -1 : (int8_t)idx;
       return UiAction{ UiAction::RANK_REDRAW, 0 };
     }
@@ -219,7 +201,7 @@ UiAction tapClaude(int16_t x, int16_t y, uint8_t&) {
   return UiAction{};
 }
 
-bool hitRectClaude(int16_t x, int16_t y, const NovaState& st, ui::Rect* out) {
+bool hitRectClaude(int16_t x, int16_t y, const NovaState& st, float scrollY, ui::Rect* out) {
   if (!out || st.nRows == 0) return false;
   const int16_t ox = ui::burnOffsetX(st.burnInStep);
   const int16_t oy = ui::burnOffsetY(st.burnInStep);
@@ -227,10 +209,19 @@ bool hitRectClaude(int16_t x, int16_t y, const NovaState& st, ui::Rect* out) {
     *out = ui::Rect{ (int16_t)(cl::rkNoteHitX + ox), (int16_t)(46 + oy), 150, 34 };
     return true;
   }
-  const int idx = (int)((y - oy - 80) / cl::rkRowH);
-  if (y >= 80 && y <= 394 && idx >= 0 && idx < (int)cl::rkRowsMax) {
-    const int16_t ry = (int16_t)(80 + idx * cl::rkRowH + oy);
-    *out = ui::Rect{ (int16_t)(cl::X0 + ox), ry, (int16_t)(cl::X1 - cl::X0), cl::rkRowH };
+  const int16_t viewTop = (int16_t)(cl::rkRuleTop + 3 + oy);
+  const int16_t viewBot = (int16_t)(cl::rkRuleBot - 3 + oy);
+  if (y < viewTop || y >= viewBot) return false;
+  const int16_t scrollPx = (int16_t)lroundf(scrollY);
+  const int idx = (int)((y - oy - (cl::rkFirstY - 14) + scrollPx) / cl::rkRowH);
+  const uint8_t nMax = (st.nRows > MAX_RANK_ROWS) ? (uint8_t)MAX_RANK_ROWS : st.nRows;
+  if (idx >= 0 && idx < (int)nMax) {
+    int16_t y0 = (int16_t)((cl::rkFirstY - 14) + idx * cl::rkRowH - scrollPx + oy);
+    int16_t y1 = (int16_t)(y0 + cl::rkRowH);
+    if (y0 < viewTop) y0 = viewTop;
+    if (y1 > viewBot) y1 = viewBot;
+    if (y1 <= y0) return false;
+    *out = ui::Rect{ (int16_t)(cl::X0 + ox), y0, (int16_t)(cl::X1 - cl::X0), (int16_t)(y1 - y0) };
     return true;
   }
   return false;

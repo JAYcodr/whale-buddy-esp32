@@ -59,9 +59,9 @@ page_claude_quota b0e20c92
 page_claude_quota_empty fbb1fd9a
 page_claude_quota_sync 2e506135
 page_claude_quota_live 58fa6016
-page_claude_rank 3afdd69c
-page_claude_rank_aes c884384a
-page_claude_rank_sel 062eb678
+page_claude_rank e11cc4c6
+page_claude_rank_aes d42cb2dc
+page_claude_rank_sel 34ddd010
 page_claude_detail a5f2b1ef
 page_claude_detail_off 2a0dd68b
 page_claude_chat 275fa625
@@ -74,7 +74,7 @@ page_claude_settings_burn b40cc2a2
 page_claude_home_light e170b91c
 page_claude_tokens_light 5c297625
 page_claude_quota_light 0960498a
-page_claude_rank_light a6f61cc4
+page_claude_rank_light 9783b1f8
 page_claude_detail_light 27712472
 page_claude_chat_light 591eac96
 page_claude_chat_rec_light fef8a1a6

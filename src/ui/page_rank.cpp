@@ -75,8 +75,13 @@ bool updateIdleNudge(uint32_t nowMs, bool allowIdleNudge) {
 }
 
 int16_t maxScrollFor(uint8_t nRows) {
+  const uint8_t n = (nRows > MAX_RANK_ROWS) ? (uint8_t)MAX_RANK_ROWS : nRows;
+  if (ui::isClaudeTheme()) {
+    if (n <= ui::claude::rkRowsMax) return 0;
+    return (int16_t)(n - ui::claude::rkRowsMax) * ui::claude::rkRowH;
+  }
   int16_t viewH = LIST_BOTTOM - LIST_TOP;
-  int16_t totalH = (int16_t)nRows * ROW_PITCH - 5;
+  int16_t totalH = (int16_t)n * ROW_PITCH - 5;
   return (totalH > viewH) ? (totalH - viewH) : 0;
 }
 
@@ -251,13 +256,6 @@ void pageRankTouchUp(uint32_t ms, uint8_t nRows) {
 }
 
 bool pageRankTick(uint32_t nowMs, bool allowIdleNudge) {
-  if (ui::isClaudeTheme()) {   // 值班簿一屏 8 行、不滚动：只运行闲置微动效，不走惯性滚动
-    s_touchActive = false;
-    s_flinging = false;
-    s_bouncing = false;
-    s_flingVel = 0.0f;
-    return updateIdleNudge(nowMs, allowIdleNudge);
-  }
   if (s_touchActive || s_lastNRows == 0) return updateIdleNudge(nowMs, allowIdleNudge);
 
   float maxS = (float)maxScrollFor(s_lastNRows);
@@ -335,6 +333,10 @@ bool pageRankIsFlinging() {
   return s_flinging || s_bouncing;
 }
 
+bool pageRankIsScrolling() {
+  return s_touchActive || s_flinging || s_bouncing;
+}
+
 void pageRankDrawList(NovaCanvas& c, const NovaState& st) {
   s_lastNRows = st.nRows;
   ui::themes::rankOps(ui::activeTheme()).drawList(c, st, s_scrollY, s_hasScrolled, s_viewMode, s_idleLiftPx);
@@ -351,12 +353,12 @@ void pageRankDraw(NovaCanvas& c, const NovaState& st) {
 }
 
 UiAction pageRankTap(int16_t x, int16_t y) {
-  return ui::themes::rankOps(ui::activeTheme()).tap(x, y, s_viewMode);
+  return ui::themes::rankOps(ui::activeTheme()).tap(x, y, s_viewMode, s_scrollY);
 }
 
 bool pageRankHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSettings&,
                      ui::Rect* out) {
-  return ui::themes::rankOps(ui::activeTheme()).hitRect(x, y, st, out);
+  return ui::themes::rankOps(ui::activeTheme()).hitRect(x, y, st, s_scrollY, out);
 }
 
 ui::Rect pageRankListRect() {

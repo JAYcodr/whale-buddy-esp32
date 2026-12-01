@@ -183,7 +183,13 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
         rl.startPressOut(nowMs);
       }
       if (!st.approvalActive && nav.currentPage() == UiPage::RANK) {
-        if (!tpDraggedV && ady >= 12 && ady > adx) tpDraggedV = true;
+        if (!tpDraggedV && ady >= 12 && ady > adx) {
+          tpDraggedV = true;
+          if (rl.pressPhase != PressPhase::NONE) {
+            rl.cancelPress();
+            rl.needRankList = true;
+          }
+        }
         if (tpDraggedV && pageRankTouchMove(ev.y, ev.tsMs, st.nRows)) rl.needRankList = true;
       }
       if (!st.approvalActive && nav.currentPage() == UiPage::SETTINGS) {

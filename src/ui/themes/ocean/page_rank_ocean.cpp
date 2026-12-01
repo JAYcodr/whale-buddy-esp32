@@ -1,3 +1,4 @@
+#include "model/rank_view.h"
 #include "ui/themes/theme_ops.h"
 #include "ui/theme.h"
 #include <math.h>
@@ -28,37 +29,37 @@ bool drawRankRowsAndScrollbar(NovaCanvas& c, const NovaState& st, float scrollY,
                               int8_t topLiftPx) {
   c.fillRect(0, LIST_TOP - 2, UI_W, LIST_BOTTOM - (LIST_TOP - 2), ui::COL_BG);
 
+  const rank_model::RankListView v = rank_model::buildRankListView(st, viewMode, false);
   int16_t scrollPx = (int16_t)lroundf(scrollY);
   bool topTouched = false;
 
-  for (int i = 0; i < st.nRows && i < MAX_RANK_ROWS; i++) {
-    const RankRow& row = st.rows[i];
+  for (uint8_t i = 0; i < v.count; i++) {
+    const rank_model::RankItem& item = v.items[i];
+    const RankRow& row = *item.row;
     const int16_t rx = 18;
-    const int16_t lift = (i == 0 && row.r == 1) ? topLiftPx : 0;
+    const int16_t lift = (i == 0 && item.rank == 1) ? topLiftPx : 0;
     const int16_t ry = LIST_TOP + i * ROW_PITCH - scrollPx + lift;
-    const int16_t rw = 326;
-    const int16_t rh = ROW_H;
 
-    if (ry + rh <= LIST_TOP - 2 || ry >= LIST_BOTTOM) continue;
+    if (ry + ROW_H <= LIST_TOP - 2 || ry >= LIST_BOTTOM) continue;
     if (ry < 60) topTouched = true;
 
-    bool active = (st.activeModel[0] && strstr(st.activeModel, row.m) != nullptr);
+    const bool active = item.isActive;
     uint16_t rowBg = active ? rgb565(12, 34, 34) : ui::COL_CARD;
     uint16_t rowBd = active ? rgb565(36, 128, 104) : ui::COL_BORDER;
-    ui::aaFillRoundRect(c, rx, ry, rw, rh, 13, rowBg, rowBd);
+    ui::aaFillRoundRect(c, rx, ry, 326, ROW_H, 13, rowBg, rowBd);
 
-    if (row.r <= 3) {
-      uint16_t mc = medalColor(row.r);
+    if (item.rank <= 3) {
+      uint16_t mc = medalColor(item.rank);
       // Keep the 3px medal stripe inside the straight left edge (clear of r=13 corner curves).
-      ui::aaFillRoundRect(c, rx + 2, ry + 12, 3, rh - 24, 1, mc, mc);
+      ui::aaFillRoundRect(c, rx + 2, ry + 12, 3, ROW_H - 24, 1, mc, mc);
     }
 
     // Rank badge
     char rankStr[8];
-    snprintf(rankStr, sizeof(rankStr), "%u", row.r);
+    snprintf(rankStr, sizeof(rankStr), "%u", item.rank);
     ui::Rect badgeR{ (int16_t)(rx + 8), (int16_t)(ry + 13), 28, 28 };
-    if (row.r <= 3) {
-      uint16_t mc = medalColor(row.r);
+    if (item.rank <= 3) {
+      uint16_t mc = medalColor(item.rank);
       ui::aaFillRoundRect(c, badgeR.x, badgeR.y, badgeR.w, badgeR.h, 8, mc, mc);
       ui::drawTextCenteredInRect(c, ui::fontAscii14(), badgeR, rankStr, ui::COL_BG, mc);
     } else {
@@ -69,13 +70,11 @@ bool drawRankRowsAndScrollbar(NovaCanvas& c, const NovaState& st, float scrollY,
     }
 
     // Score string measured upfront so model name gets maximum non-overlapping width.
-    char scoreBuf[12];
-    snprintf(scoreBuf, sizeof(scoreBuf), "%.1f", row.s);
-    ui::TextMetrics scoreM = ui::measureText(c, ui::fontAscii18(), scoreBuf);
+    ui::TextMetrics scoreM = ui::measureText(c, ui::fontAscii18(), item.scoreText);
 
     // Top sub-row: model name + strength pill + optional NEW pill (pills reserved before score).
     const int16_t nameX = rx + 44;
-    const int16_t scoreLimitX = rx + rw - 12 - (int16_t)scoreM.w - 8;
+    const int16_t scoreLimitX = rx + 326 - 12 - (int16_t)scoreM.w - 8;
     const int16_t pillH = 18;
     ui::TextMetrics mg = ui::measureText(c, ui::fontCjk14(), "Mg");
     int16_t midY = (int16_t)((ry + 23) + mg.y1 + (int16_t)mg.h / 2);
@@ -155,7 +154,7 @@ bool drawRankRowsAndScrollbar(NovaCanvas& c, const NovaState& st, float scrollY,
     }
 
     // Score (DIN 22px right-aligned)
-    ui::drawTextRight(c, ui::fontAscii18(), rx + rw - 12, ry + 35, scoreBuf,
+    ui::drawTextRight(c, ui::fontAscii18(), rx + 326 - 12, ry + 35, item.scoreText,
                       row.r == 1 ? ui::COL_GOLD : (active ? ui::COL_MINT : ui::COL_TEXT), rowBg);
   }
 
@@ -251,7 +250,7 @@ void drawOcean(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScroll
   drawRankHeaderAndFooter(c, st, true, scrollY, hasScrolled, viewMode);
 }
 
-UiAction tapOcean(int16_t x, int16_t y, uint8_t& viewMode) {
+UiAction tapOcean(int16_t x, int16_t y, uint8_t& viewMode, float) {
   if (BTN_MODE.contains(x, y)) {
     viewMode = (viewMode + 1) % 2;
     return UiAction{ UiAction::RANK_REDRAW, 0 };
@@ -259,7 +258,7 @@ UiAction tapOcean(int16_t x, int16_t y, uint8_t& viewMode) {
   return UiAction{};
 }
 
-bool hitRectOcean(int16_t x, int16_t y, const NovaState& st, ui::Rect* out) {
+bool hitRectOcean(int16_t x, int16_t y, const NovaState& st, float, ui::Rect* out) {
   if (!out || st.nRows == 0) return false;
   if (BTN_MODE.contains(x, y)) { *out = BTN_MODE; return true; }
   return false;

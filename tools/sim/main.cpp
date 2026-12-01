@@ -2945,6 +2945,66 @@ int main(int argc, char** argv) {
     ui::setActiveTheme(ui::UiTheme::OCEAN);
   }
 
+  // claude_rank_scroll_24：值班簿支持 24 条数据与上下滑动，不污染眉标/页脚且命中随滚动对齐。
+  {
+    NovaState st;
+    populateSample(st);
+    NovaSettings cfg;
+    mutateClaudeTheme(st, cfg);
+    seedDesignRank(st);
+    ui::setActiveTheme(ui::UiTheme::CLAUDE);
+    nav.setPage(UiPage::RANK);
+    pageRankResetScroll();
+    pageRankDraw(canvas, st);
+
+    uint16_t* fb = canvas.getFramebuffer();
+    const size_t fbPx = (size_t)UI_W * UI_H;
+    const std::vector<uint16_t> topFrame(fb, fb + fbPx);
+
+    // 向下滑到底（24 条可滑 592px）：页脚和列表必须变化，眉标(y<68)和底部页脚点(y>=426)保持不变。
+    const bool scrolled = pageRankScrollPx(-600, st.nRows);
+    if (!scrolled) {
+      std::printf("claude_rank_scroll_24: pageRankScrollPx did not scroll\n");
+      std::fclose(manifest);
+      return 1;
+    }
+    pageRankDrawList(canvas, st);
+    size_t listChanged = 0, headerChanged = 0;
+    for (int y = 0; y < UI_H; y++) {
+      for (int x = 0; x < UI_W; x++) {
+        const size_t idx = (size_t)y * UI_W + x;
+        if (fb[idx] == topFrame[idx]) continue;
+        if (y >= ui::claude::rkRuleTop + 3 && y < ui::claude::rkRuleBot - 3) listChanged++;
+        else if (y < 68 || y >= 426) headerChanged++;
+      }
+    }
+    if (listChanged < 500 || headerChanged != 0) {
+      std::printf("claude_rank_scroll_24: listChanged=%zu headerChanged=%zu\n",
+                  listChanged, headerChanged);
+      std::fclose(manifest);
+      return 1;
+    }
+
+    // 滚动后点第 1 可见行（实际为第 17 名）必须命中且 hitRect 在可视列表带内。
+    ui::Rect hr{};
+    if (!pageRankHitRect(180, ui::claude::rkFirstY + 6, st, cfg, &hr) ||
+        hr.y < ui::claude::rkRuleTop + 3 || hr.y + hr.h > ui::claude::rkRuleBot - 3) {
+      std::printf("claude_rank_scroll_24: hitRect out of bounds (%d,%d %dx%d)\n",
+                  hr.x, hr.y, hr.w, hr.h);
+      std::fclose(manifest);
+      return 1;
+    }
+    const UiAction act = pageRankTap(180, ui::claude::rkFirstY + 6);
+    if (act.kind != UiAction::RANK_REDRAW) {
+      std::printf("claude_rank_scroll_24: tap after scroll did not request redraw\n");
+      std::fclose(manifest);
+      return 1;
+    }
+    pageRankOnExit();
+    pageRankResetScroll();
+    ui::setActiveTheme(ui::UiTheme::OCEAN);
+  }
+
   std::fclose(manifest);
   return 0;
 }

@@ -251,7 +251,8 @@ void RenderLoop::stepAndYield(Arduino_Canvas* canvas, UiNav& nav, const NovaStat
       const int64_t t0 = esp_timer_get_time();
       pageRankDrawList(*canvas, st);
       const ui::Rect rr = pageRankListRect();
-      syncPressAfterDraw(canvas, rr);
+      if (pageRankIsScrolling()) cancelPress();
+      else syncPressAfterDraw(canvas, rr);
       hwDisplayPushRect(rr.x, rr.y, rr.w, rr.h);
       lastPushUs = (uint32_t)(esp_timer_get_time() - t0);
       frameBranch = diag::FrameBranch::RANK_LIST;

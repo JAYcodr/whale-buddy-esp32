@@ -1,3 +1,4 @@
+#include "model/rank_view.h"
 #include "ui/themes/theme_ops.h"
 #include "ui/theme.h"
 #include "ui/tide_palette.h"
@@ -23,17 +24,19 @@ bool drawRankRowsAndScrollbarTide(NovaCanvas& c, const NovaState& st, float scro
                                   int8_t topLiftPx) {
   c.fillRect(0, LIST_TOP - 2, UI_W, LIST_BOTTOM - (LIST_TOP - 2), ui::tide::BG_COBALT);
 
+  const rank_model::RankListView v = rank_model::buildRankListView(st, viewMode, false);
   int16_t scrollPx = (int16_t)lroundf(scrollY);
   bool topTouched = false;
 
-  for (int i = 0; i < st.nRows && i < MAX_RANK_ROWS; i++) {
-    const RankRow& row = st.rows[i];
-    const int16_t lift = (i == 0 && row.r == 1) ? topLiftPx : 0;
+  for (uint8_t i = 0; i < v.count; i++) {
+    const rank_model::RankItem& item = v.items[i];
+    const RankRow& row = *item.row;
+    const int16_t lift = (i == 0 && item.rank == 1) ? topLiftPx : 0;
     const int16_t ry = (int16_t)(LIST_TOP + i * ROW_PITCH - scrollPx + lift);
     if (ry + ROW_H <= LIST_TOP - 2 || ry >= LIST_BOTTOM) continue;
     if (ry < 60) topTouched = true;
 
-    const bool active = (st.activeModel[0] && strstr(st.activeModel, row.m) != nullptr);
+    const bool active = item.isActive;
     const uint16_t rowBg = active ? ui::tide::WHITE : ui::tide::BG_COBALT;
     const uint16_t fgMain = active ? ui::tide::SURF_INK : ui::tide::WHITE;
     const uint16_t fgDim  = active ? ui::tide::MUTED_ON_W : ui::tide::WHITE_DIM;
@@ -41,20 +44,16 @@ bool drawRankRowsAndScrollbarTide(NovaCanvas& c, const NovaState& st, float scro
     c.fillRect(0, ry, TIDE_LIST_RIGHT, ROW_H, rowBg);
 
     // 第 1 名：左侧 5px 纯白竖标上下各缩 4px，与第 2 名反白行形成清晰切割。
-    if (row.r == 1) {
+    if (item.rank == 1) {
       c.fillRect(0, (int16_t)(ry + 4), 5, (int16_t)(ROW_H - 8),
                  active ? ui::tide::SURF_INK : ui::tide::WHITE);
     }
 
     // 两位记分牌序号（01 / 02 / 03 ...）
-    char rankStr[8];
-    snprintf(rankStr, sizeof(rankStr), "%02u", row.r);
-    ui::drawText(c, ui::fontNum24(), 12, (int16_t)(ry + 36), rankStr, fgMain, rowBg);
+    ui::drawText(c, ui::fontNum24(), 12, (int16_t)(ry + 36), item.rankText, fgMain, rowBg);
 
     // 模型名 + 强度标 / NEW 标
-    char scoreBuf[12];
-    snprintf(scoreBuf, sizeof(scoreBuf), "%.1f", row.s);
-    ui::TextMetrics scoreM = ui::measureText(c, ui::fontNum24(), scoreBuf);
+    ui::TextMetrics scoreM = ui::measureText(c, ui::fontNum24(), item.scoreText);
 
     const int16_t nameX = 52;
     const int16_t scoreX = (int16_t)(TIDE_LIST_RIGHT - 10 - (int16_t)scoreM.w);
@@ -125,7 +124,7 @@ bool drawRankRowsAndScrollbarTide(NovaCanvas& c, const NovaState& st, float scro
 
     // 总分右对齐（fontNum24）
     ui::drawTextRight(c, ui::fontNum24(), (int16_t)(TIDE_LIST_RIGHT - 12), (int16_t)(ry + 36),
-                      scoreBuf, fgMain, rowBg);
+                      item.scoreText, fgMain, rowBg);
 
     // 行间 1px 柔和分割线
     c.fillRect(0, (int16_t)(ry + ROW_H), TIDE_LIST_RIGHT, 1, ui::tide::WHITE_LINE);
@@ -237,7 +236,7 @@ void drawTide(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScrolle
   drawRankTide(c, st, scrollY, hasScrolled, viewMode, topLiftPx);
 }
 
-UiAction tapTide(int16_t x, int16_t y, uint8_t& viewMode) {
+UiAction tapTide(int16_t x, int16_t y, uint8_t& viewMode, float) {
   if (BTN_MODE.contains(x, y)) {
     viewMode = (viewMode + 1) % 2;
     return UiAction{ UiAction::RANK_REDRAW, 0 };
@@ -245,7 +244,7 @@ UiAction tapTide(int16_t x, int16_t y, uint8_t& viewMode) {
   return UiAction{};
 }
 
-bool hitRectTide(int16_t x, int16_t y, const NovaState& st, ui::Rect* out) {
+bool hitRectTide(int16_t x, int16_t y, const NovaState& st, float, ui::Rect* out) {
   if (!out || st.nRows == 0) return false;
   if (BTN_MODE.contains(x, y)) { *out = BTN_MODE; return true; }
   return false;
