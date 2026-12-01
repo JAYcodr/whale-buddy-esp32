@@ -72,10 +72,15 @@ EASING_N=$(num_checked)
 run_step "runtime policies" bash tools/test_runtime_policies.sh
 POLICY_N=$(num_checked)
 
+# 性能记录的算术与跑单表：直方图/分位/矩阵覆盖，改这俩文件必须重新过门禁。
+run_step "perf model" bash tools/test_perf_win.sh
+PERF_N=$(num_checked)
+
 # 三份不需要真机或 broker 的自动化自检：状态载荷、录音重组、飞行记录仪解析。
 run_step "state payload" node tools/verify_state_payload.mjs
 run_step "rec self-test"  node tools/rec_receiver.mjs --self-test
 run_step "trace probe"   python3 tools/trace_probe.py --self-test
+run_step "perf probe"    python3 tools/perf_probe.py analyze --self-test
 
 # 直接调 node --test 而不是 npm test，既更快又避免受限环境里 npm 写 ~/.npm 缓存报错。
 run_step "junit"    bash -c 'cd host-plugin && node --test'
@@ -146,4 +151,4 @@ if [ -d src/app ]; then
 fi
 
 BASELINE_N=$(wc -l < tools/sim/baseline.txt | tr -d ' ')
-echo "PASS $PASS/$TOTAL · proto $PROTO_N · battery $BATTERY_N · aod $AOD_N · settings $SETTINGS_N · geom $GEOM_N · easing $EASING_N · policy $POLICY_N · motion $MOTION_N · junit $JUNIT_N · baseline $BASELINE_N/$BASELINE_N"
+echo "PASS $PASS/$TOTAL · proto $PROTO_N · battery $BATTERY_N · aod $AOD_N · settings $SETTINGS_N · geom $GEOM_N · easing $EASING_N · policy $POLICY_N · perf $PERF_N · motion $MOTION_N · junit $JUNIT_N · baseline $BASELINE_N/$BASELINE_N"

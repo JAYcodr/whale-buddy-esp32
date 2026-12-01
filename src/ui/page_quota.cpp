@@ -629,6 +629,14 @@ bool pageQuotaIsAnimating(const NovaState& st) {
   return (st.nowMs - s_sweepStartMs) < kQuoSweepMs;
 }
 
+// 性能记录专用入口：把扫光重置到「现在」，让 650ms 的动画在测量窗口里重复出现。
+// 只动本页的扫光起点，不产生 UiAction、不碰 MQTT、不改任何数据。
+void pageQuotaDebugSweep(uint32_t nowMs) {
+  if (!ui::isClaudeTheme()) return;
+  s_sweepStartMs = nowMs;
+  s_dmgSweep = -10.0f;
+}
+
 // 增量表：扫光只改「命中格」的填充/描边，把上一帧与本帧两个命中窗口的并集按条报出来。
 // 报得比实际宽一格是刻意的——每格 13px，多推 15px 比漏推一格便宜（漏推会留在屏上）。
 int pageQuotaDamage(const NovaState& st, ui::Rect* out, int maxRects) {

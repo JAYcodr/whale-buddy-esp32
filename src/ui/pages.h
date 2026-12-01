@@ -197,6 +197,8 @@ bool pageQuotaHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSetti
 // -1 = 该页没有增量表（整块推）；0 = 本帧没变；N>0 = out 前 N 块。
 bool pageQuotaIsAnimating(const NovaState& st);
 int  pageQuotaDamage(const NovaState& st, ui::Rect* out, int maxRects);
+// 性能记录专用：不等新数据、不点屏，直接把 650ms 扫光重播一遍（不产生 UiAction、不发 MQTT）。
+void pageQuotaDebugSweep(uint32_t nowMs);
 bool pageDetailIsAnimating(const NovaState& st);
 int  pageDetailDamage(const NovaState& st, ui::Rect* out, int maxRects);
 bool pageChatIsAnimating(const NovaState& st);

@@ -183,6 +183,22 @@ cd host-plugin && node --test    # 68 tests
 
 > 出图的三个数别混：**109 张 PNG** 里，100 个是基线 case（其中 14 个是"只比哈希、不出整页图"的局部重绘/几何契约用例：12 个 `claude_*` + `page_home_stage_local` + `page_tokens_local`），另外 23 张是 Clawd / TIDE 的看图用例（`clawd_*`、`tide_*`），**不进基线**。
 
+### 帧率矩阵实测（2026-12-01，插电 + 拔线电池各一趟，154 格 ×2）
+
+设备侧跑单 + 落卡，工具 `tools/perf_probe.py`，完整报告 [`docs/PERF-REPORT-2026-12-01.md`](docs/PERF-REPORT-2026-12-01.md)。要点：
+
+| 场景 | 插电 | 电池 | 备注 |
+|---|---|---|---|
+| 主屏宠物动画（三主题） | 52.5 / 56.4 / 58.5 fps | 29.6 / 29.9 / 30.0 fps | 单帧 15–16ms / 27ms（80MHz） |
+| TOKENS 砖堆 | 30.0 fps | 30.0（值班簿） | 长续航档只有 13fps |
+| 额度页扫光（值班簿） | 23.2 fps | 15.7 fps | 电池降到 80MHz 是主因 |
+| 设置页滚动 | 6.1–23.2 fps | 16.2–18.4 fps | **单帧 37–40ms，全场最慢** |
+| 横向转场 | 30.6 fps | 30.5 fps | 目标写 60，实际一帧 ~20ms |
+| AOD 稳态 / 进入 | 5.0 / 6.0 fps | 2.0 / 3.4 fps | 与设计一致 |
+| 审批浮层 | 30.0 fps | 30.0 fps | 单帧 ~2ms |
+
+> 本次全程 `pet=clawd`（TF 卡素材）。主屏比 2026-11-22 的 60fps/10.5ms 慢约 10%，怀疑与宠物走 TF 卡解码有关，**待用 `pet=nova` 对照复测**。
+
 ### AOD / 帧率实测（2026-11-22，USB 供电，0.5.0 时代，**未复测**）
 
 | 场景 | 绘制/分钟 | UI 忙时 | 解码忙时 | 主频 | push |
@@ -238,6 +254,10 @@ cd host-plugin && node --test    # 68 tests
 | `{"cmd":"sdformat","confirm":"FAT32"}` | 格式化（**破坏性**，必须带 confirm） |
 | `{"cmd":"sdmkdir","path":"/pets/x"}` | 建目录 |
 | `{"cmd":"sdput","path":"/pets/x/idle.nva","append":false,"b64":"..."}` | 分片写文件（单行 ≤960B 原始字节；用 `stage_tf_pet.py` 别手搓） |
+| `{"cmd":"rec","op":"start","mode":"auto","plan":"full\|quick\|tail\|trans","cellMs":4000,"delayMs":0}` | 性能记录跑单（`delayMs` = 拔线前武装）；落卡 `/perf/*.jsonl` |
+| `{"cmd":"rec","op":"start","mode":"live","cellMs":2000}` | 手动记录：每 2s 一行，人随手划 |
+| `{"cmd":"rec","op":"stop\|status\|list\|dump\|clear\|mark"}` | 停止 / 进度 / 列文件 / 取回（`RLOG_BEGIN..RLOG_END`）/ 清空（要 `confirm:1`）/ 打标 |
+| `{"cmd":"get"}` / `{"cmd":"set","k":"cl_light","v":1}` | 16 项设置读写（崩溃后逐项恢复用） |
 
 ⚠️ **`animPage` 生效时设备走局部重绘**，MQTT 推的 state 会被宠物动画覆盖部分区域。手动验 UI 时注意：屏幕上的实时状态是插件推的，会覆盖你手动推的测试 payload。
 

@@ -577,6 +577,64 @@ size_t hwSdReadFile(const char* relPath, uint8_t* dst, size_t dstLen) {
   return got;
 }
 
+size_t hwSdReadAt(const char* relPath, size_t offset, uint8_t* dst, size_t dstLen) {
+  if (!s_info.mounted || !validRelSdPath(relPath) || !dst || dstLen == 0) return 0;
+  File f = SD_MMC.open(relPath, "r");
+  if (!f) return 0;
+  if (!f.seek((uint32_t)offset)) { f.close(); return 0; }
+  const size_t got = f.read(dst, dstLen);
+  f.close();
+  return got;
+}
+
+int hwSdListDir(const char* relDir, int maxEntries) {
+  if (!s_info.mounted || !validRelSdPath(relDir) || maxEntries <= 0) return 0;
+  File dir = SD_MMC.open(relDir);
+  if (!dir || !dir.isDirectory()) {
+    if (dir) dir.close();
+    return 0;
+  }
+  int n = 0;
+  File e = dir.openNextFile();
+  while (e && n < maxEntries) {
+    if (!e.isDirectory()) {
+      Serial.printf("{\"f\":\"%s/%s\",\"sz\":%lu}\n", relDir, e.name(),
+                    (unsigned long)e.size());
+      n++;
+    }
+    e.close();
+    e = dir.openNextFile();
+  }
+  if (e) e.close();
+  dir.close();
+  return n;
+}
+
+int hwSdPurgeDir(const char* relDir) {
+  if (!s_info.mounted || !validRelSdPath(relDir)) return -1;
+  File dir = SD_MMC.open(relDir);
+  if (!dir || !dir.isDirectory()) {
+    if (dir) dir.close();
+    return 0;
+  }
+  char path[128];
+  int n = 0;
+  File e = dir.openNextFile();
+  while (e) {
+    const bool isDir = e.isDirectory();
+    if (!isDir) {
+      snprintf(path, sizeof(path), "%s/%s", relDir, e.name());
+      e.close();
+      if (SD_MMC.remove(path)) n++;
+    } else {
+      e.close();
+    }
+    e = dir.openNextFile();
+  }
+  dir.close();
+  return n;
+}
+
 #else  // !BOARD_HAS_SDMMC
 
 bool hwSdInit() { return false; }
@@ -590,5 +648,8 @@ bool hwSdWriteFileChunk(const char*, bool, const uint8_t*, size_t) { return fals
 bool hwSdExists(const char*) { return false; }
 size_t hwSdFileSize(const char*) { return 0; }
 size_t hwSdReadFile(const char*, uint8_t*, size_t) { return 0; }
+size_t hwSdReadAt(const char*, size_t, uint8_t*, size_t) { return 0; }
+int    hwSdListDir(const char*, int) { return 0; }
+int    hwSdPurgeDir(const char*) { return -1; }
 
 #endif

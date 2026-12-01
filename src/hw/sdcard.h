@@ -32,3 +32,9 @@ bool hwSdWriteFileChunk(const char* relPath, bool append, const uint8_t* data, s
 bool hwSdExists(const char* relPath);
 size_t hwSdFileSize(const char* relPath);
 size_t hwSdReadFile(const char* relPath, uint8_t* dst, size_t dstLen);
+
+// 性能记录（/perf/*.jsonl）用：分块读、列目录、清目录。
+// 日志几十到几百 KB，一次读进内存会白占 PSRAM，所以按 offset 分块取。
+size_t hwSdReadAt(const char* relPath, size_t offset, uint8_t* dst, size_t dstLen);
+int    hwSdListDir(const char* relDir, int maxEntries);   // 每条打印一行 {"f":..,"sz":..}
+int    hwSdPurgeDir(const char* relDir);                  // 删目录下的文件，返回删除数

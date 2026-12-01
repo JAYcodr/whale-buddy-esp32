@@ -275,8 +275,8 @@ void transComposeFrame(Arduino_Canvas& canvas, const uint16_t* from, const uint1
   }
 }
 
-void transRun(Arduino_Canvas& canvas, const uint16_t* from, const uint16_t* to,
-              TransKind kind, uint32_t ms, const TransPillOpts* pills) {
+uint32_t transRun(Arduino_Canvas& canvas, const uint16_t* from, const uint16_t* to,
+                  TransKind kind, uint32_t ms, const TransPillOpts* pills) {
   uint16_t* fb = canvas.getFramebuffer();
   const size_t pxCount = (size_t)UI_W * UI_H;
   const size_t fbBytes = pxCount * sizeof(uint16_t);
@@ -287,14 +287,14 @@ void transRun(Arduino_Canvas& canvas, const uint16_t* from, const uint16_t* to,
   (void)ms;
   (void)pills;
   if (fb && to) memcpy(fb, to, fbBytes);
-  return;
+  return 1;
 #else
   if (!fb || !from || !to) {
     if (fb && to) {
       memcpy(fb, to, fbBytes);
       hwDisplayPush();
     }
-    return;
+    return 1;
   }
 
   const ui::ThemeSpec& ts = ui::activeThemeSpec();
@@ -311,6 +311,7 @@ void transRun(Arduino_Canvas& canvas, const uint16_t* from, const uint16_t* to,
 
   const int64_t tStartUs = esp_timer_get_time();
   const int64_t durUs    = (int64_t)ms * 1000LL;
+  uint32_t pushed = 0;
 
   while (durUs > 0) {
     int64_t elapsedUs = esp_timer_get_time() - tStartUs;
@@ -320,9 +321,11 @@ void transRun(Arduino_Canvas& canvas, const uint16_t* from, const uint16_t* to,
     float u = (float)elapsedUs / (float)durUs;
     transComposeFrame(canvas, from, to, kind, u, pills, false);
     hwDisplayPush();
+    pushed++;
   }
 
   memcpy(fb, to, fbBytes);
   hwDisplayPush();
+  return pushed + 1;
 #endif
 }

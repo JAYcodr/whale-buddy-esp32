@@ -14,6 +14,7 @@
 #include "app/action_dispatch.h"
 #include "app/choreo_runner.h"
 #include "app/input_router.h"
+#include "app/perf_rec.h"
 #include "app/pet_runtime.h"
 #include "app/power_fsm.h"
 #include "app/render_loop.h"
@@ -364,8 +365,11 @@ void uiTaskFn(void*) {
       memcpy(to, fb, fbBytes);
       const int64_t transT0Us = esp_timer_get_time();
       uiAnimating = true;
-      transRun(*canvas, from, to, kind, ms, pills);
+      const uint32_t transFrames = transRun(*canvas, from, to, kind, ms, pills);
       uiAnimating = false;
+      // 转场期间是同步批量推帧，逐帧钩子看不到；把「帧数 + 总耗时」按批记进窗口。
+      app::perfrec::onTransRun(transFrames,
+                               (uint32_t)(esp_timer_get_time() - transT0Us));
       if (app::g_flightRec.isRecording()) {
         const int64_t transEndUs = esp_timer_get_time();
         diag::FlightSample ts{};
@@ -609,6 +613,8 @@ void uiTaskFn(void*) {
     rl.stepAndYield(canvas, nav, st, cfg, pwr, aodAnimate, interactive,
                     snap.battery.usbPresent, nowMs, curCpuMhz,
                     choreo.lastAnimReason, choreo.decBusyUs);
+    // 性能记录模式：推进跑单 / 开窗关窗 / 落卡。未启用时是一次 mode 判断。
+    app::perfrec::step(nowMs, nav, st, cfg, rl.needFull);
   }
 }
 

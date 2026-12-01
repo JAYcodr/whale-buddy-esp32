@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "anim/nva.h"
+#include "app/perf_rec.h"
 #include "app/power_fsm.h"
 #include "app/serial_cmd.h"
 #include "hw/hw.h"
@@ -383,6 +384,12 @@ void RenderLoop::stepAndYield(Arduino_Canvas* canvas, UiNav& nav, const NovaStat
   }
 
   const int64_t nowUs = esp_timer_get_time();
+  // 性能记录模式：把这一轮的「有没有推帧 + 目标帧率 + 推帧分支」喂给记录器。
+  // 未启用时只是一次 bool 判断，热路径开销可以忽略。
+  perfrec::onLoop((uint32_t)nowUs, fpsFrames != framesBefore,
+                  (uint16_t)(frameDrawPushUs > 0xFFFFu ? 0xFFFFu : frameDrawPushUs),
+                  (uint8_t)frameBranch, targetFps, (uint8_t)p4PageNow,
+                  (uint8_t)nvaActiveState(), lastAnimReason);
   if (g_flightRec.isRecording()) {
     diag::FlightSample fs{};
     fs.drawPushUs = frameDrawPushUs;

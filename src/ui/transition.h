@@ -31,5 +31,7 @@ bool transBuffers(uint16_t** from, uint16_t** to);
 void transComposeFrame(Arduino_Canvas& canvas, const uint16_t* from, const uint16_t* to,
                        TransKind kind, float u, const TransPillOpts* pills = nullptr,
                        bool copyFixedBand = true);
-void transRun(Arduino_Canvas& canvas, const uint16_t* from, const uint16_t* to,
-              TransKind kind, uint32_t ms, const TransPillOpts* pills = nullptr);
+// 返回本次转场真的推了多少帧：转场是同步循环一口气推完，逐帧时间拿不到，
+// 但「帧数 + 总耗时」可测——性能记录就靠这两个数算转场期间的实际帧率。
+uint32_t transRun(Arduino_Canvas& canvas, const uint16_t* from, const uint16_t* to,
+                  TransKind kind, uint32_t ms, const TransPillOpts* pills = nullptr);

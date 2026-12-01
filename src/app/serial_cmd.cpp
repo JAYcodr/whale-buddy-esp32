@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "anim/nva.h"
+#include "app/perf_rec.h"
 #include "app/pet_runtime.h"
 #include "hw/audio.h"
 #include "hw/bus.h"
@@ -50,12 +51,12 @@ int8_t parseSerialPageId(const char* p) {
   return -1;
 }
 
-void printStatCommand() {
+void printStatCommand(const UiNav& nav) {
   static NovaState snap;
   novaStateRead(&snap);
   Serial.printf("STAT fps=%.1f drawFps=%.1f pushUs=%lu idle=%lu draws=%lu "
                 "heap=%lu psram=%lu mhz=%u anim=%d pwr=%u brt=%u lcd=%u aod=%u "
-                "cpu=%u/%u bat=%u%% %umV stage=%u chg=%umA tmp=%dC usb=%d\n",
+                "pg=%u th=%u tfps=%u cpu=%u/%u bat=%u%% %umV stage=%u chg=%umA tmp=%dC usb=%d\n",
                 snap.fps, snap.drawFps, (unsigned long)snap.pushUs,
                 (unsigned long)(snap.nowMs > snap.lastDrawMs ? snap.nowMs - snap.lastDrawMs : 0),
                 (unsigned long)snap.drawCount,
@@ -63,6 +64,8 @@ void printStatCommand() {
                 (unsigned)snap.cpuMhz, (int)nvaActiveState(),
                 (unsigned)snap.pwrProfile, (unsigned)snap.effBright,
                 snap.lcdOff ? 0u : 1u, snap.aodActive ? 1u : 0u,
+                (unsigned)nav.currentPage(), (unsigned)ui::activeTheme(),
+                (unsigned)perfrec::lastTargetFps(),
                 (unsigned)snap.uiBusyPct, (unsigned)snap.decBusyPct,
                 (unsigned)snap.battPct, (unsigned)snap.battMv,
                 (unsigned)snap.battStage, (unsigned)snap.chgMa,
@@ -121,6 +124,72 @@ void printBatCommand() {
                 (unsigned)powerMsToClampedSec(wm.tempCapMs),
                 (unsigned)powerMsToClampedSec(wm.screenOnMs),
                 (unsigned)powerMsToClampedSec(wm.aodMs));
+}
+
+// ── 性能记录 / 设置读写（tools/perf_probe.py 用）────────────────────
+void handleRecCommand(JsonDocument& doc, UiNav& nav, bool& needFull) {
+  const char* op = doc["op"] | "status";
+  if (strcmp(op, "start") == 0) {
+    const char* modeS = doc["mode"] | "auto";
+    const char* plan  = doc["plan"] | "full";
+    const uint16_t cellMs  = (uint16_t)(doc["cellMs"] | 4000);
+    const uint32_t delayMs = (uint32_t)(doc["delayMs"] | 0);
+    if (strcmp(modeS, "live") == 0)        perfrec::startLive(cellMs);
+    else if (strcmp(plan, "quick") == 0)   perfrec::startQuick(cellMs, delayMs);
+    else if (strcmp(plan, "tail") == 0)    perfrec::startTail(cellMs);
+    else if (strcmp(plan, "trans") == 0)   perfrec::startTrans(cellMs);
+    else                                   perfrec::startAuto(cellMs, delayMs);
+  } else if (strcmp(op, "stop") == 0) {
+    perfrec::stop(millis());
+  } else if (strcmp(op, "status") == 0) {
+    perfrec::printStatus(millis());
+  } else if (strcmp(op, "list") == 0) {
+    perfrec::listFiles();
+  } else if (strcmp(op, "dump") == 0) {
+    perfrec::dumpFile(doc["file"] | "");
+  } else if (strcmp(op, "clear") == 0) {
+    perfrec::clearFiles((doc["confirm"] | 0) == 1);
+  } else if (strcmp(op, "mark") == 0) {
+    perfrec::mark(doc["note"] | "");
+  } else {
+    Serial.println("{\"rec\":{\"ok\":false,\"err\":\"unknown_op\"}}");
+  }
+  (void)nav;
+  (void)needFull;
+}
+
+void printSettingsDump() {
+  NovaSettings& cfg = settingsMut();
+  Serial.print("SETTINGS {");
+  bool first = true;
+  for (const SettingDef& d : kSettings) {
+    Serial.printf("%s\"%s\":%u", first ? "" : ",", d.key, (unsigned)settingsFieldGet(cfg, d));
+    first = false;
+  }
+  Serial.println("}");
+}
+
+// 逐项写设置：崩溃/中断后用 get 的快照逐条 set 回去，比「恢复出厂」轻得多。
+void applySettingFromSerial(JsonDocument& doc, UiNav& nav, bool& needFull) {
+  const char* key = doc["k"] | "";
+  if (!key[0] || !doc["v"].is<int>()) {
+    Serial.println("{\"set\":{\"ok\":false,\"err\":\"need_k_v\"}}");
+    return;
+  }
+  const int v = doc["v"] | 0;
+  for (const SettingDef& d : kSettings) {
+    if (strcmp(d.key, key) != 0) continue;
+    const uint16_t val = settingsSanitize(d, (uint16_t)(v < 0 ? 0 : v));
+    settingsFieldSet(settingsMut(), d, val);
+    settingsSave();
+    if (strcmp(key, "theme") == 0 || strcmp(key, "cl_light") == 0) {
+      nav.applyTheme((ui::UiTheme)settingsGet().uiTheme, millis());
+      needFull = true;
+    }
+    Serial.printf("{\"set\":{\"ok\":true,\"k\":\"%s\",\"v\":%u}}\n", key, (unsigned)val);
+    return;
+  }
+  Serial.printf("{\"set\":{\"ok\":false,\"err\":\"unknown_key\",\"k\":\"%s\"}}\n", key);
 }
 
 void handlePageCommand(const char* p, UiNav& nav, bool& needFull) {
@@ -220,7 +289,7 @@ void pollSerialCommands(UiNav& nav, bool& needFull,
             fpsWindowStartUs = esp_timer_get_time();
             nextFrameAt = fpsWindowStartUs;
           } else if (strcmp(cmd, "stat") == 0) {
-            printStatCommand();
+            printStatCommand(nav);
           } else if (strcmp(cmd, "sfxdiag") == 0) {
             if (doc.containsKey("pa"))      hwAudioSetPaForce((int8_t)(doc["pa"] | -1));
             if (doc.containsKey("delayMs")) hwAudioSetPaDelayMs((uint32_t)(doc["delayMs"] | 150));
@@ -269,6 +338,12 @@ void pollSerialCommands(UiNav& nav, bool& needFull,
               needFull = true;
               g_pendingInteract = true;
             }
+          } else if (strcmp(cmd, "rec") == 0) {
+            handleRecCommand(doc, nav, needFull);
+          } else if (strcmp(cmd, "get") == 0) {
+            printSettingsDump();
+          } else if (strcmp(cmd, "set") == 0) {
+            applySettingFromSerial(doc, nav, needFull);
           } else if (strcmp(cmd, "tap") == 0) {
             g_pendingTapX = (int16_t)(doc["x"] | 0);
             g_pendingTapY = (int16_t)(doc["y"] | 0);

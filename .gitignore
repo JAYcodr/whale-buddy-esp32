@@ -23,3 +23,6 @@ tools/sim/out/
 
 # Local mic test recordings
 recordings/
+
+# 性能记录的原始日志与报告（本地采集产物，不进仓）
+tools/perf/out/

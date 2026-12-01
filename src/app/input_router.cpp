@@ -16,6 +16,8 @@
 
 namespace app {
 
+volatile uint32_t g_realTouchCount = 0;
+
 namespace {
 
 inline void playPetSfx(SfxKind kind, uint8_t volPct) {
@@ -38,7 +40,10 @@ void wakeScreen(PowerFsm& pwr, RenderLoop& rl, uint32_t nowMs, uint32_t& lastInt
 }
 
 bool pollNextInput(uint32_t nowMs, InputEvent* out) {
-  if (hwBusPollInput(out)) return true;
+  if (hwBusPollInput(out)) {
+    g_realTouchCount++;   // 真人碰屏/按键；注入的手势不计数
+    return true;
+  }
   diag::InjTouchEvent inj{};
   if (g_gestureInj.poll(nowMs, &inj)) {
     out->type = (inj.type == diag::InjEvtType::TOUCH_DOWN)

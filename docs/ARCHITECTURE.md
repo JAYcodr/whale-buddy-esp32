@@ -40,7 +40,7 @@
 | `tools/sim/` | Mac 模拟器：复用 `ui/` + `anim/` + `model/` 源码（不编 `app/`、`net/`、`hw/`），`-DNOVA_HOST_SIM`，输出 PNG + `manifest.txt` | 基线 100 项，见 §9 |
 | `tools/sim/motion_probe.*` | 动效时间轴探针（不截图，按帧采样缓动曲线） | 计入门禁 |
 | `tools/check_all.sh` | 总回归：14 个 run_step + 4 个门禁，见 §9 | 改代码必跑 |
-| `tools/` 其他 | `power_probe.mjs`、`asr_probe.mjs`、`rec_receiver.mjs`、`trace_probe.py`、`usb_shot.py`、`verify_state_payload.mjs`、`pio.sh`、`stage_tf_pet.py` | 见 §9 |
+| `tools/` 其他 | `power_probe.mjs`、`asr_probe.mjs`、`rec_receiver.mjs`、`trace_probe.py`、`perf_probe.py`、`usb_shot.py`、`verify_state_payload.mjs`、`pio.sh`、`stage_tf_pet.py` | 见 §9 |
 | `tools/assets/` | `gen_voice.mjs`（机内语音条）、`gen_sfx_cues.py`（音效表）、`convert_pet.py` / `convert_clawd.py`（精灵表 → NVA2）、`audio_preview.py`（本地试听） | 生成物别手改 |
 | `assets/pets/nova/` → `data/pets/nova/` | 24 个 `.nva`（10.4MB）；`tools/prep_data.sh` 打成 LittleFS 镜像 | 改动画名要同步 `nva.h` 枚举与六处同序表（§4.2） |
 | `assets/pets/clawd/` | 24 个 `.nva`（240KB）+ 预览图；不进 LittleFS，由 `tools/stage_tf_pet.py` 串口写进 TF 卡 `/sdcard/pets/clawd/` | 只在 1.8 板有效（唯一有 SD_MMC 的板） |
@@ -214,7 +214,7 @@ graph TD
 
 ```mermaid
 flowchart TD
-    A["for(;;) · esp_task_wdt_reset"] --> B["app::pollSerialCommands<br/>shot/stat/page/tap/demo/theme/pet<br/>sd*/trace/swipe/hold/trans/aod*"]
+    A["for(;;) · esp_task_wdt_reset"] --> B["app::pollSerialCommands<br/>shot/stat/page/tap/demo/theme/pet<br/>sd*/trace/swipe/hold/trans/aod*<br/>rec/get/set"]
     B --> C["hwBusSnapshot + netSetPowerState<br/>burnStep = (now/30s)%25"]
     C --> D["回写硬件字段进 NovaState<br/>fps/pushUs/heap/psram/电量/时间/cpu/烧屏<br/>审批 TTL 到期 → approvalActive=false"]
     D --> E["novaStateRead 整份拷贝 → st"]
@@ -566,7 +566,7 @@ stateDiagram-v2
 | `min(baseFps,30)` | TOKENS 鲸群 / 砖堆动画 | 一帧 63KB，喂不到 60；慢移肉眼无差 |
 | 30 | 值班簿 CLAUDE 的 QUOTA / CHAT 页动画 | 页面自报 `pageXxxIsAnimating` + 增量矩形 |
 | 10 | DETAIL 页 / 其余静态页 | 事件驱动为主 |
-| 60 | 拖拽 / fling / 转场 / 按下高亮 | 延迟必须 <16ms |
+| 60 | 拖拽 / fling / 转场 / 按下高亮 | 延迟必须 <16ms。**转场实测只有 ~30fps**（全屏合成一帧 ~20ms），详见 [`PERF-REPORT-2026-12-01.md`](PERF-REPORT-2026-12-01.md) |
 | 30 | 审批浮层 | 倒计时环 + 呼吸边框够用 |
 | 4（插电 5 / 电池 2 有动画时） | AOD | 只在分钟变化 / 30s 位移 / 状态变化时真画 |
 | 5 | 熄屏 / 暗屏 | 只为防烧屏位移 |
@@ -787,6 +787,7 @@ flowchart TD
 | 纯策略单测 | `bash tools/test_aod.sh` / `test_settings.sh` / `test_runtime_policies.sh` / `test_display_geom.sh` / `test_motion_easing.sh` |
 | 真机截图 | `python3 tools/usb_shot.py`（USB CDC，NVSH 帧） |
 | 真机指标 | 串口 `{"cmd":"stat"}`；采样 `node tools/power_probe.mjs --id <ID> --minutes 30`；`{"cmd":"trace","on":1}` 抓 Flight Recorder |
+| 帧率矩阵 | `python3 tools/perf_probe.py run --mode auto --wait` → `fetch` → `analyze`；设备侧落卡 `/perf/*.jsonl`，字段与读法见 [`PERF-LOG.md`](PERF-LOG.md) |
 | 录音链路 | `node tools/rec_receiver.mjs`（收片存 WAV + 回 `mic_ack`）；识别对拍 `node tools/asr_probe.mjs` |
 | 机内语音条 | `node tools/assets/gen_voice.mjs [key…]`（本机 Qwen3-TTS + `host-plugin/assets/voice-ref.wav`）→ `assets/audio/*.adp`，再 `bash tools/prep_data.sh` |
 | 电子音效 | 改 `tools/assets/sfx_table.json` → `python3 tools/assets/gen_sfx_cues.py` → `src/audio/sfx_table.inc`；本地试听 `python3 tools/assets/audio_preview.py --play` |
