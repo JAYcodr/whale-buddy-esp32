@@ -107,7 +107,7 @@ UiAction UiNav::onSwipe(int16_t dx, int16_t dy) {
 }
 
 UiAction UiNav::onTap(int16_t x, int16_t y, const NovaState& st, const NovaSettings& cfg) {
-  if (st.approvalActive) {
+  if (st.approval.active) {
     return pageApprovalTap(x, y);
   }
   switch (m_page) {
@@ -116,7 +116,7 @@ UiAction UiNav::onTap(int16_t x, int16_t y, const NovaState& st, const NovaSetti
     case UiPage::RANK:     return pageRankTap(x, y);
     case UiPage::DETAIL:   return pageDetailTap(x, y);
     case UiPage::SETTINGS: return pageSettingsTap(x, y, cfg);
-    case UiPage::TOKENS:   return pageTokensTap(x, y, st, st.nowMs);
+    case UiPage::TOKENS:   return pageTokensTap(x, y, st, st.tel.nowMs);
     case UiPage::CHAT:     return pageChatTap(x, y, st);
     default:               return UiAction{};
   }
@@ -125,7 +125,7 @@ UiAction UiNav::onTap(int16_t x, int16_t y, const NovaState& st, const NovaSetti
 bool UiNav::pressedRect(int16_t x, int16_t y, const NovaState& st, const NovaSettings& cfg,
                         ui::Rect* out) const {
   if (!out) return false;
-  if (st.approvalActive) {
+  if (st.approval.active) {
     return pageApprovalHitRect(x, y, st, cfg, out);
   }
   switch (m_page) {
@@ -142,7 +142,7 @@ bool UiNav::pressedRect(int16_t x, int16_t y, const NovaState& st, const NovaSet
 
 void UiNav::draw(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg,
                  uint32_t frame, uint32_t nowMs) {
-  if (st.approvalActive) {
+  if (st.approval.active) {
     pageApprovalDraw(c, st, nowMs);
     return;
   }

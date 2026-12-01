@@ -110,8 +110,8 @@ void drawQuotaHeroTide(NovaCanvas& c, const NovaState& st, const QuotaCard& bal,
 
   ui::drawText(c, ui::fontAscii14(), UI_SAFE_L, 58, "DEEPSEEK BALANCE", dim, bg);
 
-  const uint32_t localElapsed = (st.quotaRxMs > 0 && st.nowMs > st.quotaRxMs)
-                                  ? ((st.nowMs - st.quotaRxMs) / 1000u) : 0u;
+  const uint32_t localElapsed = (st.quota.rxMs > 0 && st.tel.nowMs > st.quota.rxMs)
+                                  ? ((st.tel.nowMs - st.quota.rxMs) / 1000u) : 0u;
   char ageBuf[16];
   formatAge(bal.ageSec + localElapsed, ageBuf, sizeof(ageBuf));
   ui::drawTextRight(c, ui::fontCjk14(), UI_SAFE_R, 58,
@@ -157,15 +157,15 @@ int16_t drawQuotaBarsTide(NovaCanvas& c, const QuotaCard& card, int16_t y,
 }
 
 void drawQuotaTide(NovaCanvas& c, const NovaState& st) {
-  const bool crit = (st.nCards > 0 && strcmp(st.cards[0].kind, "bal") == 0 &&
-                     st.cards[0].val < kBalCrit);
+  const bool crit = (st.quota.nCards > 0 && strcmp(st.quota.cards[0].kind, "bal") == 0 &&
+                     st.quota.cards[0].val < kBalCrit);
   const uint16_t bg = crit ? ui::tide::BG_CRIMSON : ui::tide::BG_COBALT;
   const uint16_t dim = ui::tide::dimOn(bg);
 
   c.fillScreen(bg);
   ui::tide::drawTopStrip(c, st, 2, bg);
 
-  if (st.nCards == 0) {
+  if (st.quota.nCards == 0) {
     ui::drawTextCentered(c, ui::fontCjk16(), UI_W / 2, 200, "暂未收到订阅数据",
                          ui::tide::WHITE, bg);
     ui::drawTextCentered(c, ui::fontCjk14(), UI_W / 2, 232, "请确认电脑端 DSH 插件已运行",
@@ -173,13 +173,13 @@ void drawQuotaTide(NovaCanvas& c, const NovaState& st) {
     return;
   }
 
-  const uint32_t localElapsed = (st.quotaRxMs > 0 && st.nowMs > st.quotaRxMs)
-                                  ? ((st.nowMs - st.quotaRxMs) / 1000u) : 0u;
-  const int nShow = st.nCards > 3 ? 3 : st.nCards;
+  const uint32_t localElapsed = (st.quota.rxMs > 0 && st.tel.nowMs > st.quota.rxMs)
+                                  ? ((st.tel.nowMs - st.quota.rxMs) / 1000u) : 0u;
+  const int nShow = st.quota.nCards > 3 ? 3 : st.quota.nCards;
 
   int firstWin = 0;
-  if (strcmp(st.cards[0].kind, "bal") == 0) {
-    drawQuotaHeroTide(c, st, st.cards[0], bg);
+  if (strcmp(st.quota.cards[0].kind, "bal") == 0) {
+    drawQuotaHeroTide(c, st, st.quota.cards[0], bg);
     firstWin = 1;
   } else {
     ui::drawText(c, ui::fontAscii14(), UI_SAFE_L, 96, "NO BALANCE CARD", dim, bg);
@@ -188,7 +188,7 @@ void drawQuotaTide(NovaCanvas& c, const NovaState& st) {
 
   int16_t y = (int16_t)(TIDE_WIN_TOP + 20);
   for (int i = firstWin; i < nShow; i++) {
-    const QuotaCard& card = st.cards[i];
+    const QuotaCard& card = st.quota.cards[i];
     if (y > TIDE_WIN_BOT - TIDE_ROW_H) break;
 
     if (strcmp(card.kind, "win") == 0) {
@@ -238,10 +238,10 @@ struct QuoGeom {
 
 QuoGeom quoGeom(const NovaState& st) {
   QuoGeom g{};
-  g.n = (st.nCards > 3) ? 3 : st.nCards;
+  g.n = (st.quota.nCards > 3) ? 3 : st.quota.nCards;
   int16_t y = cl::quoCardTop;
   for (uint8_t i = 0; i < g.n; i++) {
-    const QuotaCard& k = st.cards[i];
+    const QuotaCard& k = st.quota.cards[i];
     QuoCardGeom& cg = g.card[i];
     cg.top = y;
     cg.nameBase = (int16_t)(y + cl::quoCardGap + cl::quoNameLift);
@@ -278,7 +278,7 @@ void quoAgeText(uint32_t sec, char* out, size_t cap) {
 }
 
 uint32_t quoLocalElapsed(const NovaState& st) {
-  return (st.quotaRxMs > 0 && st.nowMs > st.quotaRxMs) ? ((st.nowMs - st.quotaRxMs) / 1000u) : 0u;
+  return (st.quota.rxMs > 0 && st.tel.nowMs > st.quota.rxMs) ? ((st.tel.nowMs - st.quota.rxMs) / 1000u) : 0u;
 }
 
 // 扫光中心：-1 → 23，窗口外一律 -10（稿子同一公式）。
@@ -315,7 +315,7 @@ void quoBrickBar(NovaCanvas& c, int16_t x, int16_t y, uint8_t pct, uint16_t col,
 void quoDrawCard(NovaCanvas& c, const NovaState& st, const QuoGeom& g, uint8_t idx,
                  float sweep, int16_t ox, int16_t oy) {
   const cl::Palette& T = cl::T();
-  const QuotaCard& k = st.cards[idx];
+  const QuotaCard& k = st.quota.cards[idx];
   const QuoCardGeom& cg = g.card[idx];
   const int16_t x0 = (int16_t)(cl::X0 + ox);
   const int16_t x1 = (int16_t)(cl::X1 + ox);
@@ -394,12 +394,12 @@ void quoDrawCard(NovaCanvas& c, const NovaState& st, const QuoGeom& g, uint8_t i
 
 void drawQuotaClaude(NovaCanvas& c, const NovaState& st) {
   const cl::Palette& T = cl::T();
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   c.fillRect(0, 0, UI_W, UI_H, T.bg);
   cl::topBar(c, st);
 
-  const uint8_t n = (st.nCards > 3) ? 3 : st.nCards;
+  const uint8_t n = (st.quota.nCards > 3) ? 3 : st.quota.nCards;
   char noteBuf[16];
   snprintf(noteBuf, sizeof(noteBuf), "%u 张卡", (unsigned)n);
   cl::eyebrow(c, "SPEND", "订阅额度", noteBuf, T.accent, false, ui::fontCjk14(), ox, oy);
@@ -415,16 +415,16 @@ void drawQuotaClaude(NovaCanvas& c, const NovaState& st) {
     return;
   }
 
-  if (n > 0 && st.quotaGen != 0) {
-    if (s_seenQuotaGen != 0 && st.quotaGen != s_seenQuotaGen && s_sweepStartMs == 0) {
-      s_sweepStartMs = st.nowMs;
+  if (n > 0 && st.quota.gen != 0) {
+    if (s_seenQuotaGen != 0 && st.quota.gen != s_seenQuotaGen && s_sweepStartMs == 0) {
+      s_sweepStartMs = st.tel.nowMs;
       s_dmgSweep = -10.0f;
     }
-    s_seenQuotaGen = st.quotaGen;
+    s_seenQuotaGen = st.quota.gen;
   }
 
   const QuoGeom g = quoGeom(st);
-  const float sweep = quoSweep(st.nowMs);
+  const float sweep = quoSweep(st.tel.nowMs);
   for (uint8_t i = 0; i < g.n; i++) {
     if (i > 0) cl::hline(c, x0, (int16_t)(g.card[i].top + oy), (int16_t)(cl::X1 - cl::X0),
                          T.line);
@@ -453,12 +453,12 @@ void pageQuotaDraw(NovaCanvas& c, const NovaState& st) {
   ui::drawTopBar(c, st, 2);
 
   if (s_syncPending &&
-      (st.quotaGen != s_syncGen || st.nowMs < s_syncStartMs ||
-       (st.nowMs - s_syncStartMs) >= 3000u)) {
+      (st.quota.gen != s_syncGen || st.tel.nowMs < s_syncStartMs ||
+       (st.tel.nowMs - s_syncStartMs) >= 3000u)) {
     s_syncPending = false;
   }
 
-  if (st.nCards == 0) {
+  if (st.quota.nCards == 0) {
     ui::drawCard(c, 24, 118, 320, 140, ui::COL_CARD, ui::COL_BORDER, 18);
     ui::drawTextCentered(c, ui::fontCjk16(), UI_W / 2, 178,
                          "暂未收到订阅数据", ui::COL_TEXT, ui::COL_CARD);
@@ -467,13 +467,13 @@ void pageQuotaDraw(NovaCanvas& c, const NovaState& st) {
     return;
   }
 
-  const uint32_t localElapsed = (st.quotaRxMs > 0 && st.nowMs > st.quotaRxMs)
-                                  ? ((st.nowMs - st.quotaRxMs) / 1000u)
+  const uint32_t localElapsed = (st.quota.rxMs > 0 && st.tel.nowMs > st.quota.rxMs)
+                                  ? ((st.tel.nowMs - st.quota.rxMs) / 1000u)
                                   : 0u;
-  const int nShow = st.nCards > 3 ? 3 : st.nCards;
+  const int nShow = st.quota.nCards > 3 ? 3 : st.quota.nCards;
 
   for (int i = 0; i < nShow; i++) {
-    const QuotaCard& card = st.cards[i];
+    const QuotaCard& card = st.quota.cards[i];
     const int16_t cx = 20;
     const int16_t cy = cardY(i, nShow);
     const int16_t cw = 328;
@@ -595,12 +595,12 @@ void pageQuotaDraw(NovaCanvas& c, const NovaState& st) {
 UiAction pageQuotaTap(int16_t, int16_t y, const NovaState& st) {
   if (y >= 60) {
     s_syncPending = true;
-    s_syncStartMs = st.nowMs;
-    s_syncGen = st.quotaGen;
+    s_syncStartMs = st.tel.nowMs;
+    s_syncGen = st.quota.gen;
     // 值班簿的扫光从点按这一帧开始（稿子 syncAt = performance.now()）。
     // 只有值班簿吃这条状态机，老主题别跟着每 650ms 多一次整帧重绘。
     if (ui::isClaudeTheme()) {
-      s_sweepStartMs = st.nowMs;
+      s_sweepStartMs = st.tel.nowMs;
       s_dmgSweep = -10.0f;
     }
     return UiAction{ UiAction::SYNC_HOST, 0 };
@@ -625,8 +625,8 @@ bool pageQuotaTick(uint32_t nowMs) {
 }
 
 bool pageQuotaIsAnimating(const NovaState& st) {
-  if (s_sweepStartMs == 0 || st.nowMs < s_sweepStartMs) return false;
-  return (st.nowMs - s_sweepStartMs) < kQuoSweepMs;
+  if (s_sweepStartMs == 0 || st.tel.nowMs < s_sweepStartMs) return false;
+  return (st.tel.nowMs - s_sweepStartMs) < kQuoSweepMs;
 }
 
 // 性能记录专用入口：把扫光重置到「现在」，让 650ms 的动画在测量窗口里重复出现。
@@ -641,7 +641,7 @@ void pageQuotaDebugSweep(uint32_t nowMs) {
 // 报得比实际宽一格是刻意的——每格 13px，多推 15px 比漏推一格便宜（漏推会留在屏上）。
 int pageQuotaDamage(const NovaState& st, ui::Rect* out, int maxRects) {
   if (!out || maxRects <= 0) return 0;
-  const float now = quoSweep(st.nowMs);
+  const float now = quoSweep(st.tel.nowMs);
   const float prev = s_dmgSweep;
   s_dmgSweep = now;
   if (now < 0.0f && prev < 0.0f) return 0;
@@ -658,8 +658,8 @@ int pageQuotaDamage(const NovaState& st, ui::Rect* out, int maxRects) {
   if (iLo > iHi) return 0;
 
   const QuoGeom g = quoGeom(st);
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   const int16_t x = (int16_t)(cl::X0 + ox + cl::quoBarInset +
                               iLo * (cl::quoCellW + cl::quoCellGap));
   const int16_t w = (int16_t)((iHi - iLo + 1) * (cl::quoCellW + cl::quoCellGap));
@@ -678,8 +678,8 @@ bool pageQuotaHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSetti
   if (ui::isClaudeTheme()) {
     // 值班簿的卡没有外框，命中就按几何表来（顶栏/页脚不算）。
     const QuoGeom g = quoGeom(st);
-    const int16_t ox = ui::burnOffsetX(st.burnInStep);
-    const int16_t oy = ui::burnOffsetY(st.burnInStep);
+    const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+    const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
     for (uint8_t i = 0; i < g.n; i++) {
       ui::Rect r{ (int16_t)(cl::X0 + ox), (int16_t)(g.card[i].top + oy),
                   (int16_t)(cl::X1 - cl::X0), (int16_t)(g.card[i].end - g.card[i].top) };
@@ -690,7 +690,7 @@ bool pageQuotaHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSetti
     }
     return false;
   }
-  const int nShow = st.nCards > 3 ? 3 : st.nCards;
+  const int nShow = st.quota.nCards > 3 ? 3 : st.quota.nCards;
   for (int i = 0; i < nShow; i++) {
     ui::Rect r{ 20, cardY(i, nShow), 328, 112 };
     if (r.contains(x, y)) {

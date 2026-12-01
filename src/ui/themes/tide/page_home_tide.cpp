@@ -35,12 +35,12 @@ constexpr float   TIDE_GIANT_SCALE  = 1.44f;
 // 夜间判定沿用 aod::isNight（23:00–06:59），和 AOD 亮度封顶同一套口径；
 // 时间未对时（timeValid=false）按白天算，避免开机瞬间随机跳深色。
 inline bool tideNightIdle(const NovaState& st) {
-  const bool alerting = st.approvalActive || st.turnError || st.wait > 0;
-  return !alerting && st.run == 0 && st.timeValid && aod::isNight(st.hour);
+  const bool alerting = st.approval.active || st.live.turnError || st.live.wait > 0;
+  return !alerting && st.live.run == 0 && st.tel.timeValid && aod::isNight(st.tel.hour);
 }
 
 inline void tideHomePalette(const NovaState& st, uint16_t* bg, uint16_t* giantCol) {
-  if (st.approvalActive || st.turnError || st.wait > 0) {
+  if (st.approval.active || st.live.turnError || st.live.wait > 0) {
     *bg = ui::tide::BG_CRIMSON;
     *giantCol = ui::tide::GIANT_ALERT;
   } else if (tideNightIdle(st)) {
@@ -59,10 +59,10 @@ inline const char* tideEyebrow(const NovaState& st) {
     snprintf(s_demoEyebrow, sizeof(s_demoEyebrow), "DEMO · %s", demoTagLabel(hs.demoAnim));
     return s_demoEyebrow;
   }
-  if (st.approvalActive) return "APPROVAL · 待审批";
-  if (st.turnError) return "ALERT · 异常";
-  if (st.wait > 0) return "WAIT · 等待确认";
-  if (st.run > 0) return "ACTIVE · 运行中";
+  if (st.approval.active) return "APPROVAL · 待审批";
+  if (st.live.turnError) return "ALERT · 异常";
+  if (st.live.wait > 0) return "WAIT · 等待确认";
+  if (st.live.run > 0) return "ACTIVE · 运行中";
   return "STANDBY · 摸鱼中";
 }
 
@@ -139,10 +139,10 @@ struct TideClockLayout {
 TideClockLayout layoutTideGiantClock(const NovaState& st, int16_t oy) {
   TideClockLayout L{};
   const uint16_t cps[4] = {
-    (uint16_t)('0' + (st.hour / 10) % 10),
-    (uint16_t)('0' + st.hour % 10),
-    (uint16_t)('0' + (st.minute / 10) % 10),
-    (uint16_t)('0' + st.minute % 10),
+    (uint16_t)('0' + (st.tel.hour / 10) % 10),
+    (uint16_t)('0' + st.tel.hour % 10),
+    (uint16_t)('0' + (st.tel.minute / 10) % 10),
+    (uint16_t)('0' + st.tel.minute % 10),
   };
   int16_t w[4] = {};
   int16_t maxH = 0;
@@ -232,10 +232,10 @@ uint16_t* ensureTideBgBuf() {
 }
 
 inline uint8_t tideStateKind(const NovaState& st) {
-  if (st.approvalActive) return 4;
-  if (st.turnError) return 2;
-  if (st.wait > 0) return 5;
-  if (st.run > 0) return 1;
+  if (st.approval.active) return 4;
+  if (st.live.turnError) return 2;
+  if (st.live.wait > 0) return 5;
+  if (st.live.run > 0) return 1;
   // 3 = 夜间摸鱼。timeValid 也进这个键：RTC 从「未对时」跳到「已对时」时，
   // 凌晨同样的 hour 会从白天蓝切到藏青，缓存必须跟着失效。
   return tideNightIdle(st) ? 3 : 0;
@@ -246,9 +246,9 @@ inline bool tideBgMatches(const NovaState& st, uint16_t bg, uint16_t giantCol) {
   return s_tideBgValid &&
          s_tideBgCol == bg &&
          s_tideBgGiantCol == giantCol &&
-         s_tideBgHour == st.hour &&
-         s_tideBgMinute == st.minute &&
-         s_tideBgBurnStep == st.burnInStep &&
+         s_tideBgHour == st.tel.hour &&
+         s_tideBgMinute == st.tel.minute &&
+         s_tideBgBurnStep == st.tel.burnInStep &&
          s_tideBgStateKind == tideStateKind(st) &&
          s_tideBgDemoAnim == hs.demoAnim;
 }
@@ -302,8 +302,8 @@ void drawStageContentTide(NovaCanvas& c, const NovaState& st, const NovaSettings
 
   pageHomeTick(st, cfg, frame, hs.idleResting);
 
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   const int16_t cx = (int16_t)(hs.petX + 0.5f) + ox;
 
   float diff = hs.targetX - hs.petX;
@@ -326,7 +326,7 @@ void drawStageContentTide(NovaCanvas& c, const NovaState& st, const NovaSettings
 
   // 气泡固定贴右上（y = 160），不跟着诺瓦跑到脸上。
   bool showBubble = (hs.bubbleBuf[0] && hs.bubbleUntilMs != 0 &&
-                     (int32_t)(hs.bubbleUntilMs - st.nowMs) > 0);
+                     (int32_t)(hs.bubbleUntilMs - st.tel.nowMs) > 0);
   if (hs.bubbleBuf[0] && !showBubble && hs.bubbleUntilMs != 0) {
     hs.bubbleBuf[0] = '\0';
     hs.bubbleUntilMs = 0;
@@ -409,9 +409,9 @@ void drawStageContentTide(NovaCanvas& c, const NovaState& st, const NovaSettings
       snapshotTideBg(c);
       s_tideBgCol = bg;
       s_tideBgGiantCol = giantCol;
-      s_tideBgHour = st.hour;
-      s_tideBgMinute = st.minute;
-      s_tideBgBurnStep = st.burnInStep;
+      s_tideBgHour = st.tel.hour;
+      s_tideBgMinute = st.tel.minute;
+      s_tideBgBurnStep = st.tel.burnInStep;
       s_tideBgStateKind = tideStateKind(st);
       s_tideBgDemoAnim = hs.demoAnim;
       s_tideBgValid = true;
@@ -430,7 +430,7 @@ void drawStageContentTide(NovaCanvas& c, const NovaState& st, const NovaSettings
   }
 
   if (!nvaDraw(c, cx, bottomY, hs.facingRight && spriteAllowsMirror(nvaActiveState(), cfg.petKind),
-               calcSquashScaleY(st.nowMs))) {
+               calcSquashScaleY(st.tel.nowMs))) {
     ui::aaFillCircle(c, cx, (int16_t)(bottomY - 76), 36,
                      (bg == ui::tide::BG_NIGHT) ? ui::tide::SURF_SUB : ui::tide::WHITE);
   }
@@ -454,12 +454,12 @@ void drawTideDock(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, u
   c.fillRect(0, TIDE_DOCK_TOP, UI_W, 2, ui::blend565(bg, ui::tide::WHITE, 95));
 
   char runBuf[40];
-  if (st.ctxPct >= 0) {
-    if (st.turnError) snprintf(runBuf, sizeof(runBuf), "ERR · CTX %d%%", st.ctxPct);
-    else snprintf(runBuf, sizeof(runBuf), "RUN %u · CTX %d%%", (unsigned)st.run, st.ctxPct);
+  if (st.live.ctxPct >= 0) {
+    if (st.live.turnError) snprintf(runBuf, sizeof(runBuf), "ERR · CTX %d%%", st.live.ctxPct);
+    else snprintf(runBuf, sizeof(runBuf), "RUN %u · CTX %d%%", (unsigned)st.live.run, st.live.ctxPct);
   } else {
-    if (st.turnError) snprintf(runBuf, sizeof(runBuf), "ERR");
-    else snprintf(runBuf, sizeof(runBuf), "RUN %u", (unsigned)st.run);
+    if (st.live.turnError) snprintf(runBuf, sizeof(runBuf), "ERR");
+    else snprintf(runBuf, sizeof(runBuf), "RUN %u", (unsigned)st.live.run);
   }
 
   constexpr int16_t kBlkY = 354;
@@ -473,20 +473,20 @@ void drawTideDock(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, u
   ui::drawTextCenteredInRect(c, ui::fontCjk14(), { blkX, kBlkY, blkW, kBlkH },
                              runBuf, bg, ui::tide::WHITE);
 
-  if (st.activeModel[0]) {
+  if (st.live.activeModel[0]) {
     const int16_t avail = (int16_t)(UI_SAFE_R - (blkX + blkW) - 12);
     if (avail > 40) {
       char modelBuf[48];
-      ui::fitUtf8Line(c, ui::fontCjk14(), st.activeModel, avail, modelBuf, sizeof(modelBuf));
+      ui::fitUtf8Line(c, ui::fontCjk14(), st.live.activeModel, avail, modelBuf, sizeof(modelBuf));
       ui::drawTextRight(c, ui::fontCjk14(), UI_SAFE_R, kBlkY + 21, modelBuf,
                         ui::tide::dimOn(bg), bg);
     }
   }
 
   const char* idleHint = pet::profile(cfg.petKind).idleHint;
-  const char* line = st.msg[0] ? st.msg
-                     : (st.sessTitle[0] ? st.sessTitle
-                        : (st.run == 0 ? idleHint : "任务执行中"));
+  const char* line = st.live.msg[0] ? st.live.msg
+                     : (st.live.sessTitle[0] ? st.live.sessTitle
+                        : (st.live.run == 0 ? idleHint : "任务执行中"));
   char lineBuf[96];
   ui::fitUtf8Line(c, ui::fontCjk16(), line, UI_SAFE_W, lineBuf, sizeof(lineBuf));
   ui::drawText(c, ui::fontCjk16(), UI_SAFE_L, 416, lineBuf, ui::tide::WHITE, bg);
@@ -497,14 +497,14 @@ void drawHomeTide(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, u
   uint16_t bg, giantCol;
   tideHomePalette(st, &bg, &giantCol);
   c.fillScreen(bg);
-  const char* topLeft = (st.wifiConnected && st.mqttConnected) ? "DSH" : "OFFLINE";
+  const char* topLeft = (st.net.wifiConnected && st.net.mqttConnected) ? "DSH" : "OFFLINE";
   ui::tide::drawTopStrip(c, st, 1, bg, 6, topLeft);
 
   hs.hasPrevBox = false;
   hs.prevHadBubble = false;
   drawStageContentTide(c, st, cfg, frame, nullptr, nullptr, nullptr, nullptr);
   drawTideDock(c, st, cfg, bg);
-  if (st.dockExpanded && st.turnError && st.errMsg[0]) {
+  if (st.live.dockExpanded && st.live.turnError && st.live.errMsg[0]) {
     drawDockDetail(c, st);
   }
 }

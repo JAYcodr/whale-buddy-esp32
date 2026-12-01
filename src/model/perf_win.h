@@ -3,7 +3,7 @@
 //
 // 设计约束（对齐 docs/ARCHITECTURE.md §4.3 与 HANDOFF.md §7）：
 //   1. 纯逻辑：只依赖 stdint/stdio/string，可上主机单测（tools/test_perf_win.sh）；
-//   2. 口径与 NovaState.drawCount / stat draws 一致：一帧 = 一次「绘制 + 推屏」；
+//   2. 口径与 NovaState.tel.drawCount / stat draws 一致：一帧 = 一次「绘制 + 推屏」；
 //   3. 内存定长（约 3.6KB），不随窗口长度增长——AOD 200ms/帧 与 60fps 都能装；
 //   4. 分位数取桶下界，误差 ≤ 1 个桶宽（帧间隔 1ms、推屏 200µs），末尾桶是溢出桶。
 //

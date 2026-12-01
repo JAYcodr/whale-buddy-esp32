@@ -37,8 +37,8 @@ constexpr uint16_t COL_RUN_IC_BG   = rgb565(48, 38, 12);
 constexpr uint16_t COL_MUTE_IC_BG  = rgb565(24, 32, 46);
 
 inline uint8_t boardCount(const NovaState& st) {
-  return (st.nBoardSessions <= MAX_BOARD_SESSIONS)
-           ? st.nBoardSessions
+  return (st.board.nSessions <= MAX_BOARD_SESSIONS)
+           ? st.board.nSessions
            : (uint8_t)MAX_BOARD_SESSIONS;
 }
 
@@ -82,10 +82,10 @@ inline void fmtAgoText(uint32_t baseSec, uint32_t rxMs, uint32_t nowMs, char* ou
 }
 
 inline int expandedIndex(const NovaState& st) {
-  if (!st.boardExpandedId[0]) return -1;
+  if (!st.board.expandedId[0]) return -1;
   const uint8_t n = boardCount(st);
   for (uint8_t i = 0; i < n; i++) {
-    if (strcmp(st.boardSessions[i].id, st.boardExpandedId) == 0) return (int)i;
+    if (strcmp(st.board.sessions[i].id, st.board.expandedId) == 0) return (int)i;
   }
   return -1;
 }
@@ -99,18 +99,18 @@ inline int16_t expandedCardHeight(const BoardSession& s) {
 inline int deliverySessionIndex(const NovaState& st) {
   const uint8_t n = boardCount(st);
   if (n == 0) return -1;
-  const char* id = st.chatDelivery.targetId[0] ? st.chatDelivery.targetId : st.boardTargetId;
+  const char* id = st.chat.delivery.targetId[0] ? st.chat.delivery.targetId : st.board.targetId;
   if (id && id[0]) {
     for (uint8_t i = 0; i < n; i++) {
-      if (strcmp(st.boardSessions[i].id, id) == 0) return (int)i;
+      if (strcmp(st.board.sessions[i].id, id) == 0) return (int)i;
     }
   }
   return 0;
 }
 
 inline ui::Rect dockBtnRect(const NovaState& st) {
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   return ui::Rect{
     (int16_t)(UI_SAFE_L + ox),
     (int16_t)(DOCK_BTN_Y_BASE + oy),
@@ -120,8 +120,8 @@ inline ui::Rect dockBtnRect(const NovaState& st) {
 }
 
 inline ui::Rect headerBadgeRect(const NovaState& st, const char* txt) {
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   int16_t w = 52;
   if (txt && txt[0]) {
     size_t len = strlen(txt);
@@ -144,8 +144,8 @@ inline void computeHeaderBadge(const NovaState& st, char* outTxt, size_t cap,
   uint8_t waits = 0;
   uint8_t runs = 0;
   for (uint8_t i = 0; i < n; i++) {
-    if (st.boardSessions[i].state == BoardSessState::WAIT) waits++;
-    else if (st.boardSessions[i].state == BoardSessState::RUN) runs++;
+    if (st.board.sessions[i].state == BoardSessState::WAIT) waits++;
+    else if (st.board.sessions[i].state == BoardSessState::RUN) runs++;
   }
   if (outHasWait) *outHasWait = (waits > 0);
   if (waits > 0) {
@@ -167,13 +167,13 @@ inline void computeHeaderBadge(const NovaState& st, char* outTxt, size_t cap,
 }
 
 inline ui::Rect boardCardRect(const NovaState& st, uint8_t idx, uint8_t showCount, int expIdx) {
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   int16_t y = (int16_t)(VIEW_TOP_BASE + oy);
   for (uint8_t i = 0; i < showCount; i++) {
     int16_t h = COMPACT_CARD_H;
     if (expIdx >= 0) {
-      h = ((int)i == expIdx) ? expandedCardHeight(st.boardSessions[i]) : MINI_CARD_H;
+      h = ((int)i == expIdx) ? expandedCardHeight(st.board.sessions[i]) : MINI_CARD_H;
     }
     if (i == idx) {
       return ui::Rect{ (int16_t)(UI_SAFE_L + ox), y, (int16_t)UI_SAFE_W, h };
@@ -184,8 +184,8 @@ inline ui::Rect boardCardRect(const NovaState& st, uint8_t idx, uint8_t showCoun
 }
 
 inline ui::Rect lastSayRect(const NovaState& st, uint8_t showCount) {
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   int16_t y = (int16_t)(VIEW_TOP_BASE + oy);
   if (showCount > 0) {
     y = (int16_t)(y + showCount * COMPACT_CARD_H + (showCount - 1) * CARD_GAP + 8);
@@ -197,8 +197,8 @@ inline ui::Rect lastSayRect(const NovaState& st, uint8_t showCount) {
 }
 
 inline ui::Rect delivTargetRect(const NovaState& st) {
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   return ui::Rect{
     (int16_t)(UI_SAFE_L + ox),
     (int16_t)(VIEW_TOP_BASE + oy),
@@ -208,8 +208,8 @@ inline ui::Rect delivTargetRect(const NovaState& st) {
 }
 
 inline ui::Rect delivFoldRect(const NovaState& st) {
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   return ui::Rect{
     (int16_t)(UI_SAFE_L + ox),
     (int16_t)(VIEW_TOP_BASE + DELIV_SESS_H + 4 + oy),
@@ -219,8 +219,8 @@ inline ui::Rect delivFoldRect(const NovaState& st) {
 }
 
 inline ui::Rect delivCardRect(const NovaState& st) {
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   const bool hasSess = (boardCount(st) > 0);
   const bool hasFold = (boardCount(st) > 1);
   int16_t y = (int16_t)(VIEW_TOP_BASE + oy);
@@ -233,8 +233,8 @@ inline ui::Rect delivCardRect(const NovaState& st) {
 }
 
 inline ui::Rect draftCardRect(const NovaState& st) {
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   return ui::Rect{
     (int16_t)(UI_SAFE_L + ox),
     (int16_t)(DRAFT_CARD_Y + oy),
@@ -271,7 +271,7 @@ inline void draftActionRects(const NovaState& st, const BoardSession* target,
 }
 
 inline bool boardIsHoldBtn(int16_t x, int16_t y, const NovaState& st) {
-  if (st.recState == 1 || st.chatDraftActive) return false;
+  if (st.rec.state == 1 || st.chat.draftActive) return false;
   return dockBtnRect(st).contains(x, y);
 }
 
@@ -280,13 +280,13 @@ inline bool boardIsAnimating(const NovaState&) { return false; }
 inline int boardDamage(const NovaState&, ui::Rect*, int) { return 0; }
 
 inline UiAction boardTap(int16_t x, int16_t y, const NovaState& st) {
-  if (st.recState == 1) return UiAction{};
+  if (st.rec.state == 1) return UiAction{};
 
-  if (st.chatDraftActive) {
+  if (st.chat.draftActive) {
     if (draftTargetRect(st).contains(x, y)) {
       return UiAction{ UiAction::CHAT_DRAFT_CYCLE_TARGET, 0 };
     }
-    const BoardSession* target = novaBoardFind(st, st.boardTargetId);
+    const BoardSession* target = novaBoardFind(st, st.board.targetId);
     if (target && target->state == BoardSessState::WAIT) target = nullptr;
     if (!target) target = novaBoardDefaultTarget(st);
 
@@ -308,7 +308,7 @@ inline UiAction boardTap(int16_t x, int16_t y, const NovaState& st) {
     return UiAction{ UiAction::CHAT_OPEN_APPROVAL, 0 };
   }
 
-  if (st.chatDelivery.kind != ChatDelivKind::NONE) {
+  if (st.chat.delivery.kind != ChatDelivKind::NONE) {
     if (boardCount(st) > 0 && delivTargetRect(st).contains(x, y)) {
       return UiAction{ UiAction::CHAT_DELIVERY_DISMISS, 0 };
     }
@@ -316,7 +316,7 @@ inline UiAction boardTap(int16_t x, int16_t y, const NovaState& st) {
       return UiAction{ UiAction::CHAT_DELIVERY_DISMISS, 0 };
     }
     if (delivCardRect(st).contains(x, y)) {
-      if (st.chatDelivery.kind == ChatDelivKind::REPLY) {
+      if (st.chat.delivery.kind == ChatDelivKind::REPLY) {
         return UiAction{ UiAction::CHAT_REPLAY_LAST, 0 };
       }
       return UiAction{ UiAction::CHAT_DELIVERY_DISMISS, 0 };
@@ -332,18 +332,18 @@ inline UiAction boardTap(int16_t x, int16_t y, const NovaState& st) {
       return UiAction{ UiAction::CHAT_SELECT_SESS, (int)i };
     }
   }
-  if (expIdx < 0 && st.lastSayText[0] && lastSayRect(st, showCount).contains(x, y)) {
+  if (expIdx < 0 && st.chat.lastSayText[0] && lastSayRect(st, showCount).contains(x, y)) {
     return UiAction{ UiAction::CHAT_REPLAY_LAST, 1 };
   }
   return UiAction{};
 }
 
 inline bool boardHitRect(int16_t x, int16_t y, const NovaState& st, ui::Rect* out) {
-  if (!out || st.recState == 1) return false;
+  if (!out || st.rec.state == 1) return false;
 
-  if (st.chatDraftActive) {
+  if (st.chat.draftActive) {
     if (draftTargetRect(st).contains(x, y)) { *out = draftTargetRect(st); return true; }
-    const BoardSession* target = novaBoardFind(st, st.boardTargetId);
+    const BoardSession* target = novaBoardFind(st, st.board.targetId);
     if (target && target->state == BoardSessState::WAIT) target = nullptr;
     if (!target) target = novaBoardDefaultTarget(st);
     ui::Rect rCancel{}, rPrimary{}, rSteer{};
@@ -363,7 +363,7 @@ inline bool boardHitRect(int16_t x, int16_t y, const NovaState& st, ui::Rect* ou
     return true;
   }
 
-  if (st.chatDelivery.kind != ChatDelivKind::NONE) {
+  if (st.chat.delivery.kind != ChatDelivKind::NONE) {
     if (boardCount(st) > 0 && delivTargetRect(st).contains(x, y)) {
       *out = delivTargetRect(st);
       return true;
@@ -389,7 +389,7 @@ inline bool boardHitRect(int16_t x, int16_t y, const NovaState& st, ui::Rect* ou
       return true;
     }
   }
-  if (expIdx < 0 && st.lastSayText[0] && lastSayRect(st, showCount).contains(x, y)) {
+  if (expIdx < 0 && st.chat.lastSayText[0] && lastSayRect(st, showCount).contains(x, y)) {
     *out = lastSayRect(st, showCount);
     return true;
   }

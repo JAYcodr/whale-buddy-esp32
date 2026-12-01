@@ -178,11 +178,11 @@ void RenderLoop::stepAndYield(Arduino_Canvas* canvas, UiNav& nav, const NovaStat
   fpIn.aodActive          = pwr.aodActive;
   fpIn.aodFading          = pwr.isFading();
   fpIn.aodAnimate         = aodAnimate;
-  fpIn.approvalActive     = st.approvalActive;
-  fpIn.wifiApMode         = st.wifiApMode;
+  fpIn.approvalActive     = st.approval.active;
+  fpIn.wifiApMode         = st.net.wifiApMode;
   fpIn.screenOff          = pwr.screenOff;
   fpIn.dimmedForNap       = pwr.dimmedForNap;
-  fpIn.homeDockErrOverlay = (st.dockExpanded && st.turnError && st.errMsg[0] != '\0');
+  fpIn.homeDockErrOverlay = (st.live.dockExpanded && st.live.turnError && st.live.errMsg[0] != '\0');
   fpIn.tokensWantAnim     = (p4PageNow == UiPage::TOKENS) && pageTokensIsAnimating(st, cfg, nowMs);
   fpIn.p4WantAnim         = p4WantAnim;
   fpIn.interactive        = interactive;
@@ -234,7 +234,7 @@ void RenderLoop::stepAndYield(Arduino_Canvas* canvas, UiNav& nav, const NovaStat
       needTokensHud = false;
       frame++;
       fpsFrames++;
-    } else if (needSettingsList && !pwr.aodActive && !st.approvalActive && p4PageNow == UiPage::SETTINGS) {
+    } else if (needSettingsList && !pwr.aodActive && !st.approval.active && p4PageNow == UiPage::SETTINGS) {
       const int64_t t0 = esp_timer_get_time();
       pageSettingsDrawList(*canvas, st, cfg);
       const ui::Rect sr = pageSettingsListRect();
@@ -247,7 +247,7 @@ void RenderLoop::stepAndYield(Arduino_Canvas* canvas, UiNav& nav, const NovaStat
       needSettingsList = false;
       frame++;
       fpsFrames++;
-    } else if (needRankList && !pwr.aodActive && !st.approvalActive && p4PageNow == UiPage::RANK) {
+    } else if (needRankList && !pwr.aodActive && !st.approval.active && p4PageNow == UiPage::RANK) {
       const int64_t t0 = esp_timer_get_time();
       pageRankDrawList(*canvas, st);
       const ui::Rect rr = pageRankListRect();
@@ -344,7 +344,7 @@ void RenderLoop::stepAndYield(Arduino_Canvas* canvas, UiNav& nav, const NovaStat
         frame++;
         fpsFrames++;
       }
-    } else if (st.approvalActive) {
+    } else if (st.approval.active) {
       const int64_t t0 = esp_timer_get_time();
       pageApprovalDrawBar(*canvas, st, nowMs);
       const ui::Rect ar = pageApprovalBarRect();
@@ -406,7 +406,7 @@ void RenderLoop::stepAndYield(Arduino_Canvas* canvas, UiNav& nav, const NovaStat
     fs.brtRaw     = pwr.currentBrightRaw(cfg);
     fs.flags      = (pwr.aodActive ? diag::FLIGHT_AOD : 0u) |
                     ((pwr.screenOff || pwr.dimmedForNap) ? diag::FLIGHT_SCREENOFF : 0u) |
-                    (st.approvalActive ? diag::FLIGHT_APPROVAL : 0u) |
+                    (st.approval.active ? diag::FLIGHT_APPROVAL : 0u) |
                     (pressAnimating() ? diag::FLIGHT_PRESS : 0u) |
                     ((animPage || tokensAnim || p4Anim || pwr.isFading()) ? diag::FLIGHT_ANIM : 0u);
     g_flightRec.record((uint64_t)nowUs, fs);

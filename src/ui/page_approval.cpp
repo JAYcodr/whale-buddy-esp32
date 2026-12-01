@@ -24,8 +24,8 @@ struct ApprovalTiming {
 };
 
 ApprovalTiming computeTiming(const NovaState& st, uint32_t nowMs) {
-  uint32_t elapsed = (nowMs >= st.apArrivedMs) ? (nowMs - st.apArrivedMs) : 0;
-  uint32_t ttl = st.apTtlMs ? st.apTtlMs : 15000u;
+  uint32_t elapsed = (nowMs >= st.approval.arrivedMs) ? (nowMs - st.approval.arrivedMs) : 0;
+  uint32_t ttl = st.approval.ttlMs ? st.approval.ttlMs : 15000u;
   uint32_t rem = (elapsed >= ttl) ? 0 : (ttl - elapsed);
   bool urgent = (rem <= 3000u);
   uint16_t frameCol = ui::COL_AMBER;
@@ -89,7 +89,7 @@ void drawApprovalTide(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
   }
 
   char toolLine[40];
-  snprintf(toolLine, sizeof(toolLine), "工具 · %s", st.apTool[0] ? st.apTool : "Tool");
+  snprintf(toolLine, sizeof(toolLine), "工具 · %s", st.approval.tool[0] ? st.approval.tool : "Tool");
   ui::drawTextRight(c, ui::fontCjk16(), UI_W - 18, 80, toolLine, WHITE, BG_CRIMSON);
   ui::drawTextRight(c, ui::fontCjk14(), UI_W - 18, 106, "危险操作待确认",
                     dimOn(BG_CRIMSON), BG_CRIMSON);
@@ -99,7 +99,7 @@ void drawApprovalTide(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
   c.fillRect(18, 130, 4, 176, WHITE);
   ui::drawText(c, ui::fontAscii14(), 34, 155, "TOOL // COMMAND", rgb565(255, 118, 132), SURF_DARK);
   c.fillRect(34, 165, UI_W - 68, 1, rgb565(56, 26, 32));
-  const char* reason = st.apReason[0] ? st.apReason : "DSH 请求执行该操作";
+  const char* reason = st.approval.reason[0] ? st.approval.reason : "DSH 请求执行该操作";
   ui::drawWrappedUtf8(c, ui::fontCjk16(), 34, 194, UI_W - 68, 28, 4, reason, WHITE, SURF_DARK);
 
   // 次要操作：转电脑端处理（细白框）
@@ -133,8 +133,8 @@ struct ClaudeTiming {
 };
 
 ClaudeTiming claudeTiming(const NovaState& st, uint32_t nowMs) {
-  const uint32_t elapsed = (nowMs >= st.apArrivedMs) ? (nowMs - st.apArrivedMs) : 0;
-  const uint32_t ttl = st.apTtlMs ? st.apTtlMs : 15000u;
+  const uint32_t elapsed = (nowMs >= st.approval.arrivedMs) ? (nowMs - st.approval.arrivedMs) : 0;
+  const uint32_t ttl = st.approval.ttlMs ? st.approval.ttlMs : 15000u;
   const uint32_t rem = (elapsed >= ttl) ? 0 : (ttl - elapsed);
   return ClaudeTiming{ rem, ttl, rem <= kClaudeUrgentMs };
 }
@@ -172,8 +172,8 @@ void claudeToolUpper(const char* src, char* out, size_t cap) {
 
 void drawClaudeApprovalBar(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
   const ca::Palette& T = ca::T();
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   const ClaudeTiming t = claudeTiming(st, nowMs);
   const ui::Rect r = claudeBarRect();
 
@@ -208,8 +208,8 @@ void drawClaudeApprovalBar(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
 
 void drawApprovalClaude(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
   const ca::Palette& T = ca::T();
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   const ClaudeTiming t = claudeTiming(st, nowMs);
 
   c.fillRect(0, 0, UI_W, UI_H, T.bg);
@@ -226,7 +226,7 @@ void drawApprovalClaude(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
   ui::drawText(c, ui::fontCjk14(), x, (int16_t)(ca::eyebrowBase + oy), "· 等待确认", T.dim, T.bg);
 
   char tool[24];
-  claudeToolUpper(st.apTool, tool, sizeof(tool));
+  claudeToolUpper(st.approval.tool, tool, sizeof(tool));
   const uint16_t tw = ui::textAdvance(c, ui::fontAscii14(), tool);
   ca::textRight(c, ui::fontAscii14(), (int16_t)(ca::X1 + ox),
                 (int16_t)(ca::eyebrowBase + oy), tool, T.dim, T.bg);
@@ -250,17 +250,17 @@ void drawApprovalClaude(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
   ca::hline(c, (int16_t)(blkX + 16), (int16_t)(ca::cmdInnerRule + oy),
             (int16_t)(blkW - 32), T.blockLine);
 
-  const char* cmd = st.apReason[0] ? st.apReason : "DSH 请求执行该操作";
+  const char* cmd = st.approval.reason[0] ? st.approval.reason : "DSH 请求执行该操作";
   const int lines = ui::drawWrappedUtf8(c, ui::fontNum24(), (int16_t)(blkX + 16),
                                         (int16_t)(ca::cmdLineBase[0] + oy),
                                         (int16_t)(blkW - 32), 34, 2, cmd, T.onBlock, T.block);
   const int16_t humanBase = (lines > 1) ? (int16_t)(ca::cmdHumanBase - 30 + oy)
                                         : (int16_t)(ca::cmdHumanBase + oy);
-  if (st.sessTitle[0]) {
+  if (st.live.sessTitle[0]) {
     ca::elbow(c, (int16_t)(blkX + 16), (int16_t)(humanBase - 10), 8, T.onBlockDim);
     char raw[96];
     char human[96];
-    snprintf(raw, sizeof(raw), "会话 %s", st.sessTitle);
+    snprintf(raw, sizeof(raw), "会话 %s", st.live.sessTitle);
     ui::fitUtf8Line(c, ui::fontCjk14(), raw, (int16_t)(blkW - 44), human, sizeof(human));
     ui::drawText(c, ui::fontCjk14(), (int16_t)(blkX + 28), humanBase, human, T.onBlockDim, T.block);
   }
@@ -292,10 +292,10 @@ void drawApprovalClaude(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
   ca::hline(c, blkX, (int16_t)(ca::foldRule + oy), blkW, T.line);
   char fold[64];
   snprintf(fold, sizeof(fold), "运行 %u · 等待 %u · 会话 %u",
-           (unsigned)st.run, (unsigned)st.wait, (unsigned)st.sess);
+           (unsigned)st.live.run, (unsigned)st.live.wait, (unsigned)st.live.sess);
   ui::drawText(c, ui::fontCjk14(), blkX, (int16_t)(ca::foldBase + oy), fold, T.muted, T.bg);
   char ctxBuf[16];
-  snprintf(ctxBuf, sizeof(ctxBuf), "CTX %d%%", (int)st.ctxPct);
+  snprintf(ctxBuf, sizeof(ctxBuf), "CTX %d%%", (int)st.live.ctxPct);
   ca::textRight(c, ui::fontAscii14(), (int16_t)(ca::X1 + ox),
                 (int16_t)(ca::foldBase + oy), ctxBuf, T.muted, T.bg);
 
@@ -366,12 +366,12 @@ void pageApprovalDraw(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
   ui::drawTextCenteredInRect(c, ui::fontCjk14(), { 46, 122, 48, 26 }, "工具", ui::COL_ACCENT, rgb565(18, 44, 68));
 
   char toolBuf[48];
-  ui::fitUtf8Line(c, ui::fontAscii18(), st.apTool[0] ? st.apTool : "Tool", 216, toolBuf, sizeof(toolBuf));
+  ui::fitUtf8Line(c, ui::fontAscii18(), st.approval.tool[0] ? st.approval.tool : "Tool", 216, toolBuf, sizeof(toolBuf));
   ui::drawText(c, ui::fontAscii18(), 104, 143, toolBuf, ui::COL_TEXT, ui::COL_CARD_HI);
 
   // Multi-line reason box (UTF-8 safe wrap)
   ui::drawCard(c, 36, 168, 296, 122, rgb565(8, 12, 20), ui::COL_BORDER, 12);
-  const char* reason = st.apReason[0] ? st.apReason : "DSH 请求执行该操作";
+  const char* reason = st.approval.reason[0] ? st.approval.reason : "DSH 请求执行该操作";
   ui::drawWrappedUtf8(c, ui::fontCjk14(), 48, 195, 272, 24, 4, reason, ui::COL_TEXT, rgb565(8, 12, 20));
 
   // Deny / Allow primary buttons

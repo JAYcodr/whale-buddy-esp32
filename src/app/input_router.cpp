@@ -119,7 +119,7 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
         pwr.swallowTap = true;
       }
       wakeScreen(pwr, rl, nowMs, lastInteractMs);
-      if (!st.approvalActive && swipe.onTouchDown(ev.x, (uint64_t)esp_timer_get_time())) {
+      if (!st.approval.active && swipe.onTouchDown(ev.x, (uint64_t)esp_timer_get_time())) {
         tpActive = true;
         tpDraggedV = false;
         settingsGrab = false;
@@ -135,14 +135,14 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
       tpStartX = ev.x;
       tpStartY = ev.y;
       tpLastY  = ev.y;
-      if (!st.approvalActive && nav.currentPage() == UiPage::RANK) {
+      if (!st.approval.active && nav.currentPage() == UiPage::RANK) {
         pageRankTouchDown(ev.y, ev.tsMs);
       }
-      if (!st.approvalActive && nav.currentPage() == UiPage::SETTINGS) {
+      if (!st.approval.active && nav.currentPage() == UiPage::SETTINGS) {
         settingsGrab = pageSettingsTouchDown(ev.x, ev.y, ev.tsMs);
         if (settingsGrab) rl.needSettingsList = true;
       }
-      if (!st.approvalActive && nav.currentPage() == UiPage::CHAT &&
+      if (!st.approval.active && nav.currentPage() == UiPage::CHAT &&
           !pwr.swallowTap && pageChatIsHoldBtn(ev.x, ev.y, st)) {
         rl.cancelPress();
         if (pageChatCanStartHold(st)) {
@@ -151,19 +151,19 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
             chatHoldActive = true;
             const HwRecSnapshot startedRec = hwAudioRecSnapshot();
             novaStateWithLock([&](NovaState& s) {
-              s.recState = 1;
-              s.recClipId = startedRec.clipId;
-              s.recWaitStartMs = 0;
-              s.recLevel = 0;
-              s.recDurMs = 0;
-              s.recGainDb = g;
-              s.recErr[0] = '\0';
-              s.boardHoldCancel = false;
-              s.chatDraftActive = false;
-              s.chatDraftText[0] = '\0';
-              s.chatDraftTruncated = false;
-              s.recGen++;
-              s.chatGen++;
+              s.rec.state = 1;
+              s.rec.clipId = startedRec.clipId;
+              s.rec.waitStartMs = 0;
+              s.rec.level = 0;
+              s.rec.durMs = 0;
+              s.rec.gainDb = g;
+              s.rec.err[0] = '\0';
+              s.board.holdCancel = false;
+              s.chat.draftActive = false;
+              s.chat.draftText[0] = '\0';
+              s.chat.draftTruncated = false;
+              s.rec.gen++;
+              s.chat.gen++;
             });
             novaStateRead(&st);
             rl.needFull = true;
@@ -182,9 +182,9 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
       wakeScreen(pwr, rl, nowMs, lastInteractMs);
       if (chatHoldActive) {
         const bool wantCancel = (tpStartY - ev.y) > 55;
-        if (wantCancel != st.boardHoldCancel) {
-          novaStateWithLock([&](NovaState& s) { s.boardHoldCancel = wantCancel; });
-          st.boardHoldCancel = wantCancel;
+        if (wantCancel != st.board.holdCancel) {
+          novaStateWithLock([&](NovaState& s) { s.board.holdCancel = wantCancel; });
+          st.board.holdCancel = wantCancel;
           rl.needFull = true;
         }
         tpLastY = ev.y;
@@ -202,7 +202,7 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
         tpLastY = ev.y;
         continue;
       }
-      if (!st.approvalActive && nav.currentPage() == UiPage::RANK) {
+      if (!st.approval.active && nav.currentPage() == UiPage::RANK) {
         if (!tpDraggedV && ady >= 12 && ady > adx) {
           tpDraggedV = true;
           if (rl.pressPhase != PressPhase::NONE) {
@@ -210,9 +210,9 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
             rl.needRankList = true;
           }
         }
-        if (tpDraggedV && pageRankTouchMove(ev.y, ev.tsMs, st.nRows)) rl.needRankList = true;
+        if (tpDraggedV && pageRankTouchMove(ev.y, ev.tsMs, st.rank.nRows)) rl.needRankList = true;
       }
-      if (!st.approvalActive && nav.currentPage() == UiPage::SETTINGS) {
+      if (!st.approval.active && nav.currentPage() == UiPage::SETTINGS) {
         if (settingsGrab) {
           if (pageSettingsTouchMove(ev.x, ev.y, ev.tsMs)) rl.needSettingsList = true;
         } else {
@@ -226,8 +226,8 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
           if (tpDraggedV && pageSettingsScrollTouchMove(ev.y, ev.tsMs)) rl.needSettingsList = true;
         }
       }
-      if (!st.approvalActive && nav.currentPage() == UiPage::CHAT &&
-          tpStartY >= 90 && tpStartY < (st.chatDraftActive ? 200 : 332)) {
+      if (!st.approval.active && nav.currentPage() == UiPage::CHAT &&
+          tpStartY >= 90 && tpStartY < (st.chat.draftActive ? 200 : 332)) {
         if (!tpDraggedV && ady >= 10 && ady > adx) {
           tpDraggedV = true;
           rl.cancelPress();
@@ -246,26 +246,26 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
       if (chatHoldActive) {
         chatHoldActive = false;
         const HwRecSnapshot curRec = hwAudioRecSnapshot();
-        const bool cancelled = st.boardHoldCancel;
-        novaStateWithLock([](NovaState& s) { s.boardHoldCancel = false; });
+        const bool cancelled = st.board.holdCancel;
+        novaStateWithLock([](NovaState& s) { s.board.holdCancel = false; });
         if (curRec.recording) {
           if (cancelled) {
             hwAudioRecCancel();
             novaStateWithLock([&](NovaState& s) {
-              s.recState = 0;
-              novaSafeUtf8Copy(s.boardToast, sizeof(s.boardToast), "已取消");
-              s.boardToastStartMs = nowMs;
-              s.recGen++;
-              s.boardGen++;
+              s.rec.state = 0;
+              novaSafeUtf8Copy(s.board.toast, sizeof(s.board.toast), "已取消");
+              s.board.toastStartMs = nowMs;
+              s.rec.gen++;
+              s.board.gen++;
             });
           } else if (curRec.durMs < 350u) {
             hwAudioRecCancel();
             novaStateWithLock([&](NovaState& s) {
-              s.recState = 0;
-              novaSafeUtf8Copy(s.boardToast, sizeof(s.boardToast), "说得太短了");
-              s.boardToastStartMs = nowMs;
-              s.recGen++;
-              s.boardGen++;
+              s.rec.state = 0;
+              novaSafeUtf8Copy(s.board.toast, sizeof(s.board.toast), "说得太短了");
+              s.board.toastStartMs = nowMs;
+              s.rec.gen++;
+              s.board.gen++;
             });
             playPetSfx(SfxKind::DENY, cfg.soundPct);
           } else {
@@ -279,7 +279,7 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
       if (settingsGrab) {
         rl.cancelPress();
         settingsGrab = false;
-        if (!st.approvalActive && nav.currentPage() == UiPage::SETTINGS) {
+        if (!st.approval.active && nav.currentPage() == UiPage::SETTINGS) {
           const UiAction up = pageSettingsTouchUp(ev.tsMs);
           if (up.kind != UiAction::NONE) handleAction(ctx, up);
         } else {
@@ -290,26 +290,26 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
       }
       if (tpDraggedV) {
         tpDraggedV = false;
-        if (!st.approvalActive && nav.currentPage() == UiPage::SETTINGS) {
+        if (!st.approval.active && nav.currentPage() == UiPage::SETTINGS) {
           rl.cancelPress();
           pageSettingsScrollTouchUp(ev.tsMs);
           if (!pageSettingsIsAnimating()) rl.needSettingsList = true;
         } else {
           rl.startPressOut(nowMs);
         }
-        if (!st.approvalActive && nav.currentPage() == UiPage::RANK) {
-          pageRankTouchUp(ev.tsMs, st.nRows);
+        if (!st.approval.active && nav.currentPage() == UiPage::RANK) {
+          pageRankTouchUp(ev.tsMs, st.rank.nRows);
           if (!pageRankIsFlinging()) rl.needFull = true;
         }
-        if (!st.approvalActive && nav.currentPage() == UiPage::CHAT) {
+        if (!st.approval.active && nav.currentPage() == UiPage::CHAT) {
           pageChatScrollTouchUp(ev.tsMs, st);
           if (!pageChatIsFlinging()) rl.needFull = true;
         }
         continue;
       }
-      if (!st.approvalActive && nav.currentPage() == UiPage::RANK) pageRankTouchUp(ev.tsMs, st.nRows);
-      if (!st.approvalActive && nav.currentPage() == UiPage::SETTINGS) pageSettingsScrollCancel();
-      if (!st.approvalActive && nav.currentPage() == UiPage::CHAT) pageChatScrollCancel();
+      if (!st.approval.active && nav.currentPage() == UiPage::RANK) pageRankTouchUp(ev.tsMs, st.rank.nRows);
+      if (!st.approval.active && nav.currentPage() == UiPage::SETTINGS) pageSettingsScrollCancel();
+      if (!st.approval.active && nav.currentPage() == UiPage::CHAT) pageChatScrollCancel();
 
       if (swipe.onTouchUp((uint64_t)esp_timer_get_time())) {
         continue;
@@ -320,7 +320,7 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
       const int16_t adx = dx < 0 ? -dx : dx;
       const int16_t ady = dy < 0 ? -dy : dy;
       const UiPage prevPage = nav.currentPage();
-      const bool blockSwipe = st.approvalActive || (prevPage == UiPage::CHAT && st.recState == 1);
+      const bool blockSwipe = st.approval.active || (prevPage == UiPage::CHAT && st.rec.state == 1);
       UiAction act = blockSwipe ? UiAction{} : nav.onSwipe(dx, dy);
       if (act.kind != UiAction::NONE) {
         const int slideDir = (prevPage == UiPage::SETTINGS && dy >= 60 && dy > adx)
@@ -354,9 +354,9 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
         nav.goHome(cfg.homePage, nowMs);
         const UiPage next = nav.currentPage();
         if (prev == UiPage::SETTINGS && next != UiPage::SETTINGS) settingsGrab = false;
-        if (prev == UiPage::HOME && next != UiPage::HOME && st.dockExpanded) {
-          novaStateWithLock([](NovaState& s) { s.dockExpanded = false; });
-          st.dockExpanded = false;
+        if (prev == UiPage::HOME && next != UiPage::HOME && st.live.dockExpanded) {
+          novaStateWithLock([](NovaState& s) { s.live.dockExpanded = false; });
+          st.live.dockExpanded = false;
         }
         playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
         if (next != prev && ctx.playTransition) {
@@ -365,7 +365,7 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
                                    : TransKind::SLIDE_RIGHT;
           TransPillOpts pillOpts;
           ctx.playTransition(ctx.transCtx, kind, 180,
-                             makeSlidePillOpts(prev, next, st.burnInStep, &pillOpts));
+                             makeSlidePillOpts(prev, next, st.tel.burnInStep, &pillOpts));
         }
       }
       key1DownAt = 0;
@@ -388,9 +388,9 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
     if (nav.currentPage() != UiPage::SETTINGS) {
       const UiPage prev = nav.currentPage();
       nav.switchPage(UiPage::SETTINGS, nowMs);
-      if (prev == UiPage::HOME && st.dockExpanded) {
-        novaStateWithLock([](NovaState& s) { s.dockExpanded = false; });
-        st.dockExpanded = false;
+      if (prev == UiPage::HOME && st.live.dockExpanded) {
+        novaStateWithLock([](NovaState& s) { s.live.dockExpanded = false; });
+        st.live.dockExpanded = false;
       }
       playPetSfx(SfxKind::NEW_EVENT, cfg.soundPct);
       if (ctx.playTransition) ctx.playTransition(ctx.transCtx, TransKind::SHEET_UP, 220, nullptr);

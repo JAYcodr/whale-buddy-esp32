@@ -99,7 +99,7 @@ static bool stateTurnError(const char* json) {
   if (!stateMsg(json)) return false;
   NovaState st;
   novaStateRead(&st);
-  return st.turnError;
+  return st.live.turnError;
 }
 
 // 负例必须证明消息真的被应用了，而不是 protoApplyMessage 直接拒了。
@@ -117,29 +117,29 @@ static bool ttsMsg(const char* json) {
 
 static NovaState worstCaseState() {
   NovaState st{};
-  st.fps = 100000.0f;
-  st.drawFps = 100000.0f;
-  st.droppedFps = 0xFFFFFFFFu;
-  st.freeHeap = 0xFFFFFFFFu;
-  st.freePsram = 0xFFFFFFFFu;
-  st.cpuMhz = 0xFFFFu;
-  st.rssi = -128;
-  st.battMv = 0xFFFFu;
-  st.battPct = 0xFFu;
-  st.charging = true;
-  st.battStage = 0xFFu;
-  st.battTempC = -128;
-  st.pushUs = 0xFFFFFFFFu;
-  st.nowMs = 0xFFFFFFFFu;
-  st.lastDrawMs = 0;
-  st.drawCount = 0xFFFFFFFFu;
-  st.pwrProfile = 0xFFu;
-  st.effBright = 0xFFu;
-  st.lcdOff = true;
-  st.aodActive = true;
-  st.txPower = -128;
-  st.uiBusyPct = 0xFFu;
-  st.decBusyPct = 0xFFu;
+  st.tel.fps = 100000.0f;
+  st.tel.drawFps = 100000.0f;
+  st.tel.droppedFps = 0xFFFFFFFFu;
+  st.tel.freeHeap = 0xFFFFFFFFu;
+  st.tel.freePsram = 0xFFFFFFFFu;
+  st.tel.cpuMhz = 0xFFFFu;
+  st.net.rssi = -128;
+  st.tel.battMv = 0xFFFFu;
+  st.tel.battPct = 0xFFu;
+  st.tel.charging = true;
+  st.tel.battStage = 0xFFu;
+  st.tel.battTempC = -128;
+  st.tel.pushUs = 0xFFFFFFFFu;
+  st.tel.nowMs = 0xFFFFFFFFu;
+  st.tel.lastDrawMs = 0;
+  st.tel.drawCount = 0xFFFFFFFFu;
+  st.tel.pwrProfile = 0xFFu;
+  st.tel.effBright = 0xFFu;
+  st.tel.lcdOff = true;
+  st.tel.aodActive = true;
+  st.tel.txPower = -128;
+  st.tel.uiBusyPct = 0xFFu;
+  st.tel.decBusyPct = 0xFFu;
   return st;
 }
 
@@ -182,12 +182,12 @@ int main() {
 
   // hello 有 4 个字符串字段；最坏字符串 + 320B 缓冲必须还能装下。
   NovaState hs{};
-  std::strcpy(hs.deviceId, "FFFFFFFFFFFFFF");
-  std::strcpy(hs.fwVer, "0.5.0-rc.12345");
-  std::strcpy(hs.ip, "255.255.255.255");
-  std::strcpy(hs.apSsid, "Nova-FFFFFFFFFFFFFFFF");
-  hs.pwrOnSrc = 255;
-  hs.pwrOffSrc = 255;
+  std::strcpy(hs.net.deviceId, "FFFFFFFFFFFFFF");
+  std::strcpy(hs.net.fwVer, "0.5.0-rc.12345");
+  std::strcpy(hs.net.ip, "255.255.255.255");
+  std::strcpy(hs.net.apSsid, "Nova-FFFFFFFFFFFFFFFF");
+  hs.tel.pwrOnSrc = 255;
+  hs.tel.pwrOffSrc = 255;
   NovaSettings hc{};
   hc.soundPct = 255;
   n = protoBuildHello(buf, 320, hs, hc, true);
@@ -323,73 +323,73 @@ int main() {
     CHECK(!protoApplyMessage("mic_ack", okAck, std::strlen(okAck), 2900));
 
     novaStateWithLock([](NovaState& s) {
-      s.recState = 3;
-      s.recClipId = 101;
-      s.recWaitStartMs = 2950;
+      s.rec.state = 3;
+      s.rec.clipId = 101;
+      s.rec.waitStartMs = 2950;
     });
     CHECK(protoApplyMessage("mic_ack", okAck, std::strlen(okAck), 3000));
     NovaState st;
     novaStateRead(&st);
-    CHECK(st.recState == 4);
-    CHECK(st.recWaitStartMs == 3000);
-    CHECK(st.recSavedCount == 1);
-    CHECK(std::strcmp(st.recLastFile, "rec_001_24dB_3.4s.wav") == 0);
-    CHECK(st.recErr[0] == '\0');
+    CHECK(st.rec.state == 4);
+    CHECK(st.rec.waitStartMs == 3000);
+    CHECK(st.rec.savedCount == 1);
+    CHECK(std::strcmp(st.rec.lastFile, "rec_001_24dB_3.4s.wav") == 0);
+    CHECK(st.rec.err[0] == '\0');
 
     // Duplicate clipId does not double-count recSavedCount.
     CHECK(!protoApplyMessage("mic_ack", okAck, std::strlen(okAck), 3100));
     novaStateRead(&st);
-    CHECK(st.recSavedCount == 1);
+    CHECK(st.rec.savedCount == 1);
 
     // 编号不一致的旧回执不得覆盖当前状态。
     const char* staleAck = "{\"id\":99,\"ok\":false,\"missing\":1}";
     CHECK(!protoApplyMessage("mic_ack", staleAck, std::strlen(staleAck), 3150));
     novaStateRead(&st);
-    CHECK(st.recState == 4);
+    CHECK(st.rec.state == 4);
 
     novaStateWithLock([](NovaState& s) {
-      s.recState = 3;
-      s.recClipId = 102;
+      s.rec.state = 3;
+      s.rec.clipId = 102;
     });
     const char* badAck = "{\"id\":102,\"ok\":false,\"missing\":3}";
     CHECK(protoApplyMessage("mic_ack", badAck, std::strlen(badAck), 3200));
     novaStateRead(&st);
-    CHECK(st.recState == 5);
-    CHECK(std::strstr(st.recErr, "3") != nullptr);
+    CHECK(st.rec.state == 5);
+    CHECK(std::strstr(st.rec.err, "3") != nullptr);
 
     // 宿主解析结束包失败时发出 id=0, ok=false：等待回执态应收下错误态。
     novaStateWithLock([](NovaState& s) {
-      s.recState = 3;
-      s.recClipId = 103;
-      s.recErr[0] = '\0';
+      s.rec.state = 3;
+      s.rec.clipId = 103;
+      s.rec.err[0] = '\0';
     });
     const char* parseFailAck = "{\"id\":0,\"ok\":false,\"missing\":0,\"err\":\"结束包解析失败\"}";
     CHECK(protoApplyMessage("mic_ack", parseFailAck, std::strlen(parseFailAck), 3300));
     novaStateRead(&st);
-    CHECK(st.recState == 5);
-    CHECK(std::strcmp(st.recErr, "结束包解析失败") == 0);
+    CHECK(st.rec.state == 5);
+    CHECK(std::strcmp(st.rec.err, "结束包解析失败") == 0);
 
     // 超时兜底：状态 3 超 10s（「回执超时」），状态 4 超 20s（「识别超时」，高于宿主 15s ASR 超时）。
     novaStateWithLock([](NovaState& s) {
-      s.recState = 3;
-      s.recClipId = 104;
-      s.recWaitStartMs = 1000;
-      s.recErr[0] = '\0';
+      s.rec.state = 3;
+      s.rec.clipId = 104;
+      s.rec.waitStartMs = 1000;
+      s.rec.err[0] = '\0';
       CHECK(!novaRecCheckWaitTimeout(s, 10999));
-      CHECK(s.recState == 3);
+      CHECK(s.rec.state == 3);
       CHECK(novaRecCheckWaitTimeout(s, 11000));
-      CHECK(s.recState == 5);
-      CHECK(std::strcmp(s.recErr, "回执超时") == 0);
+      CHECK(s.rec.state == 5);
+      CHECK(std::strcmp(s.rec.err, "回执超时") == 0);
 
-      s.recState = 4;
-      s.recWaitStartMs = 2000;
-      s.recErr[0] = '\0';
+      s.rec.state = 4;
+      s.rec.waitStartMs = 2000;
+      s.rec.err[0] = '\0';
       CHECK(!novaRecCheckWaitTimeout(s, 12000)); // 10s 时不得误超时（覆盖 10–15s 慢识别）
       CHECK(!novaRecCheckWaitTimeout(s, 21999));
-      CHECK(s.recState == 4);
+      CHECK(s.rec.state == 4);
       CHECK(novaRecCheckWaitTimeout(s, 22000));
-      CHECK(s.recState == 5);
-      CHECK(std::strcmp(s.recErr, "识别超时") == 0);
+      CHECK(s.rec.state == 5);
+      CHECK(std::strcmp(s.rec.err, "识别超时") == 0);
     });
   }
 
@@ -398,107 +398,107 @@ int main() {
     novaStateInit("testdev", "0.5.0");
     NovaState st;
     novaStateRead(&st);
-    CHECK(st.recGainDb == 24);
-    CHECK(!st.chatDraftActive);
+    CHECK(st.rec.gainDb == 24);
+    CHECK(!st.chat.draftActive);
 
     // 7a. ASR 成功（先验证未录音/旧编号会被丢弃）
     const char* asrOk = "{\"t\":\"asr\",\"id\":42,\"ok\":true,\"text\":\"查一下当前状态\",\"ms\":610}";
     CHECK(!protoApplyMessage("chat", asrOk, std::strlen(asrOk), 3900));
     novaStateWithLock([](NovaState& s) {
-      s.recState = 4;
-      s.recClipId = 42;
-      s.recWaitStartMs = 3950;
+      s.rec.state = 4;
+      s.rec.clipId = 42;
+      s.rec.waitStartMs = 3950;
     });
     CHECK(protoApplyMessage("chat", asrOk, std::strlen(asrOk), 4000));
     novaStateRead(&st);
-    CHECK(st.recState == 0);
-    CHECK(st.recWaitStartMs == 0);
-    CHECK(st.chatDraftActive);
-    CHECK(st.chatDraftId == 42);
-    CHECK(st.chatDraftStartMs == 4000);
-    CHECK(std::strcmp(st.chatDraftText, "查一下当前状态") == 0);
-    CHECK(st.recErr[0] == '\0');
-    CHECK(st.recGen == 1);
-    CHECK(st.chatGen == 1);
+    CHECK(st.rec.state == 0);
+    CHECK(st.rec.waitStartMs == 0);
+    CHECK(st.chat.draftActive);
+    CHECK(st.chat.draftId == 42);
+    CHECK(st.chat.draftStartMs == 4000);
+    CHECK(std::strcmp(st.chat.draftText, "查一下当前状态") == 0);
+    CHECK(st.rec.err[0] == '\0');
+    CHECK(st.rec.gen == 1);
+    CHECK(st.chat.gen == 1);
 
     // 7a-2. 迟到的旧 ASR 不得覆盖正在录的新句子或已有草稿
     novaStateWithLock([](NovaState& s) {
-      s.chatDraftActive = false;
-      s.chatDraftText[0] = '\0';
-      s.recState = 1;
-      s.recClipId = 45;
+      s.chat.draftActive = false;
+      s.chat.draftText[0] = '\0';
+      s.rec.state = 1;
+      s.rec.clipId = 45;
     });
     CHECK(!protoApplyMessage("chat", asrOk, std::strlen(asrOk), 4050));
     novaStateRead(&st);
-    CHECK(st.recState == 1);
-    CHECK(!st.chatDraftActive);
+    CHECK(st.rec.state == 1);
+    CHECK(!st.chat.draftActive);
 
     // 7a-3. 未开始新录音时，即使已落超时态 5，同 id 晚到的成功 ASR 仍应落草稿并清掉错误文案
     novaStateWithLock([](NovaState& s) {
-      s.chatDraftActive = false;
-      s.chatDraftText[0] = '\0';
-      s.recState = 5;
-      s.recClipId = 42;
-      std::strcpy(s.recErr, "识别超时");
+      s.chat.draftActive = false;
+      s.chat.draftText[0] = '\0';
+      s.rec.state = 5;
+      s.rec.clipId = 42;
+      std::strcpy(s.rec.err, "识别超时");
     });
     CHECK(protoApplyMessage("chat", asrOk, std::strlen(asrOk), 24100));
     novaStateRead(&st);
-    CHECK(st.recState == 0);
-    CHECK(st.chatDraftActive);
-    CHECK(st.chatDraftId == 42);
-    CHECK(st.recErr[0] == '\0');
+    CHECK(st.rec.state == 0);
+    CHECK(st.chat.draftActive);
+    CHECK(st.chat.draftId == 42);
+    CHECK(st.rec.err[0] == '\0');
 
     // 7b. ASR 空文本 / 失败
     novaStateWithLock([](NovaState& s) {
-      s.recState = 4;
-      s.recClipId = 43;
-      s.chatDraftActive = false;
+      s.rec.state = 4;
+      s.rec.clipId = 43;
+      s.chat.draftActive = false;
     });
     const char* asrEmpty = "{\"t\":\"asr\",\"id\":43,\"ok\":true,\"text\":\"   \"}";
     CHECK(protoApplyMessage("chat", asrEmpty, std::strlen(asrEmpty), 4100));
     novaStateRead(&st);
-    CHECK(st.recState == 5);
-    CHECK(!st.chatDraftActive);
-    CHECK(std::strcmp(st.recErr, "未识别到语音") == 0);
+    CHECK(st.rec.state == 5);
+    CHECK(!st.chat.draftActive);
+    CHECK(std::strcmp(st.rec.err, "未识别到语音") == 0);
 
     novaStateWithLock([](NovaState& s) {
-      s.recState = 4;
-      s.recClipId = 44;
+      s.rec.state = 4;
+      s.rec.clipId = 44;
     });
     const char* asrFail = "{\"t\":\"asr\",\"id\":44,\"ok\":false,\"err\":\"识别超时\"}";
     CHECK(protoApplyMessage("chat", asrFail, std::strlen(asrFail), 4200));
     novaStateRead(&st);
-    CHECK(st.recState == 5);
-    CHECK(std::strcmp(st.recErr, "识别超时") == 0);
+    CHECK(st.rec.state == 5);
+    CHECK(std::strcmp(st.rec.err, "识别超时") == 0);
 
     // 7c. Reply 成功：落回复卡与播报文本（历史缓冲已删，只留「最近一条」）
     novaStateWithLock([](NovaState& s) {
-      s.recState = 0;
-      s.chatWaitingReply = true;
-      s.chatPendingClipId = 99;
+      s.rec.state = 0;
+      s.chat.waitingReply = true;
+      s.chat.pendingClipId = 99;
     });
     const char* replyOk = "{\"t\":\"reply\",\"id\":99,\"ok\":true,\"text\":\"当前一切正常\"}";
     CHECK(protoApplyMessage("chat", replyOk, std::strlen(replyOk), 4300));
     novaStateRead(&st);
-    CHECK(!st.chatWaitingReply);
-    CHECK(st.chatPendingClipId == 0);
-    CHECK(st.chatDelivery.kind == ChatDelivKind::REPLY);
-    CHECK(st.chatDelivery.id == 99);
-    CHECK(std::strcmp(st.chatDelivery.text, "当前一切正常") == 0);
-    CHECK(std::strcmp(st.lastSayText, "当前一切正常") == 0);
-    CHECK(st.recErr[0] == '\0');
+    CHECK(!st.chat.waitingReply);
+    CHECK(st.chat.pendingClipId == 0);
+    CHECK(st.chat.delivery.kind == ChatDelivKind::REPLY);
+    CHECK(st.chat.delivery.id == 99);
+    CHECK(std::strcmp(st.chat.delivery.text, "当前一切正常") == 0);
+    CHECK(std::strcmp(st.chat.lastSayText, "当前一切正常") == 0);
+    CHECK(st.rec.err[0] == '\0');
 
     // 7d. Reply 失败
     novaStateWithLock([](NovaState& s) {
-      s.chatWaitingReply = true;
-      s.chatPendingClipId = 100;
+      s.chat.waitingReply = true;
+      s.chat.pendingClipId = 100;
     });
     const char* replyFail = "{\"t\":\"reply\",\"id\":100,\"ok\":false,\"err\":\"回复超时\"}";
     CHECK(protoApplyMessage("chat", replyFail, std::strlen(replyFail), 4400));
     novaStateRead(&st);
-    CHECK(!st.chatWaitingReply);
-    CHECK(st.recState == 5);
-    CHECK(std::strcmp(st.recErr, "回复超时") == 0);
+    CHECK(!st.chat.waitingReply);
+    CHECK(st.rec.state == 5);
+    CHECK(std::strcmp(st.rec.err, "回复超时") == 0);
 
     // 7e. protoBuildChatSend / protoBuildChatTts（含引号与 UTF-8 + 448B 容量）
     char chatBuf[448] = {};
@@ -552,11 +552,11 @@ int main() {
 
     auto armRec = [](uint16_t id) {
       novaStateWithLock([&](NovaState& s) {
-        s.recState = 4;
-        s.recClipId = id;
-        s.chatDraftActive = false;
-        s.chatDraftText[0] = '\0';
-        s.chatDraftTruncated = false;
+        s.rec.state = 4;
+        s.rec.clipId = id;
+        s.chat.draftActive = false;
+        s.chat.draftText[0] = '\0';
+        s.chat.draftTruncated = false;
       });
     };
     auto applyAsr = [](uint16_t id, const std::string& text, uint32_t now) {
@@ -571,10 +571,10 @@ int main() {
     for (int i = 0; i < 60; i++) sixty += "汉";
     CHECK(applyAsr(61, sixty, 6000));
     novaStateRead(&st);
-    CHECK(st.chatDraftActive);
-    CHECK(std::strlen(st.chatDraftText) == 180);
-    CHECK(std::strcmp(st.chatDraftText, sixty.c_str()) == 0);
-    CHECK(!st.chatDraftTruncated);
+    CHECK(st.chat.draftActive);
+    CHECK(std::strlen(st.chat.draftText) == 180);
+    CHECK(std::strcmp(st.chat.draftText, sixty.c_str()) == 0);
+    CHECK(!st.chat.draftTruncated);
 
     // 7f-2. 100 汉字（300 B）正好顶到上限，仍算完整。
     armRec(62);
@@ -582,22 +582,22 @@ int main() {
     for (int i = 0; i < 100; i++) hundred += "鲸";
     CHECK(applyAsr(62, hundred, 6100));
     novaStateRead(&st);
-    CHECK(std::strlen(st.chatDraftText) == NOVA_CHAT_TEXT_MAX);
-    CHECK(!st.chatDraftTruncated);
+    CHECK(std::strlen(st.chat.draftText) == NOVA_CHAT_TEXT_MAX);
+    CHECK(!st.chat.draftTruncated);
 
     // 7f-3. 101 汉字（303 B）：存到上限、标记截断（发送侧据此拒发），且不劈开半个汉字。
     armRec(63);
     std::string hundredOne = hundred + "鲸";
     CHECK(applyAsr(63, hundredOne, 6200));
     novaStateRead(&st);
-    CHECK(std::strlen(st.chatDraftText) == NOVA_CHAT_TEXT_MAX);
-    CHECK(st.chatDraftTruncated);
-    CHECK(validUtf8(st.chatDraftText));
+    CHECK(std::strlen(st.chat.draftText) == NOVA_CHAT_TEXT_MAX);
+    CHECK(st.chat.draftTruncated);
+    CHECK(validUtf8(st.chat.draftText));
 
     // 7f-4. 超长回复（400 B）：回复卡与播报各留 320 B，同样不劈字。
     novaStateWithLock([](NovaState& s) {
-      s.chatWaitingReply = true;
-      s.chatPendingClipId = 77;
+      s.chat.waitingReply = true;
+      s.chat.pendingClipId = 77;
     });
     std::string longReply;
     for (int i = 0; i < 400; i++) longReply += "答";
@@ -605,11 +605,11 @@ int main() {
     CHECK(protoApplyMessage("chat", replyJs.c_str(), replyJs.size(), 6300));
     novaStateRead(&st);
     // 汉字 3 字节，按字符边界截断后是 318 B（≤ 320，且不会多出半个字）。
-    CHECK(std::strlen(st.chatDelivery.text) <= NOVA_CHAT_REPLY_MAX);
-    CHECK(std::strlen(st.chatDelivery.text) >= NOVA_CHAT_REPLY_MAX - 3);
-    CHECK(std::strlen(st.lastSayText) == std::strlen(st.chatDelivery.text));
-    CHECK(validUtf8(st.chatDelivery.text));
-    CHECK(validUtf8(st.lastSayText));
+    CHECK(std::strlen(st.chat.delivery.text) <= NOVA_CHAT_REPLY_MAX);
+    CHECK(std::strlen(st.chat.delivery.text) >= NOVA_CHAT_REPLY_MAX - 3);
+    CHECK(std::strlen(st.chat.lastSayText) == std::strlen(st.chat.delivery.text));
+    CHECK(validUtf8(st.chat.delivery.text));
+    CHECK(validUtf8(st.chat.lastSayText));
   }
 
   // ── 8. 命令方块模式：sessions 看板 + 自动锁目标 + delivery 回执 ───
@@ -626,106 +626,106 @@ int main() {
     CHECK(protoApplyMessage("sessions", sessJson, std::strlen(sessJson), 5000));
     NovaState st;
     novaStateRead(&st);
-    CHECK(st.nBoardSessions == 3);
-    CHECK(st.boardSessions[0].state == BoardSessState::WAIT);
-    CHECK(st.boardSessions[1].state == BoardSessState::RUN);
-    CHECK(st.boardSessions[1].nSteps == 1);
-    CHECK(std::strcmp(st.lastSayText, "单测通过") == 0);
-    CHECK(st.lastSayAgeSec == 120);
+    CHECK(st.board.nSessions == 3);
+    CHECK(st.board.sessions[0].state == BoardSessState::WAIT);
+    CHECK(st.board.sessions[1].state == BoardSessState::RUN);
+    CHECK(st.board.sessions[1].nSteps == 1);
+    CHECK(std::strcmp(st.chat.lastSayText, "单测通过") == 0);
+    CHECK(st.chat.lastSayAgeSec == 120);
 
     // 未手动选目标时，ASR 成功应跳过 WAIT，优先锁定 IDLE 会话 (s3)
     novaStateWithLock([](NovaState& s) {
-      s.recState = 4;
-      s.recClipId = 7;
+      s.rec.state = 4;
+      s.rec.clipId = 7;
     });
     const char* asrOk = "{\"t\":\"asr\",\"id\":7,\"ok\":true,\"text\":\"继续弄\"}";
     CHECK(protoApplyMessage("chat", asrOk, std::strlen(asrOk), 5100));
     novaStateRead(&st);
-    CHECK(st.chatDraftActive);
-    CHECK(std::strcmp(st.boardTargetId, "s3") == 0);
+    CHECK(st.chat.draftActive);
+    CHECK(std::strcmp(st.board.targetId, "s3") == 0);
 
     // 若用户原本就指向 s1 (RUN)，ASR 后保持用户选择不覆盖
     novaStateWithLock([](NovaState& s) {
-      std::strcpy(s.boardTargetId, "s1");
-      s.chatDraftActive = false;
-      s.recState = 4;
-      s.recClipId = 7;
+      std::strcpy(s.board.targetId, "s1");
+      s.chat.draftActive = false;
+      s.rec.state = 4;
+      s.rec.clipId = 7;
     });
     CHECK(protoApplyMessage("chat", asrOk, std::strlen(asrOk), 5200));
     novaStateRead(&st);
-    CHECK(std::strcmp(st.boardTargetId, "s1") == 0);
+    CHECK(std::strcmp(st.board.targetId, "s1") == 0);
 
     // 若用户原本指向 wait 会话 s2，ASR 后自动改锁可用会话
     novaStateWithLock([](NovaState& s) {
-      std::strcpy(s.boardTargetId, "s2");
-      s.chatDraftActive = false;
-      s.recState = 4;
-      s.recClipId = 7;
+      std::strcpy(s.board.targetId, "s2");
+      s.chat.draftActive = false;
+      s.rec.state = 4;
+      s.rec.clipId = 7;
     });
     CHECK(protoApplyMessage("chat", asrOk, std::strlen(asrOk), 5300));
     novaStateRead(&st);
-    CHECK(std::strcmp(st.boardTargetId, "s3") == 0);
+    CHECK(std::strcmp(st.board.targetId, "s3") == 0);
 
     // delivery: sent -> run -> reply -> mute -> fail（含 chatPendingClipId 幂等、ids 溢出与 180s 超时）
-    novaStateWithLock([](NovaState& s) { s.chatPendingClipId = 7; });
+    novaStateWithLock([](NovaState& s) { s.chat.pendingClipId = 7; });
     const char* dSent = "{\"t\":\"delivery\",\"id\":7,\"kind\":\"sent\",\"target\":\"s1\",\"name\":\"电量四改\"}";
     CHECK(protoApplyMessage("chat", dSent, std::strlen(dSent), 5400));
     novaStateRead(&st);
-    CHECK(st.chatWaitingReply);
-    CHECK(st.chatDelivery.kind == ChatDelivKind::SENT);
+    CHECK(st.chat.waitingReply);
+    CHECK(st.chat.delivery.kind == ChatDelivKind::SENT);
 
     // 跨 clip 乱序：旧 clipId=6 的迟到 sent 不得覆盖当前卡片
     const char* dStaleSent = "{\"t\":\"delivery\",\"id\":6,\"kind\":\"sent\",\"target\":\"s1\",\"text\":\"stale\"}";
     CHECK(!protoApplyMessage("chat", dStaleSent, std::strlen(dStaleSent), 5450));
     novaStateRead(&st);
-    CHECK(st.chatDelivery.id == 7);
+    CHECK(st.chat.delivery.id == 7);
 
     const char* dReply = "{\"t\":\"delivery\",\"id\":7,\"kind\":\"reply\",\"target\":\"s1\",\"text\":\"还剩 2 个断言失败\"}";
     CHECK(protoApplyMessage("chat", dReply, std::strlen(dReply), 5500));
     novaStateRead(&st);
-    CHECK(!st.chatWaitingReply);
-    CHECK(st.chatPendingClipId == 0);
-    CHECK(st.chatDelivery.kind == ChatDelivKind::REPLY);
-    CHECK(std::strcmp(st.lastSayText, "还剩 2 个断言失败") == 0);
+    CHECK(!st.chat.waitingReply);
+    CHECK(st.chat.pendingClipId == 0);
+    CHECK(st.chat.delivery.kind == ChatDelivKind::REPLY);
+    CHECK(std::strcmp(st.chat.lastSayText, "还剩 2 个断言失败") == 0);
 
     // 重复投递：chatPendingClipId 已清 0，重复 reply 必须忽略
     CHECK(!protoApplyMessage("chat", dReply, std::strlen(dReply), 5550));
 
-    novaStateWithLock([](NovaState& s) { s.chatPendingClipId = 8; });
+    novaStateWithLock([](NovaState& s) { s.chat.pendingClipId = 8; });
     const char* dMute = "{\"t\":\"delivery\",\"id\":8,\"kind\":\"mute\",\"target\":\"s1\"}";
     CHECK(protoApplyMessage("chat", dMute, std::strlen(dMute), 5600));
     novaStateRead(&st);
-    CHECK(!st.chatWaitingReply);
-    CHECK(st.chatPendingClipId == 0);
-    CHECK(st.chatDelivery.kind == ChatDelivKind::MUTE);
+    CHECK(!st.chat.waitingReply);
+    CHECK(st.chat.pendingClipId == 0);
+    CHECK(st.chat.delivery.kind == ChatDelivKind::MUTE);
 
     // 溢出汇总 fail：ids:[10, 11] 命中当前 chatPendingClipId=11
     novaStateWithLock([](NovaState& s) {
-      s.chatWaitingReply = true;
-      s.chatPendingClipId = 11;
+      s.chat.waitingReply = true;
+      s.chat.pendingClipId = 11;
     });
     const char* dOverflow = "{\"t\":\"delivery\",\"id\":10,\"ids\":[10,11],\"kind\":\"fail\",\"target\":\"s1\",\"text\":\"排队溢出，2 条未送达\"}";
     CHECK(protoApplyMessage("chat", dOverflow, std::strlen(dOverflow), 5700));
     novaStateRead(&st);
-    CHECK(!st.chatWaitingReply);
-    CHECK(st.chatPendingClipId == 0);
-    CHECK(st.chatDelivery.kind == ChatDelivKind::FAIL);
-    CHECK(st.chatDelivery.id == 11);
-    CHECK(std::strcmp(st.chatDelivery.text, "排队溢出，2 条未送达") == 0);
+    CHECK(!st.chat.waitingReply);
+    CHECK(st.chat.pendingClipId == 0);
+    CHECK(st.chat.delivery.kind == ChatDelivKind::FAIL);
+    CHECK(st.chat.delivery.id == 11);
+    CHECK(std::strcmp(st.chat.delivery.text, "排队溢出，2 条未送达") == 0);
 
     // 180s 交付等待超时：未到 180s 不超时，到 180s 清 chatWaitingReply 并落 FAIL
     novaStateWithLock([](NovaState& s) {
-      s.chatWaitingReply = true;
-      s.chatPendingClipId = 12;
-      s.chatDelivery.kind = ChatDelivKind::SENT;
-      s.chatDelivery.id = 12;
-      s.chatDelivery.updatedMs = 10000;
+      s.chat.waitingReply = true;
+      s.chat.pendingClipId = 12;
+      s.chat.delivery.kind = ChatDelivKind::SENT;
+      s.chat.delivery.id = 12;
+      s.chat.delivery.updatedMs = 10000;
       CHECK(!novaChatCheckDelivTimeout(s, 10000 + NOVA_CHAT_DELIV_TIMEOUT_MS - 1));
-      CHECK(s.chatWaitingReply);
+      CHECK(s.chat.waitingReply);
       CHECK(novaChatCheckDelivTimeout(s, 10000 + NOVA_CHAT_DELIV_TIMEOUT_MS));
-      CHECK(!s.chatWaitingReply);
-      CHECK(s.chatPendingClipId == 0);
-      CHECK(s.chatDelivery.kind == ChatDelivKind::FAIL);
+      CHECK(!s.chat.waitingReply);
+      CHECK(s.chat.pendingClipId == 0);
+      CHECK(s.chat.delivery.kind == ChatDelivKind::FAIL);
     });
 
     char chatBuf[448] = {};
@@ -744,39 +744,39 @@ int main() {
     CHECK(protoApplyMessage("approval", apJson, std::strlen(apJson), 1000));
     NovaState st;
     novaStateRead(&st);
-    CHECK(st.approvalActive);
-    CHECK(std::strcmp(st.apId, "ap_7f3") == 0);
-    CHECK(std::strcmp(st.apTool, "Bash") == 0);
-    CHECK(std::strcmp(st.apReason, "rm -rf") == 0);
-    CHECK(st.apTtlMs == 20000);
-    CHECK(st.apArrivedMs == 1000);
-    CHECK(st.apGen == 1);
+    CHECK(st.approval.active);
+    CHECK(std::strcmp(st.approval.id, "ap_7f3") == 0);
+    CHECK(std::strcmp(st.approval.tool, "Bash") == 0);
+    CHECK(std::strcmp(st.approval.reason, "rm -rf") == 0);
+    CHECK(st.approval.ttlMs == 20000);
+    CHECK(st.approval.arrivedMs == 1000);
+    CHECK(st.approval.gen == 1);
 
     // 缺 id 必须拒收，不能弹出无主弹窗。
     const char* noId = "{\"t\":\"approval\",\"tool\":\"Bash\"}";
     CHECK(!protoApplyMessage("approval", noId, std::strlen(noId), 1100));
     novaStateRead(&st);
-    CHECK(std::strcmp(st.apId, "ap_7f3") == 0);
+    CHECK(std::strcmp(st.approval.id, "ap_7f3") == 0);
 
     // 同 id 重投必须幂等：倒计时不重置、不重播到达音 / 转场，但仍刷新存活时间。
     CHECK(protoApplyMessage("approval", apJson, std::strlen(apJson), 5000));
     novaStateRead(&st);
-    CHECK(st.apArrivedMs == 1000);
-    CHECK(st.apGen == 1);
-    CHECK(st.lastMqttRxMs == 5000);
+    CHECK(st.approval.arrivedMs == 1000);
+    CHECK(st.approval.gen == 1);
+    CHECK(st.net.lastMqttRxMs == 5000);
 
     // 同 id 的 approval_end 收口；异 id 不得关掉当前弹窗。
     const char* endSame = "{\"t\":\"approval_end\",\"id\":\"ap_7f3\"}";
     CHECK(protoApplyMessage("approval_end", endSame, std::strlen(endSame), 6000));
     novaStateRead(&st);
-    CHECK(!st.approvalActive);
-    CHECK(st.apGen == 2);
+    CHECK(!st.approval.active);
+    CHECK(st.approval.gen == 2);
 
     // 已收口的旧审批重放（持久会话）不能复活成幽灵弹窗。
     CHECK(protoApplyMessage("approval", apJson, std::strlen(apJson), 6100));
     novaStateRead(&st);
-    CHECK(!st.approvalActive);
-    CHECK(st.apGen == 2);
+    CHECK(!st.approval.active);
+    CHECK(st.approval.gen == 2);
 
     // 换一个新 id 才能重新弹窗。
     const char* ap3 = "{\"t\":\"approval\",\"id\":\"ap_third\",\"tool\":\"Bash\",\"ttl\":20000}";
@@ -784,14 +784,14 @@ int main() {
     const char* endOther = "{\"t\":\"approval_end\",\"id\":\"ap_other\"}";
     CHECK(protoApplyMessage("approval_end", endOther, std::strlen(endOther), 7100));
     novaStateRead(&st);
-    CHECK(st.approvalActive);
+    CHECK(st.approval.active);
 
     // ⚠️ 已知缺陷：空 id 的 approval_end 会无条件清场（proto.cpp:217）。
     const char* endEmpty = "{\"t\":\"approval_end\"}";
     CHECK(protoApplyMessage("approval_end", endEmpty, std::strlen(endEmpty), 7200));
     novaStateRead(&st);
-    CHECK(!st.approvalActive);
-    IDEAL_CHECK(st.approvalActive);
+    CHECK(!st.approval.active);
+    IDEAL_CHECK(st.approval.active);
 
     // ⚠️ 已知缺陷 F6：设备只有一个 apId 槽，第二个审批直接覆盖第一个。
     const char* ap2 = "{\"t\":\"approval\",\"id\":\"ap_second\",\"tool\":\"Bash\",\"ttl\":20000}";
@@ -799,14 +799,14 @@ int main() {
     CHECK(protoApplyMessage("approval", apJson, std::strlen(apJson), 8000));
     CHECK(protoApplyMessage("approval", ap2, std::strlen(ap2), 8100));
     novaStateRead(&st);
-    CHECK(std::strcmp(st.apId, "ap_second") == 0);
-    IDEAL_CHECK(std::strcmp(st.apId, "ap_7f3") == 0);
+    CHECK(std::strcmp(st.approval.id, "ap_second") == 0);
+    IDEAL_CHECK(std::strcmp(st.approval.id, "ap_7f3") == 0);
 
     // ttl 缺省口径：proto.cpp:206 是 8000，main.cpp / page_approval.cpp 却按 15000 兜底。
     const char* noTtl = "{\"t\":\"approval\",\"id\":\"ap_nottl\",\"tool\":\"Bash\"}";
     CHECK(protoApplyMessage("approval", noTtl, std::strlen(noTtl), 8200));
     novaStateRead(&st);
-    CHECK(st.apTtlMs == 8000);
+    CHECK(st.approval.ttlMs == 8000);
 
     // 超长中文 reason：必须按 UTF-8 边界截断，不能出现半个汉字。
     std::string longReason;
@@ -817,10 +817,10 @@ int main() {
                   longReason.c_str());
     CHECK(protoApplyMessage("approval", longJson, std::strlen(longJson), 8300));
     novaStateRead(&st);
-    CHECK(std::strlen(st.apReason) > 0);
-    CHECK(std::strlen(st.apReason) < sizeof(st.apReason));
-    CHECK(validUtf8(st.apReason));
-    CHECK(std::strlen(st.apId) < sizeof(st.apId));
+    CHECK(std::strlen(st.approval.reason) > 0);
+    CHECK(std::strlen(st.approval.reason) < sizeof(st.approval.reason));
+    CHECK(validUtf8(st.approval.reason));
+    CHECK(std::strlen(st.approval.id) < sizeof(st.approval.id));
 
     // 上行决策三种组合，字段名必须与宿主 handleUp (bridge.js:556-567) 对齐。
     char buf[448] = {};
@@ -862,8 +862,8 @@ int main() {
       novaStateInit("testdev", "0.5.0");
       CHECK(protoApplyMessage("choreo", json, std::strlen(json), 9000 + (uint32_t)i));
       novaStateRead(&cs);
-      CHECK(cs.nChoreoSteps == 1);
-      CHECK(cs.choreoSteps[0].anim == (uint8_t)i);
+      CHECK(cs.choreo.nSteps == 1);
+      CHECK(cs.choreo.steps[0].anim == (uint8_t)i);
     }
 
     // 一条消息塞满 6 步（MAX_CHOREO_STEPS）时也要逐个对位，不能串号。
@@ -874,8 +874,8 @@ int main() {
     novaStateInit("testdev", "0.5.0");
     CHECK(protoApplyMessage("choreo", six, std::strlen(six), 9100));
     novaStateRead(&cs);
-    CHECK(cs.nChoreoSteps == 6);
-    for (int i = 0; i < 6; i++) CHECK(cs.choreoSteps[i].anim == (uint8_t)(17 + i));
+    CHECK(cs.choreo.nSteps == 6);
+    for (int i = 0; i < 6; i++) CHECK(cs.choreo.steps[i].anim == (uint8_t)(17 + i));
 
     // 超过 6 步按上限截断：多出来的直接丢，且不越界写。
     char many[1024] = {};
@@ -888,7 +888,7 @@ int main() {
     novaStateInit("testdev", "0.5.0");
     CHECK(protoApplyMessage("choreo", many, std::strlen(many), 9200));
     novaStateRead(&cs);
-    CHECK(cs.nChoreoSteps == 6);
+    CHECK(cs.choreo.nSteps == 6);
 
     // 未知名 / 大小写不符 / 空串 / 缺字段：一律回落 idle(0)，消息本身仍算应用。
     const char* unknown =
@@ -897,8 +897,8 @@ int main() {
     novaStateInit("testdev", "0.5.0");
     CHECK(protoApplyMessage("choreo", unknown, std::strlen(unknown), 9300));
     novaStateRead(&cs);
-    CHECK(cs.nChoreoSteps == 4);
-    for (int i = 0; i < 4; i++) CHECK(cs.choreoSteps[i].anim == 0);
+    CHECK(cs.choreo.nSteps == 4);
+    for (int i = 0; i < 4; i++) CHECK(cs.choreo.steps[i].anim == 0);
 
     // steps 为空必须原地拒绝：否则一条空剧本就能把设备上跑着的动作清掉。
     const char* empty = "{\"mood\":\"空\",\"steps\":[]}";

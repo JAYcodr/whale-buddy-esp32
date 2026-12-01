@@ -68,9 +68,9 @@ void hcSpawnDust(float cx, float groundY, uint32_t nowMs) {
 // 固件多出的 error / local 两态沿用同一套排版）。
 void hcDrawHead(NovaCanvas& c, const NovaState& st, uint32_t nowMs, int16_t ox, int16_t oy) {
   const hc::Palette& T = hc::T();
-  const bool wait = (st.wait > 0);
-  const bool run = (st.run > 0);
-  const bool offline = !(st.wifiConnected && st.mqttConnected);
+  const bool wait = (st.live.wait > 0);
+  const bool run = (st.live.run > 0);
+  const bool offline = !(st.net.wifiConnected && st.net.mqttConnected);
 
   const char* tag = "STANDBY";
   const char* zh = "待机陪伴中";
@@ -80,8 +80,8 @@ void hcDrawHead(NovaCanvas& c, const NovaState& st, uint32_t nowMs, int16_t ox, 
   if (wait) {
     tag = "WAIT"; zh = "等待确认"; note = ""; col = T.warn; warnMark = true;
   } else if (run) {
-    tag = "ACTIVE"; zh = "敲码中"; note = st.activeModel; col = T.ok;
-  } else if (st.turnError) {
+    tag = "ACTIVE"; zh = "敲码中"; note = st.live.activeModel; col = T.ok;
+  } else if (st.live.turnError) {
     tag = "ERROR"; zh = "上轮异常"; note = ""; col = T.danger; warnMark = true;
   } else if (offline) {
     tag = "LOCAL"; zh = "本地陪伴中"; note = "离线"; col = T.accent; warnMark = true;
@@ -128,9 +128,9 @@ void hcDrawLedger(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy) {
   const hc::Palette& T = hc::T();
   struct Col { int16_t x; const char* label; int val; uint16_t col; };
   const Col cols[3] = {
-    { hc::X0,       "运行", st.run,  (st.run > 0)  ? T.ok   : T.muted },
-    { (int16_t)(hc::X0 + 90),  "等待", st.wait, (st.wait > 0) ? T.warn : T.muted },
-    { (int16_t)(hc::X0 + 180), "会话", st.sess, (st.sess > 0) ? T.ink  : T.muted },
+    { hc::X0,       "运行", st.live.run,  (st.live.run > 0)  ? T.ok   : T.muted },
+    { (int16_t)(hc::X0 + 90),  "等待", st.live.wait, (st.live.wait > 0) ? T.warn : T.muted },
+    { (int16_t)(hc::X0 + 180), "会话", st.live.sess, (st.live.sess > 0) ? T.ink  : T.muted },
   };
   for (int i = 0; i < 3; i++) {
     ui::drawText(c, ui::fontCjk14(), (int16_t)(cols[i].x + ox),
@@ -143,7 +143,7 @@ void hcDrawLedger(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy) {
 
   hc::textRight(c, ui::fontAscii14(), (int16_t)(hc::X1 + ox),
                 (int16_t)(hc::ledgerLabelBase + oy), "CTX", T.muted, T.bg);
-  const int ctx = (st.ctxPct < 0) ? 0 : (st.ctxPct > 100 ? 100 : st.ctxPct);
+  const int ctx = (st.live.ctxPct < 0) ? 0 : (st.live.ctxPct > 100 ? 100 : st.live.ctxPct);
   char ctxNum[8];
   snprintf(ctxNum, sizeof(ctxNum), "%d", ctx);
   const uint16_t pctW = ui::textAdvance(c, ui::fontAscii14(), "%");
@@ -153,7 +153,7 @@ void hcDrawLedger(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy) {
                 (int16_t)(hc::ledgerNumBase + oy), ctxNum, T.ink, T.bg);
 
   // CTX 16 格：16×4 + 15×1 = 79px，贴 rule1 上方 5px。
-  const uint16_t fill = (st.ctxPct >= 80) ? T.danger : (st.ctxPct >= 60 ? T.warn : T.ok);
+  const uint16_t fill = (st.live.ctxPct >= 80) ? T.danger : (st.live.ctxPct >= 60 ? T.warn : T.ok);
   const int16_t barW = 16 * 4 + 15;
   const int16_t barX = (int16_t)(hc::X1 - barW + ox);
   const int16_t barY = (int16_t)(hc::rule1 - 5 + oy);
@@ -169,7 +169,7 @@ void hcDrawSession(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg,
   const hc::Palette& T = hc::T();
 
   char titleBuf[64];
-  const char* title = st.sessTitle[0] ? st.sessTitle : "空闲中";
+  const char* title = st.live.sessTitle[0] ? st.live.sessTitle : "空闲中";
   ui::fitUtf8Line(c, ui::fontCjk14(), title, (int16_t)(hc::X1 - hc::X0), titleBuf, sizeof(titleBuf));
   ui::drawText(c, ui::fontCjk14(), (int16_t)(hc::X0 + ox), (int16_t)(hc::sessTitleBase + oy),
                titleBuf, T.ink, T.bg);
@@ -189,10 +189,10 @@ void hcDrawSession(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg,
 
   hc::caret(c, (int16_t)(hc::X0 + ox), (int16_t)(hc::sessMsgBase - 5 + oy), 4, T.accentInk);
   char tool[24] = "NOVA";
-  if (st.lastTool[0]) {
+  if (st.live.lastTool[0]) {
     size_t k = 0;
-    for (; st.lastTool[k] && k + 1 < sizeof(tool); k++) {
-      const char ch = st.lastTool[k];
+    for (; st.live.lastTool[k] && k + 1 < sizeof(tool); k++) {
+      const char ch = st.live.lastTool[k];
       tool[k] = (ch >= 'a' && ch <= 'z') ? (char)(ch - 32) : ch;
     }
     tool[k] = '\0';
@@ -201,13 +201,13 @@ void hcDrawSession(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg,
   ui::drawText(c, ui::fontAscii14(), x, (int16_t)(hc::sessMsgBase + oy), tool, T.accentInk, T.bg);
   x = (int16_t)(x + ui::textAdvance(c, ui::fontAscii14(), tool) + 8);
 
-  const char* msg = st.msg[0] ? st.msg : pet::profile(cfg.petKind).tapHint;
+  const char* msg = st.live.msg[0] ? st.live.msg : pet::profile(cfg.petKind).tapHint;
   const int16_t avail = (int16_t)(hc::X1 + ox - x);
   if (avail > 20) {
     char buf[96];
     ui::fitUtf8Line(c, ui::fontCjk14(), msg, avail, buf, sizeof(buf));
     ui::drawText(c, ui::fontCjk14(), x, (int16_t)(hc::sessMsgBase + oy), buf,
-                 st.turnError ? T.danger : T.dim, T.bg);
+                 st.live.turnError ? T.danger : T.dim, T.bg);
   }
 }
 
@@ -219,14 +219,14 @@ void hcDrawStage(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, ui
   pageHomeTick(st, cfg, frame, hs.idleResting);
 
   const hc::Palette& T = hc::T();
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   const int16_t cx = (int16_t)(hs.petX + 0.5f) + ox;
   const int16_t groundY = (int16_t)(hc::ground + oy);
 
   const float diff = hs.targetX - hs.petX;
   const bool walking = (diff < -1.2f || diff > 1.2f);
-  if (s_hcWasWalking && !walking) hcSpawnDust((float)(hs.petX + 0.5f), (float)groundY, st.nowMs);
+  if (s_hcWasWalking && !walking) hcSpawnDust((float)(hs.petX + 0.5f), (float)groundY, st.tel.nowMs);
   s_hcWasWalking = walking;
   const int16_t hop = walking ? (int16_t)(fabsf(sinf(frame * 0.28f)) * 2.0f) : 0;
   const int16_t bob = waitBobPx(st, walking);
@@ -256,9 +256,9 @@ void hcDrawStage(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, ui
 
   c.fillRect(uX0, uY0, (int16_t)(uX1 - uX0), (int16_t)(uY1 - uY0), T.bg);
 
-  const float tSec = (float)st.nowMs * 0.001f;
-  const bool busy = (st.run > 0 || st.wait > 0);
-  const uint16_t sCol = (st.wait > 0) ? T.warn : (busy ? T.ok : T.accent);
+  const float tSec = (float)st.tel.nowMs * 0.001f;
+  const bool busy = (st.live.run > 0 || st.live.wait > 0);
+  const uint16_t sCol = (st.live.wait > 0) ? T.warn : (busy ? T.ok : T.accent);
 
   // 环绕粒子：3 颗，半径 76，纵幅 36（稿子 drawStage 的 aura）。
   for (int i = 0; i < 3; i++) {
@@ -284,7 +284,7 @@ void hcDrawStage(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, ui
   // 宠物本体：nva 帧 + 挤压。
   const NvaAnimKey activeState = nvaActiveState();
   const bool flipX = hs.facingRight && spriteAllowsMirror(activeState, cfg.petKind);
-  const float squashY = calcSquashScaleY(st.nowMs);
+  const float squashY = calcSquashScaleY(st.tel.nowMs);
   if (!nvaDraw(c, cx, bottomY, flipX, squashY)) {
     ui::aaFillCircle(c, cx, (int16_t)(bottomY - 76), 36, hcBlendOnBg(sCol, 0.5f));
   }
@@ -311,7 +311,7 @@ void hcDrawStage(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, ui
   for (int i = 0; i < 6; i++) {
     HcDust& d = s_hcDust[i];
     if (!d.live) continue;
-    const uint32_t age = (uint32_t)(st.nowMs - d.t0);
+    const uint32_t age = (uint32_t)(st.tel.nowMs - d.t0);
     if (age > 340u) { d.live = false; continue; }
     const float f = (float)age / 16.7f;
     const float a = 1.0f - (float)age / 340.0f;
@@ -330,11 +330,11 @@ void hcDrawStage(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, ui
 void drawHomeClaude(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, uint32_t frame) {
   HomeState& hs = homeState();
   const hc::Palette& T = hc::T();
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   c.fillRect(0, 0, UI_W, UI_H, T.bg);
   hc::topBar(c, st);
-  hcDrawHead(c, st, st.nowMs, ox, oy);
+  hcDrawHead(c, st, st.tel.nowMs, ox, oy);
 
   // 地平线 + 两端 3px 标尺脚标：静态 chrome，局部重绘永远不碰它。
   hc::hline(c, (int16_t)(hc::X0 + ox), (int16_t)(hc::ground + oy),
@@ -348,13 +348,13 @@ void drawHomeClaude(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg,
   hcDrawLedger(c, st, ox, oy);
   hc::hline(c, (int16_t)(hc::X0 + ox), (int16_t)(hc::rule1 + oy),
             (int16_t)(hc::X1 - hc::X0), T.line);
-  hcDrawSession(c, st, cfg, st.nowMs, ox, oy);
+  hcDrawSession(c, st, cfg, st.tel.nowMs, ox, oy);
   hc::hline(c, (int16_t)(hc::X0 + ox), (int16_t)(hc::rule2 + oy),
             (int16_t)(hc::X1 - hc::X0), T.line);
   hc::footer(c, 1, 6, hc::sigForPet(cfg.petKind), ox, oy);
 
   // 异常详情浮层：码头会话列表在值班簿里不画（账本只留计数），但这张卡还能用。
-  if (st.dockExpanded && st.turnError && st.errMsg[0]) {
+  if (st.live.dockExpanded && st.live.turnError && st.live.errMsg[0]) {
     drawDockDetail(c, st);
   }
 }

@@ -20,15 +20,15 @@ void novaStateInit(const char* devId, const char* fwVer) {
 #endif
   novaStateLock();
   memset(&s_state, 0, sizeof(s_state));
-  if (devId) strncpy(s_state.deviceId, devId, sizeof(s_state.deviceId) - 1);
-  if (fwVer) strncpy(s_state.fwVer, fwVer, sizeof(s_state.fwVer) - 1);
-  s_state.ctxPct = -1;
-  s_state.recGainDb = 24;
-  s_state.recPeakDb = -96.0f;
-  s_state.recRmsDb = -96.0f;
-  strncpy(s_state.msg, "等待连接 DSH 宿主...", sizeof(s_state.msg) - 1);
-  strncpy(s_state.rankSrc, "ModelDial", sizeof(s_state.rankSrc) - 1);
-  strncpy(s_state.rankLic, "CC BY 4.0", sizeof(s_state.rankLic) - 1);
+  if (devId) strncpy(s_state.net.deviceId, devId, sizeof(s_state.net.deviceId) - 1);
+  if (fwVer) strncpy(s_state.net.fwVer, fwVer, sizeof(s_state.net.fwVer) - 1);
+  s_state.live.ctxPct = -1;
+  s_state.rec.gainDb = 24;
+  s_state.rec.peakDb = -96.0f;
+  s_state.rec.rmsDb = -96.0f;
+  strncpy(s_state.live.msg, "等待连接 DSH 宿主...", sizeof(s_state.live.msg) - 1);
+  strncpy(s_state.rank.src, "ModelDial", sizeof(s_state.rank.src) - 1);
+  strncpy(s_state.rank.lic, "CC BY 4.0", sizeof(s_state.rank.lic) - 1);
   novaStateUnlock();
 }
 
@@ -77,71 +77,71 @@ size_t novaSafeUtf8Copy(char* dst, size_t cap, const char* src) {
 }
 
 bool novaRecCheckWaitTimeout(NovaState& st, uint32_t nowMs) {
-  if ((st.recState != 3 && st.recState != 4) || st.recWaitStartMs == 0) return false;
-  const bool waitAck = (st.recState == 3);
+  if ((st.rec.state != 3 && st.rec.state != 4) || st.rec.waitStartMs == 0) return false;
+  const bool waitAck = (st.rec.state == 3);
   const uint32_t timeoutMs = waitAck ? NOVA_REC_ACK_TIMEOUT_MS : NOVA_REC_ASR_TIMEOUT_MS;
-  if (nowMs < st.recWaitStartMs || (uint32_t)(nowMs - st.recWaitStartMs) < timeoutMs) return false;
-  st.recState = 5;
-  st.recWaitStartMs = 0;
-  snprintf(st.recErr, sizeof(st.recErr), "%s", waitAck ? "回执超时" : "识别超时");
-  st.recGen++;
+  if (nowMs < st.rec.waitStartMs || (uint32_t)(nowMs - st.rec.waitStartMs) < timeoutMs) return false;
+  st.rec.state = 5;
+  st.rec.waitStartMs = 0;
+  snprintf(st.rec.err, sizeof(st.rec.err), "%s", waitAck ? "回执超时" : "识别超时");
+  st.rec.gen++;
   return true;
 }
 
 bool novaChatCheckDelivTimeout(NovaState& st, uint32_t nowMs) {
-  if (!st.chatWaitingReply || st.chatDelivery.updatedMs == 0) return false;
-  if (nowMs < st.chatDelivery.updatedMs ||
-      (uint32_t)(nowMs - st.chatDelivery.updatedMs) < NOVA_CHAT_DELIV_TIMEOUT_MS) {
+  if (!st.chat.waitingReply || st.chat.delivery.updatedMs == 0) return false;
+  if (nowMs < st.chat.delivery.updatedMs ||
+      (uint32_t)(nowMs - st.chat.delivery.updatedMs) < NOVA_CHAT_DELIV_TIMEOUT_MS) {
     return false;
   }
-  st.chatWaitingReply = false;
-  st.chatPendingClipId = 0;
-  st.chatDelivery.kind = ChatDelivKind::FAIL;
-  novaSafeUtf8Copy(st.chatDelivery.text, sizeof(st.chatDelivery.text),
+  st.chat.waitingReply = false;
+  st.chat.pendingClipId = 0;
+  st.chat.delivery.kind = ChatDelivKind::FAIL;
+  novaSafeUtf8Copy(st.chat.delivery.text, sizeof(st.chat.delivery.text),
                    "回复超时，未收到宿主回执");
-  st.chatDelivery.updatedMs = nowMs;
-  st.chatGen++;
-  st.boardGen++;
+  st.chat.delivery.updatedMs = nowMs;
+  st.chat.gen++;
+  st.board.gen++;
   return true;
 }
 
 const BoardSession* novaBoardFind(const NovaState& st, const char* id) {
   if (!id || !id[0]) return nullptr;
-  const uint8_t n = (st.nBoardSessions <= MAX_BOARD_SESSIONS)
-                      ? st.nBoardSessions
+  const uint8_t n = (st.board.nSessions <= MAX_BOARD_SESSIONS)
+                      ? st.board.nSessions
                       : (uint8_t)MAX_BOARD_SESSIONS;
   for (uint8_t i = 0; i < n; i++) {
-    if (strcmp(st.boardSessions[i].id, id) == 0) {
-      return &st.boardSessions[i];
+    if (strcmp(st.board.sessions[i].id, id) == 0) {
+      return &st.board.sessions[i];
     }
   }
   return nullptr;
 }
 
 const BoardSession* novaBoardDefaultTarget(const NovaState& st) {
-  const uint8_t n = (st.nBoardSessions <= MAX_BOARD_SESSIONS)
-                      ? st.nBoardSessions
+  const uint8_t n = (st.board.nSessions <= MAX_BOARD_SESSIONS)
+                      ? st.board.nSessions
                       : (uint8_t)MAX_BOARD_SESSIONS;
   for (uint8_t i = 0; i < n; i++) {
-    if (st.boardSessions[i].state == BoardSessState::IDLE) return &st.boardSessions[i];
+    if (st.board.sessions[i].state == BoardSessState::IDLE) return &st.board.sessions[i];
   }
   for (uint8_t i = 0; i < n; i++) {
-    if (st.boardSessions[i].state == BoardSessState::ERR) return &st.boardSessions[i];
+    if (st.board.sessions[i].state == BoardSessState::ERR) return &st.board.sessions[i];
   }
   for (uint8_t i = 0; i < n; i++) {
-    if (st.boardSessions[i].state == BoardSessState::RUN) return &st.boardSessions[i];
+    if (st.board.sessions[i].state == BoardSessState::RUN) return &st.board.sessions[i];
   }
   return nullptr;
 }
 
 const BoardSession* novaBoardCycleTarget(const NovaState& st, const char* curId) {
-  const uint8_t n = (st.nBoardSessions <= MAX_BOARD_SESSIONS)
-                      ? st.nBoardSessions
+  const uint8_t n = (st.board.nSessions <= MAX_BOARD_SESSIONS)
+                      ? st.board.nSessions
                       : (uint8_t)MAX_BOARD_SESSIONS;
   int curIdx = -1;
   if (curId && curId[0]) {
     for (uint8_t i = 0; i < n; i++) {
-      if (strcmp(st.boardSessions[i].id, curId) == 0) {
+      if (strcmp(st.board.sessions[i].id, curId) == 0) {
         curIdx = (int)i;
         break;
       }
@@ -149,8 +149,8 @@ const BoardSession* novaBoardCycleTarget(const NovaState& st, const char* curId)
   }
   for (uint8_t step = 1; step <= n; step++) {
     const uint8_t idx = (uint8_t)((curIdx + (int)step) % (int)n);
-    if (st.boardSessions[idx].state != BoardSessState::WAIT) {
-      return &st.boardSessions[idx];
+    if (st.board.sessions[idx].state != BoardSessState::WAIT) {
+      return &st.board.sessions[idx];
     }
   }
   return nullptr;

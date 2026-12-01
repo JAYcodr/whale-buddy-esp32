@@ -104,8 +104,7 @@ struct RankRow {
   char    cost[10];
 };
 
-struct NovaState {
-  // Identity & network
+struct NetState {
   char     deviceId[16];
   char     fwVer[16];
   char     ip[20];
@@ -115,8 +114,9 @@ struct NovaState {
   bool     wifiApMode;
   bool     mqttConnected;
   uint32_t lastMqttRxMs;
+};
 
-  // DSH live state
+struct LiveState {
   uint16_t run;
   uint16_t wait;
   uint16_t sess;
@@ -129,34 +129,40 @@ struct NovaState {
   char     lastTool[24];    // 上一个工具名
   char     errMsg[136];     // 本轮异常原文，供展开查看
   bool     dockExpanded;    // 异常详情是否展开（纯本地 UI 状态）
-  uint32_t stateRxMs;
-  uint32_t stateGen;
+  uint32_t rxMs;
+  uint32_t gen;
+};
 
-  // Quota cards
+struct QuotaState {
   QuotaCard cards[3];
   uint8_t   nCards;
-  uint32_t  quotaRxMs;
-  uint32_t  quotaGen;
+  uint32_t  rxMs;
+  uint32_t  gen;
+};
 
-  // ModelDial rank
-  char     rankSrc[24];
-  char     rankLic[16];
-  uint32_t rankAt;
+struct RankState {
+  char     src[24];
+  char     lic[16];
+  uint32_t at;
   RankRow  rows[MAX_RANK_ROWS];
   uint8_t  nRows;
-  uint32_t rankRxMs;
-  uint32_t rankGen;
+  uint32_t rxMs;
+  uint32_t gen;
+};
 
-  // Approval
-  bool     approvalActive;
-  char     apId[40];
-  char     apTool[32];
-  char     apReason[160];
-  uint32_t apTtlMs;
-  uint32_t apArrivedMs;
-  uint32_t apGen;
+struct ApprovalState {
+  bool     active;
+  char     id[40];
+  char     tool[32];
+  char     reason[160];
+  char     sessName[44];
+  char     note[64];
+  uint32_t ttlMs;
+  uint32_t arrivedMs;
+  uint32_t gen;
+};
 
-  // Device telemetry
+struct TelemetryState {
   float    fps;
   uint32_t pushUs;
   uint32_t droppedFps;
@@ -197,65 +203,83 @@ struct NovaState {
   int8_t   txPower;      // 当前 WiFi 最大发射功率（0.25dBm 单位，80=20dBm）
   uint8_t  pwrOnSrc;     // AXP2101 PWRON_STATUS (0x20) 开机黑匣子
   uint8_t  pwrOffSrc;    // AXP2101 PWROFF_STATUS (0x21) 关机黑匣子
+};
 
-  // LLM choreography loop
-  char       choreoMood[32];
-  ChoreoStep choreoSteps[MAX_CHOREO_STEPS];
-  uint8_t    nChoreoSteps;
-  uint32_t   choreoGen;
+struct ChoreoState {
+  char       mood[32];
+  ChoreoStep steps[MAX_CHOREO_STEPS];
+  uint8_t    nSteps;
+  uint32_t   gen;
+};
 
-  // Daily token consumption (whale-school page)
-  TokenDay   tokenDays[MAX_TOKEN_DAYS];
-  uint8_t    nTokenDays;
-  uint64_t   tokenTotal;
-  uint64_t   tokenAvgOverride;
-  uint16_t   tokenSpanDays;
-  float      tokenCachePct;
-  uint32_t   tokenRxMs;
-  uint32_t   tokenGen;
+struct TokenState {
+  TokenDay days[MAX_TOKEN_DAYS];
+  uint8_t  nDays;
+  uint64_t total;
+  uint64_t avgOverride;
+  uint16_t spanDays;
+  float    cachePct;
+  uint32_t rxMs;
+  uint32_t gen;
+};
 
-  // Voice recording & WAV upload (CHAT page)
-  uint8_t    recState;         // 0=IDLE, 1=RECORDING, 2=UPLOADING, 3=SENT_WAIT_ACK, 4=SAVED, 5=ERR
-  uint8_t    recGainDb;        // 18 / 24 / 30 / 36 / 42
-  uint8_t    recLevel;         // 0..100 live input meter
-  uint8_t    recUploadPct;     // 0..100 MQTT chunk progress
-  bool       recHasClip;
-  uint16_t   recClipId;
-  uint16_t   recSavedCount;
-  uint32_t   recDurMs;
-  float      recPeakDb;
-  float      recRmsDb;
-  uint16_t   recClipPermille;
-  char       recLastFile[40];
-  char       recErr[32];
-  uint32_t   recWaitStartMs;
-  uint32_t   recGen;
+struct VoiceRecState {
+  uint8_t  state;         // 0=IDLE, 1=RECORDING, 2=UPLOADING, 3=SENT_WAIT_ACK, 4=SAVED, 5=ERR
+  uint8_t  gainDb;        // 18 / 24 / 30 / 36 / 42
+  uint8_t  level;         // 0..100 live input meter
+  uint8_t  uploadPct;     // 0..100 MQTT chunk progress
+  bool     hasClip;
+  uint16_t clipId;
+  uint16_t savedCount;
+  uint32_t durMs;
+  float    peakDb;
+  float    rmsDb;
+  uint16_t clipPermille;
+  char     lastFile[40];
+  char     err[32];
+  uint32_t waitStartMs;
+  uint32_t gen;
+};
 
-  // Multi-turn voice chat (CHAT page) & Command Block Mode (Session Board)
-  bool         chatDraftActive;
-  uint16_t     chatDraftId;
-  uint32_t     chatDraftStartMs;
-  char         chatDraftText[NOVA_CHAT_TEXT_MAX + 1];
-  bool         chatDraftTruncated;   // ASR 原串超上限被截过：屏上必须可见，发送时拒绝
-  bool         chatWaitingReply;
-  uint16_t     chatPendingClipId;    // 当前等待回执的 clipId（防 mqtt.js 重复投递与跨 clip 乱序）
-  uint32_t     chatGen;
-
-  BoardSession boardSessions[MAX_BOARD_SESSIONS];
-  uint8_t      nBoardSessions;
-  uint32_t     boardRxMs;
-  uint32_t     boardGen;
-  char         boardTargetId[48];
-  char         boardExpandedId[48];
-  bool         boardHoldCancel;
-  char         boardToast[40];
-  uint32_t     boardToastStartMs;
+struct ChatState {
+  bool         draftActive;
+  uint16_t     draftId;
+  uint32_t     draftStartMs;
+  char         draftText[NOVA_CHAT_TEXT_MAX + 1];
+  bool         draftTruncated;   // ASR 原串超上限被截过：屏上必须可见，发送时拒绝
+  bool         waitingReply;
+  uint16_t     pendingClipId;    // 当前等待回执的 clipId（防 mqtt.js 重复投递与跨 clip 乱序）
+  uint32_t     gen;
   char         lastSayText[NOVA_CHAT_REPLY_MAX + 1];
   uint32_t     lastSayAgeSec;
   uint32_t     lastSayRxMs;
-  ChatDelivery chatDelivery;
-  char         apSessName[44];
-  char         apNote[64];
+  ChatDelivery delivery;
+};
+
+struct BoardState {
+  BoardSession sessions[MAX_BOARD_SESSIONS];
+  uint8_t      nSessions;
+  uint32_t     rxMs;
+  uint32_t     gen;
+  char         targetId[48];
+  char         expandedId[48];
+  bool         holdCancel;
+  char         toast[40];
+  uint32_t     toastStartMs;
+};
+
+struct NovaState {
+  NetState       net;
+  LiveState      live;
+  QuotaState     quota;
+  RankState      rank;
+  ApprovalState  approval;
+  TelemetryState tel;
+  ChoreoState    choreo;
+  TokenState     tokens;
+  VoiceRecState  rec;
+  ChatState      chat;
+  BoardState     board;
 };
 
 constexpr uint32_t NOVA_REC_ACK_TIMEOUT_MS    = 10000u;  // 等待宿主 mic_ack（本地 MQTT 往返）

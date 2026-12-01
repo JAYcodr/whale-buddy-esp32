@@ -338,13 +338,13 @@ bool pageRankIsScrolling() {
 }
 
 void pageRankDrawList(NovaCanvas& c, const NovaState& st) {
-  s_lastNRows = st.nRows;
+  s_lastNRows = st.rank.nRows;
   ui::themes::rankOps(ui::activeTheme()).drawList(c, st, s_scrollY, s_hasScrolled, s_viewMode, s_idleLiftPx);
 }
 
 void pageRankDraw(NovaCanvas& c, const NovaState& st) {
-  s_lastNRows = st.nRows;
-  const int16_t maxS = maxScrollFor(st.nRows);
+  s_lastNRows = st.rank.nRows;
+  const int16_t maxS = maxScrollFor(st.rank.nRows);
   if (!s_touchActive && !s_flinging && !s_bouncing) {
     if (s_scrollY > (float)maxS) s_scrollY = (float)maxS;
     if (s_scrollY < 0.0f) s_scrollY = 0.0f;

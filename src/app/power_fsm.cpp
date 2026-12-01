@@ -80,20 +80,20 @@ AodStepOut PowerFsm::stepAod(const AodStepIn& in, uint32_t& lastInteractMs, bool
     retire.reset();
     retireRes = aod::RetireStepResult{};
     const bool exitNow = !aodForced &&
-        aod::shouldExit(cfg.aodMode, in.usbPresent, st.approvalActive,
-                        st.wifiApMode, screenOff, st.battPct);
+        aod::shouldExit(cfg.aodMode, in.usbPresent, st.approval.active,
+                        st.net.wifiApMode, screenOff, st.tel.battPct);
     if (exitNow) {
-      const bool urgent = st.approvalActive || st.wifiApMode || screenOff;
+      const bool urgent = st.approval.active || st.net.wifiApMode || screenOff;
       beginAodExit(in.nowMs, cfg, false, urgent, needFull);
     }
   } else if (!aodForced) {
     const uint32_t idleSinceInput = aod::idleSince(in.nowMs, in.lastInteractMs);
     const bool aodEligible = aod::shouldEnter(
-        cfg.aodMode, in.usbPresent, st.approvalActive, st.wifiApMode,
-        screenOff, dimmedForNap, st.battPct, idleSinceInput, aodThresholdMs);
+        cfg.aodMode, in.usbPresent, st.approval.active, st.net.wifiApMode,
+        screenOff, dimmedForNap, st.tel.battPct, idleSinceInput, aodThresholdMs);
     const bool offUsbIdleEligible =
-        (cfg.aodMode == aod::OFF && in.usbPresent && !st.approvalActive &&
-         !st.wifiApMode && !screenOff && !dimmedForNap && idleSinceInput >= 300000u);
+        (cfg.aodMode == aod::OFF && in.usbPresent && !st.approval.active &&
+         !st.net.wifiApMode && !screenOff && !dimmedForNap && idleSinceInput >= 300000u);
 
     aod::RetireInput ri{};
     ri.nowMs = in.nowMs;
@@ -101,7 +101,7 @@ AodStepOut PowerFsm::stepAod(const AodStepIn& in, uint32_t& lastInteractMs, bool
     ri.retireToAod = aodEligible;
     ri.onHomePage = in.onHomePage;
     ri.nvaReady = in.nvaReady;
-    ri.busyTask = (st.run > 0 || st.wait > 0 || st.approvalActive);
+    ri.busyTask = (st.live.run > 0 || st.live.wait > 0 || st.approval.active);
     ri.walking = in.walking;
     ri.animKey = (uint8_t)in.frontKey;
     ri.isYawnPose = (in.frontKey == NvaAnimKey::YAWN);
@@ -120,7 +120,7 @@ AodStepOut PowerFsm::stepAod(const AodStepIn& in, uint32_t& lastInteractMs, bool
     }
   }
 
-  if (aodFade == AodFade::ENTER_DIM && (st.approvalActive || st.wifiApMode)) {
+  if (aodFade == AodFade::ENTER_DIM && (st.approval.active || st.net.wifiApMode)) {
     beginAodExit(in.nowMs, cfg, false, true, needFull);
   }
   if (aodFade == AodFade::ENTER_DIM || aodFade == AodFade::EXIT_DIM) {
@@ -163,7 +163,7 @@ AodStepOut PowerFsm::stepAod(const AodStepIn& in, uint32_t& lastInteractMs, bool
     }
   }
   if (prevAodActive && !aodActive) {
-    if (!screenOff && !dimmedForNap && !st.approvalActive && st.run == 0 && st.wait == 0 &&
+    if (!screenOff && !dimmedForNap && !st.approval.active && st.live.run == 0 && st.live.wait == 0 &&
         in.onHomePage && in.nvaReady) {
       const uint32_t napMs = (in.nowMs >= aodEnterMs) ? (in.nowMs - aodEnterMs) : 0u;
       out.wokeFromAod = true;
@@ -177,7 +177,7 @@ AodStepOut PowerFsm::stepAod(const AodStepIn& in, uint32_t& lastInteractMs, bool
 void PowerFsm::stepBacklightAndSleep(uint32_t nowMs, const NovaSettings& cfg, const NovaState& st,
                                      bool usbPresent, bool faceDown, uint32_t lastInteractMs,
                                      bool& needFull) {
-  if (!st.approvalActive && !screenOff) {
+  if (!st.approval.active && !screenOff) {
     if (faceDown && !dimmedForNap) {
       dimmedForNap = true;
       bright.invalidate();
@@ -194,7 +194,7 @@ void PowerFsm::stepBacklightAndSleep(uint32_t nowMs, const NovaSettings& cfg, co
       wantPct = 20;
       aodFade = AodFade::NONE;
     } else if (aodActive) {
-      wantPct = aod::brightnessPct(cfg.brightPct, cfg.aodNightCap, aod::isNight(st.hour));
+      wantPct = aod::brightnessPct(cfg.brightPct, cfg.aodNightCap, aod::isNight(st.tel.hour));
     }
     const uint8_t targetRaw = hwDisplayPctToRaw(wantPct);
     if (aodFade == AodFade::ENTER_DIM || aodFade == AodFade::EXIT_DIM) {
@@ -220,8 +220,8 @@ void PowerFsm::stepBacklightAndSleep(uint32_t nowMs, const NovaSettings& cfg, co
   // 统一亮屏时间：未插电且 AOD 不接管（关 / 仅插电 / 低电自救）时熄屏；
   // 插电且 AOD=关 时保持常亮（桌面摆件用法）。
   if (!screenOff && !aodActive &&
-      aod::shouldScreenOff(cfg.aodMode, usbPresent, st.approvalActive,
-                           st.wifiApMode, st.battPct,
+      aod::shouldScreenOff(cfg.aodMode, usbPresent, st.approval.active,
+                           st.net.wifiApMode, st.tel.battPct,
                            aod::idleSince(nowMs, lastInteractMs),
                            aod::idleMsFor(cfg.batSleepSec))) {
     hwDisplaySleep(true);

@@ -217,69 +217,69 @@ void populateBaseClaudeState(NovaState& st, NovaSettings& cfg) {
   settingsMut() = cfg;
   ui::setActiveTheme(ui::UiTheme::CLAUDE);
 
-  std::strcpy(st.deviceId, "D93468");
-  std::strcpy(st.fwVer, NOVA_FW_VER);
-  std::strcpy(st.ip, "192.0.2.42");
-  st.rssi = -48;
-  st.wifiConnected = true;
-  st.mqttConnected = true;
-  st.run = 1;
-  st.wait = 0;
-  st.sess = 3;
-  st.ctxPct = 62;
-  std::strcpy(st.activeModel, "GPT-6.2 ASTRA");
-  std::strcpy(st.sessTitle, "issue 核查与复盘");
-  std::strcpy(st.lastTool, "bash");
-  std::strcpy(st.msg, "./tools/pio.sh run -e waveshare");
-  st.hour = 21;
-  st.minute = 4;
-  st.second = 10;
-  st.month = 11;
-  st.day = 29;
-  st.dow = 0;
-  st.timeValid = true;
-  st.fps = 58.0f;
-  st.drawFps = 58.0f;
-  st.cpuMhz = 240;
-  st.pushUs = 3200;
-  st.freeHeap = 43100;
-  st.freePsram = 6082000;
-  st.battPct = 78;
-  st.battMv = 4120;
-  st.usbPresent = true;
-  st.charging = true;
-  st.nowMs = 6500;
-  st.lastMqttRxMs = 6000;
-  st.stateRxMs = 5500;
-  st.quotaRxMs = 6500;
-  st.rankRxMs = 6500;
-  st.stateGen = 12;
-  st.quotaGen = 7;
-  st.rankGen = 3;
+  std::strcpy(st.net.deviceId, "D93468");
+  std::strcpy(st.net.fwVer, NOVA_FW_VER);
+  std::strcpy(st.net.ip, "192.0.2.42");
+  st.net.rssi = -48;
+  st.net.wifiConnected = true;
+  st.net.mqttConnected = true;
+  st.live.run = 1;
+  st.live.wait = 0;
+  st.live.sess = 3;
+  st.live.ctxPct = 62;
+  std::strcpy(st.live.activeModel, "GPT-6.2 ASTRA");
+  std::strcpy(st.live.sessTitle, "issue 核查与复盘");
+  std::strcpy(st.live.lastTool, "bash");
+  std::strcpy(st.live.msg, "./tools/pio.sh run -e waveshare");
+  st.tel.hour = 21;
+  st.tel.minute = 4;
+  st.tel.second = 10;
+  st.tel.month = 11;
+  st.tel.day = 29;
+  st.tel.dow = 0;
+  st.tel.timeValid = true;
+  st.tel.fps = 58.0f;
+  st.tel.drawFps = 58.0f;
+  st.tel.cpuMhz = 240;
+  st.tel.pushUs = 3200;
+  st.tel.freeHeap = 43100;
+  st.tel.freePsram = 6082000;
+  st.tel.battPct = 78;
+  st.tel.battMv = 4120;
+  st.tel.usbPresent = true;
+  st.tel.charging = true;
+  st.tel.nowMs = 6500;
+  st.net.lastMqttRxMs = 6000;
+  st.live.rxMs = 5500;
+  st.quota.rxMs = 6500;
+  st.rank.rxMs = 6500;
+  st.live.gen = 12;
+  st.quota.gen = 7;
+  st.rank.gen = 3;
 
   // Quota cards
-  st.nCards = 3;
-  std::strcpy(st.cards[0].id, "ds");
-  std::strcpy(st.cards[0].name, "DeepSeek");
-  std::strcpy(st.cards[0].kind, "bal");
-  st.cards[0].val = 128.40;
-  std::strcpy(st.cards[0].cur, "CNY");
-  st.cards[0].ageSec = 300;
+  st.quota.nCards = 3;
+  std::strcpy(st.quota.cards[0].id, "ds");
+  std::strcpy(st.quota.cards[0].name, "DeepSeek");
+  std::strcpy(st.quota.cards[0].kind, "bal");
+  st.quota.cards[0].val = 128.40;
+  std::strcpy(st.quota.cards[0].cur, "CNY");
+  st.quota.cards[0].ageSec = 300;
 
-  std::strcpy(st.cards[1].id, "oc");
-  std::strcpy(st.cards[1].name, "OpenCode Go");
-  std::strcpy(st.cards[1].kind, "win");
-  st.cards[1].ageSec = 120;
-  st.cards[1].nBars = 2;
-  st.cards[1].bars[0] = { 62, "5h", 11520 };
-  st.cards[1].bars[1] = { 91, "w", 266400 };
+  std::strcpy(st.quota.cards[1].id, "oc");
+  std::strcpy(st.quota.cards[1].name, "OpenCode Go");
+  std::strcpy(st.quota.cards[1].kind, "win");
+  st.quota.cards[1].ageSec = 120;
+  st.quota.cards[1].nBars = 2;
+  st.quota.cards[1].bars[0] = { 62, "5h", 11520 };
+  st.quota.cards[1].bars[1] = { 91, "w", 266400 };
 
-  std::strcpy(st.cards[2].id, "od");
-  std::strcpy(st.cards[2].name, "OpenDesign");
-  std::strcpy(st.cards[2].kind, "win");
-  st.cards[2].ageSec = 90;
-  st.cards[2].nBars = 1;
-  st.cards[2].bars[0] = { 100, "w", 86400 };
+  std::strcpy(st.quota.cards[2].id, "od");
+  std::strcpy(st.quota.cards[2].name, "OpenDesign");
+  std::strcpy(st.quota.cards[2].kind, "win");
+  st.quota.cards[2].ageSec = 90;
+  st.quota.cards[2].nBars = 1;
+  st.quota.cards[2].bars[0] = { 100, "w", 86400 };
 
   // Token 14-day series
   static constexpr const char* kDates[14] = {
@@ -291,22 +291,22 @@ void populateBaseClaudeState(NovaState& st, NovaSettings& cfg) {
     661000000ULL, 328000000ULL, 94000000ULL,  72000000ULL,  186000000ULL,
     242000000ULL, 115000000ULL, 58000000ULL,  248000000ULL
   };
-  st.nTokenDays = 14;
+  st.tokens.nDays = 14;
   for (int i = 0; i < 14; i++) {
-    std::strcpy(st.tokenDays[i].date, kDates[i]);
-    st.tokenDays[i].tokens = kVals[i];
+    std::strcpy(st.tokens.days[i].date, kDates[i]);
+    st.tokens.days[i].tokens = kVals[i];
   }
-  st.tokenTotal = 2611000000ULL;
-  st.tokenAvgOverride = 0;
-  st.tokenSpanDays = 14;
-  st.tokenCachePct = 97.4f;
+  st.tokens.total = 2611000000ULL;
+  st.tokens.avgOverride = 0;
+  st.tokens.spanDays = 14;
+  st.tokens.cachePct = 97.4f;
 
   // Approval sample
-  std::strcpy(st.apId, "ap_probe");
-  std::strcpy(st.apTool, "Bash");
-  std::strcpy(st.apReason, "rm -rf recordings/*.wav");
-  st.apTtlMs = 15000;
-  st.apArrivedMs = 6500;
+  std::strcpy(st.approval.id, "ap_probe");
+  std::strcpy(st.approval.tool, "Bash");
+  std::strcpy(st.approval.reason, "rm -rf recordings/*.wav");
+  st.approval.ttlMs = 15000;
+  st.approval.arrivedMs = 6500;
 }
 
 class ScenarioRecorder {
@@ -392,12 +392,12 @@ ScenarioResult runTransitionScenario(const std::string& name, const std::string&
   for (int i = 0; i < 4; i++) nvaTick(6500u + (uint32_t)i * 120u);
 
   const size_t fbPx = (size_t)UI_W * UI_H;
-  st.approvalActive = false;
+  st.approval.active = false;
   nav.setPage(fromPage);
   nav.draw(canvas, st, cfg, 0, 6500);
   std::vector<uint16_t> fromBuf(canvas.getFramebuffer(), canvas.getFramebuffer() + fbPx);
 
-  st.approvalActive = toApproval;
+  st.approval.active = toApproval;
   if (toPage == UiPage::SETTINGS) pageSettingsSetTab(0);
   nav.setPage(toPage);
   nav.draw(canvas, st, cfg, 0, 6500);
@@ -560,7 +560,7 @@ ScenarioResult runQuotaSweep(const ProbeOpts& opts) {
   populateBaseClaudeState(st, cfg);
 
   nav.setPage(UiPage::QUOTA);
-  st.nowMs = 6500;
+  st.tel.nowMs = 6500;
   pageQuotaDraw(canvas, st);
   pageQuotaTap(184, 200, st);
   pageQuotaDraw(canvas, st);
@@ -572,8 +572,8 @@ ScenarioResult runQuotaSweep(const ProbeOpts& opts) {
   bool settled = false;
   for (int s = 0; s < totalSteps; s++) {
     const uint32_t dt = (uint32_t)(s + 1) * 33u;
-    st.nowMs = 6500u + dt;
-    const bool tickSettle = pageQuotaTick(st.nowMs);
+    st.tel.nowMs = 6500u + dt;
+    const bool tickSettle = pageQuotaTick(st.tel.nowMs);
     pageQuotaDraw(canvas, st);
     ui::Rect dmg[6];
     const int nd = pageQuotaDamage(st, dmg, 6);
@@ -609,8 +609,8 @@ ScenarioResult runHomeRunDust(const ProbeOpts& opts) {
   NovaState st;
   NovaSettings cfg;
   populateBaseClaudeState(st, cfg);
-  st.run = 0;
-  st.wait = 0;
+  st.live.run = 0;
+  st.live.wait = 0;
 
   nav.setPage(UiPage::HOME);
   pageHomeOnEnter(0);
@@ -625,14 +625,14 @@ ScenarioResult runHomeRunDust(const ProbeOpts& opts) {
   pageHomeTap(300, 200, st);
   for (int s = 0; s < totalSteps; s++) {
     const uint32_t dt = (uint32_t)(s + 1) * 33u;
-    st.nowMs = 6500u + dt;
+    st.tel.nowMs = 6500u + dt;
     pageHomeTick(st, cfg, (uint32_t)(s + 1), false);
     if (pageHomeIsWalking()) {
       nvaSetState(pageHomeIsRunning() ? NvaAnimKey::HAPPY_RUN : NvaAnimKey::CRAB_WALK, false);
     } else {
       nvaSetState(NvaAnimKey::IDLE, false);
     }
-    nvaTick(st.nowMs);
+    nvaTick(st.tel.nowMs);
     int16_t dx = 0, dy = 0, dw = 0, dh = 0;
     pageHomeDrawStage(canvas, st, cfg, (uint32_t)(s + 1), &dx, &dy, &dw, &dh);
     std::vector<ui::Rect> rects;
@@ -663,9 +663,9 @@ ScenarioResult runApprovalBar(const ProbeOpts& opts) {
   NovaState st;
   NovaSettings cfg;
   populateBaseClaudeState(st, cfg);
-  st.approvalActive = true;
-  st.apTtlMs = 15000;
-  st.apArrivedMs = 6500;
+  st.approval.active = true;
+  st.approval.ttlMs = 15000;
+  st.approval.arrivedMs = 6500;
 
   nav.setPage(UiPage::HOME);
   nav.draw(canvas, st, cfg, 0, 6500);
@@ -700,24 +700,24 @@ ScenarioResult runDetailPulse(const ProbeOpts& opts) {
   NovaState st;
   NovaSettings cfg;
   populateBaseClaudeState(st, cfg);
-  st.nowMs = 2u * 3600u * 1000u + 4u * 60u * 1000u;
-  st.lastMqttRxMs = st.nowMs - 12000u;
-  st.stateRxMs = st.nowMs - 61000u;
-  st.quotaRxMs = st.nowMs - 178000u;
-  st.rankRxMs = st.nowMs - 185000u;
-  st.mqttConnected = false;  // 同时覆盖日志呼吸与离线打盹 zzz
+  st.tel.nowMs = 2u * 3600u * 1000u + 4u * 60u * 1000u;
+  st.net.lastMqttRxMs = st.tel.nowMs - 12000u;
+  st.live.rxMs = st.tel.nowMs - 61000u;
+  st.quota.rxMs = st.tel.nowMs - 178000u;
+  st.rank.rxMs = st.tel.nowMs - 185000u;
+  st.net.mqttConnected = false;  // 同时覆盖日志呼吸与离线打盹 zzz
 
   nav.setPage(UiPage::DETAIL);
   pageDetailDraw(canvas, st, cfg);
 
-  const uint32_t baseMs = st.nowMs;
+  const uint32_t baseMs = st.tel.nowMs;
   const int totalSteps = 24;  // 2.4s @ 100ms (10fps)
   ScenarioRecorder rec("detail_pulse", "值班簿心跳页呼吸标记 + 离线打盹 zzz 漂浮", opts, totalSteps);
   rec.setBaselineFrame(canvas.getFramebuffer());
 
   for (int s = 0; s < totalSteps; s++) {
     const uint32_t dt = (uint32_t)(s + 1) * 100u;
-    st.nowMs = baseMs + dt;
+    st.tel.nowMs = baseMs + dt;
     const bool anim = pageDetailIsAnimating(st);
     std::vector<ui::Rect> rects;
     if (anim) {

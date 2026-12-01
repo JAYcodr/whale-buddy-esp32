@@ -15,8 +15,8 @@ namespace app {
 namespace {
 
 bool hasQuotaWorry(const NovaState& st) {
-  for (uint8_t i = 0; i < st.nCards && i < 3; i++) {
-    const QuotaCard& card = st.cards[i];
+  for (uint8_t i = 0; i < st.quota.nCards && i < 3; i++) {
+    const QuotaCard& card = st.quota.cards[i];
     if (strcmp(card.kind, "bal") == 0 && card.val < 15.0) return true;
     if (strcmp(card.kind, "win") == 0) {
       for (uint8_t b = 0; b < card.nBars && b < 2; b++) {
@@ -35,7 +35,7 @@ NvaAnimKey pickWorkInterlude(const NovaState& st, uint8_t& cursor, NvaAnimKey la
   uint8_t nOpts = 0;
   const bool clawd = (petKind == (uint8_t)PetKind::CLAWD) && pet::canSpeak(petKind);
 
-  if (todayTokens > lastWorkTokens || st.ctxPct >= 35) {
+  if (todayTokens > lastWorkTokens || st.live.ctxPct >= 35) {
     opts[nOpts++] = { NvaAnimKey::EAT_TOKEN, clawd ? "Token 栈要溢出啦!" : "补充 Token 能量~" };
   }
   opts[nOpts++] = { NvaAnimKey::STRETCH, clawd ? "18:00 到了吗? 活动下~" : "敲久了伸个懒腰~" };
@@ -48,10 +48,10 @@ NvaAnimKey pickWorkInterlude(const NovaState& st, uint8_t& cursor, NvaAnimKey la
     opts[nOpts++] = { NvaAnimKey::QUOTA, clawd ? "LGTM, 额度管够冲!" : "元气满满继续干!" };
   }
   opts[nOpts++] = { NvaAnimKey::CRAB_WALK, clawd ? "横着巡检一遍分支~" : "横着溜达一圈~" };
-  if (todayTokens >= 500000ULL && todayTokens <= lastWorkTokens && st.ctxPct < 35) {
+  if (todayTokens >= 500000ULL && todayTokens <= lastWorkTokens && st.live.ctxPct < 35) {
     opts[nOpts++] = { NvaAnimKey::EAT_TOKEN, clawd ? "炫一口 Token 继续编!" : "炫口 Token 继续!" };
   }
-  if (st.timeValid && aod::isNight(st.hour)) {
+  if (st.tel.timeValid && aod::isNight(st.tel.hour)) {
     opts[nOpts++] = { NvaAnimKey::YAWN, clawd ? "02:00 还在加班吗..." : "夜深了打个哈欠..." };
   }
   if (!pet::canSpeak(petKind)) {
@@ -77,18 +77,18 @@ bool ChoreoRunner::step(uint32_t nowMs, const NovaState& st, const NovaSettings&
                         uint8_t& rtcPoolCursor) {
   const int demoIdx = pageHomeDemoOverride();
   const uint64_t todayTokens =
-      (st.nTokenDays > 0) ? st.tokenDays[st.nTokenDays - 1].tokens : 0ULL;
+      (st.tokens.nDays > 0) ? st.tokens.days[st.tokens.nDays - 1].tokens : 0ULL;
   const bool drainHold = (!pwr.aodActive && pwr.retireRes.phase == aod::RetirePhase::DRAINING);
-  const bool idleResting = (!pwr.aodActive && !st.approvalActive && st.wait == 0 &&
-                            st.run == 0 && demoIdx < 0 &&
+  const bool idleResting = (!pwr.aodActive && !st.approval.active && st.live.wait == 0 &&
+                            st.live.run == 0 && demoIdx < 0 &&
                             !clickAnimActive && !oneShotActive &&
                             (pwr.retireRes.phase == aod::RetirePhase::YAWN ||
                              pwr.retireRes.phase == aod::RetirePhase::SLEEPING));
-  if (st.run == 0) {
+  if (st.live.run == 0) {
     lastWorkSwitchMs = 0;
     toolFreshUntilMs = 0;
     lastSeenTool[0] = '\0';
-    lastWorkStateGen = st.stateGen;
+    lastWorkStateGen = st.live.gen;
     workInterludeActive = false;
     nextInterludeMs = 0;
   } else {
@@ -96,16 +96,16 @@ bool ChoreoRunner::step(uint32_t nowMs, const NovaState& st, const NovaSettings&
       nextInterludeMs = nowMs + 35000u;
       lastWorkTokenTotal = todayTokens;
     }
-    if (st.stateGen != lastWorkStateGen || strcmp(st.lastTool, lastSeenTool) != 0) {
-      lastWorkStateGen = st.stateGen;
-      snprintf(lastSeenTool, sizeof(lastSeenTool), "%s", st.lastTool);
+    if (st.live.gen != lastWorkStateGen || strcmp(st.live.lastTool, lastSeenTool) != 0) {
+      lastWorkStateGen = st.live.gen;
+      snprintf(lastSeenTool, sizeof(lastSeenTool), "%s", st.live.lastTool);
       const bool wrappingResult =
-          (strncmp(st.msg, "整理 ", 7) == 0 || strcmp(st.msg, "思考中...") == 0);
+          (strncmp(st.live.msg, "整理 ", 7) == 0 || strcmp(st.live.msg, "思考中...") == 0);
       if (wrappingResult) toolFreshUntilMs = nowMs + 2500u;
-      else if (st.lastTool[0]) toolFreshUntilMs = nowMs + 12000u;
+      else if (st.live.lastTool[0]) toolFreshUntilMs = nowMs + 12000u;
       else toolFreshUntilMs = 0;
     }
-    if (!pwr.aodActive && !st.approvalActive && st.wait == 0 && demoIdx < 0 &&
+    if (!pwr.aodActive && !st.approval.active && st.live.wait == 0 && demoIdx < 0 &&
         !clickAnimActive && !oneShotActive && !drainHold) {
       if (workInterludeActive) {
         const bool cycleDone = (nvaActiveState() == workInterludeKey &&
@@ -126,7 +126,7 @@ bool ChoreoRunner::step(uint32_t nowMs, const NovaState& st, const NovaSettings&
         workInterludeEndMs = nowMs + 10500u;
         if (bubbleTxt) pageHomeShowBubble(bubbleTxt, 4000u, nowMs);
       }
-    } else if (pwr.aodActive || st.approvalActive || st.wait > 0 || clickAnimActive || oneShotActive) {
+    } else if (pwr.aodActive || st.approval.active || st.live.wait > 0 || clickAnimActive || oneShotActive) {
       workInterludeActive = false;
     }
   }
@@ -134,7 +134,7 @@ bool ChoreoRunner::step(uint32_t nowMs, const NovaState& st, const NovaSettings&
   uint8_t contMove = 0;
   if (demoIdx == (int)NvaAnimKey::CRAB_WALK) contMove = 1;
   else if (demoIdx == (int)NvaAnimKey::HAPPY_RUN) contMove = 2;
-  else if (st.run > 0 && workInterludeActive) {
+  else if (st.live.run > 0 && workInterludeActive) {
     if (workInterludeKey == NvaAnimKey::CRAB_WALK) contMove = 1;
     else if (workInterludeKey == NvaAnimKey::HAPPY_RUN) contMove = 2;
   }
@@ -145,7 +145,7 @@ bool ChoreoRunner::step(uint32_t nowMs, const NovaState& st, const NovaSettings&
   }
   const int choreoAnim = pageHomeChoreoAnim();
 
-  if (!pwr.aodActive && !st.approvalActive && st.wait == 0 &&
+  if (!pwr.aodActive && !st.approval.active && st.live.wait == 0 &&
       !(demoIdx >= 0 && demoIdx < (int)NvaAnimKey::COUNT)) {
     if (clickAnimActive &&
         ((nvaActiveState() == clickAnimKey && nvaIsEnded()) ||
@@ -157,8 +157,8 @@ bool ChoreoRunner::step(uint32_t nowMs, const NovaState& st, const NovaSettings&
          (int32_t)(nowMs - oneShotSafetyEndMs) >= 0)) {
       oneShotActive = false;
     }
-    if (!clickAnimActive && !oneShotActive && st.run > 0 && !workInterludeActive) {
-      const char* activeTool = ((int32_t)(toolFreshUntilMs - nowMs) > 0) ? st.lastTool : "";
+    if (!clickAnimActive && !oneShotActive && st.live.run > 0 && !workInterludeActive) {
+      const char* activeTool = ((int32_t)(toolFreshUntilMs - nowMs) > 0) ? st.live.lastTool : "";
       const NvaAnimKey wantWork = pageHomeWorkAnimForTool(activeTool);
       if (lastWorkSwitchMs == 0 || wantWork == heldWorkKey ||
           (heldWorkKey == NvaAnimKey::THINKING && wantWork != NvaAnimKey::THINKING) ||
@@ -173,9 +173,9 @@ bool ChoreoRunner::step(uint32_t nowMs, const NovaState& st, const NovaSettings&
 
   anim_arbiter::ArbiterInput ai{};
   ai.aodActive           = pwr.aodActive;
-  ai.approvalActive      = st.approvalActive;
-  ai.waitCount           = st.wait;
-  ai.runCount            = st.run;
+  ai.approvalActive      = st.approval.active;
+  ai.waitCount           = st.live.wait;
+  ai.runCount            = st.live.run;
   ai.demoIdx             = demoIdx;
   ai.clickAnimActive     = clickAnimActive;
   ai.clickAnimKey        = clickAnimKey;
@@ -220,7 +220,7 @@ bool ChoreoRunner::step(uint32_t nowMs, const NovaState& st, const NovaSettings&
             (lastWakeTokenTotal > 0 && todayTokens > lastWakeTokenTotal)) {
           pool[nPool++] = NvaAnimKey::EAT_TOKEN;
         }
-        if (st.sess > 0) {
+        if (st.live.sess > 0) {
           pool[nPool++] = NvaAnimKey::THINKING;
         }
         bgPoolCursor = (uint8_t)((bgPoolCursor + 1) % nPool);
@@ -246,7 +246,7 @@ bool ChoreoRunner::step(uint32_t nowMs, const NovaState& st, const NovaSettings&
 
   const bool aodAnimate =
       pwr.aodActive && nvaAvailable() &&
-      (usbPresent || st.battPct > 20u || (uint32_t)(nowMs - pwr.aodEnterMs) < 900u);
+      (usbPresent || st.tel.battPct > 20u || (uint32_t)(nowMs - pwr.aodEnterMs) < 900u);
   if (!pwr.screenOff && (!pwr.aodActive || aodAnimate)) {
     nvaTick(nowMs);
   }

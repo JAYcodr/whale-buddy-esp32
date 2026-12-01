@@ -41,7 +41,7 @@ void drawTideKvRow(NovaCanvas& c, int16_t baseY, const char* k, const char* v,
 }
 
 void drawDetailTide(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg) {
-  const bool off = (!st.wifiConnected || !st.mqttConnected);
+  const bool off = (!st.net.wifiConnected || !st.net.mqttConnected);
   const uint16_t bg  = off ? ui::tide::BG_CRIMSON : ui::tide::BG_COBALT;
   const uint16_t dim = ui::tide::dimOn(bg);
   const uint16_t ln  = ui::tide::lineOn(bg);
@@ -58,15 +58,15 @@ void drawDetailTide(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg)
     ui::drawTextCenteredInRect(c, ui::fontNum24(), offBox, "OFF", bg, ui::tide::WHITE);
   } else {
     char big[16];
-    snprintf(big, sizeof(big), "%u", (unsigned)st.battPct);
+    snprintf(big, sizeof(big), "%u", (unsigned)st.tel.battPct);
     ui::drawText(c, ui::fontNum92(), UI_SAFE_L, 126, big, ui::tide::WHITE, bg);
     ui::TextMetrics bm = ui::measureText(c, ui::fontNum92(), big);
     ui::drawText(c, ui::fontNum24(), (int16_t)(UI_SAFE_L + bm.w + 3), 124, "%", dim, bg);
   }
 
   char subL[40];
-  if (off) snprintf(subL, sizeof(subL), "电池 %u%% · %.2fV", (unsigned)st.battPct, st.battMv / 1000.0f);
-  else     snprintf(subL, sizeof(subL), "%.2fV · %umA", st.battMv / 1000.0f, (unsigned)st.chgMa);
+  if (off) snprintf(subL, sizeof(subL), "电池 %u%% · %.2fV", (unsigned)st.tel.battPct, st.tel.battMv / 1000.0f);
+  else     snprintf(subL, sizeof(subL), "%.2fV · %umA", st.tel.battMv / 1000.0f, (unsigned)st.tel.chgMa);
   ui::drawText(c, ui::fontCjk14(), UI_SAFE_L, 145, subL, dim, bg);
 
   // 中间 1px 自适应竖线隔开右列
@@ -76,14 +76,14 @@ void drawDetailTide(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg)
   const int16_t colR = (int16_t)(splitX + 14);
   ui::drawText(c, ui::fontAscii14(), colR, 53, "RENDER", dim, bg);
   char fpsBuf[16];
-  snprintf(fpsBuf, sizeof(fpsBuf), "%.0f", st.fps);
+  snprintf(fpsBuf, sizeof(fpsBuf), "%.0f", st.tel.fps);
   ui::drawText(c, ui::fontNum46(), colR, 114, fpsBuf, ui::tide::WHITE, bg);
   {
     ui::TextMetrics fm = ui::measureText(c, ui::fontNum46(), fpsBuf);
     ui::drawText(c, ui::fontCjk14(), (int16_t)(colR + fm.w + 4), 114, "fps", dim, bg);
   }
   char subR[40];
-  snprintf(subR, sizeof(subR), "%.1fms · %uMHz", st.pushUs / 1000.0f, (unsigned)st.cpuMhz);
+  snprintf(subR, sizeof(subR), "%.1fms · %uMHz", st.tel.pushUs / 1000.0f, (unsigned)st.tel.cpuMhz);
   ui::drawText(c, ui::fontCjk14(), colR, 144, subR, dim, bg);
 
   c.fillRect(0, (int16_t)(TIDE_HEAD_BOT - 2), UI_W, 2, ui::tide::WHITE);
@@ -92,13 +92,13 @@ void drawDetailTide(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg)
   int16_t y = (int16_t)(TIDE_LIST_TOP + 16);
 
   char devBuf[48];
-  snprintf(devBuf, sizeof(devBuf), "Nova-%s v%s", st.deviceId, st.fwVer);
+  snprintf(devBuf, sizeof(devBuf), "Nova-%s v%s", st.net.deviceId, st.net.fwVer);
   drawTideKvRow(c, y, "设备标识", devBuf, ui::tide::WHITE, bg, true);
   y = (int16_t)(y + TIDE_ROW_H);
 
   char wifiBuf[48];
-  if (st.wifiConnected) snprintf(wifiBuf, sizeof(wifiBuf), "%s (%ddBm)", st.ip, (int)st.rssi);
-  else if (st.wifiApMode) snprintf(wifiBuf, sizeof(wifiBuf), "AP 配网模式");
+  if (st.net.wifiConnected) snprintf(wifiBuf, sizeof(wifiBuf), "%s (%ddBm)", st.net.ip, (int)st.net.rssi);
+  else if (st.net.wifiApMode) snprintf(wifiBuf, sizeof(wifiBuf), "AP 配网模式");
   else snprintf(wifiBuf, sizeof(wifiBuf), "未连接");
   drawTideKvRow(c, y, "WiFi 网络", wifiBuf, ui::tide::WHITE, bg, true);
   y = (int16_t)(y + TIDE_ROW_H);
@@ -106,8 +106,8 @@ void drawDetailTide(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg)
   // MQTT 行：值右侧带纯白反色状态章
   {
     ui::drawText(c, ui::fontCjk14(), UI_SAFE_L, y, "MQTT 服务", dim, bg);
-    const char* stamp = st.mqttConnected ? "在线" : "断开";
-    const uint16_t stampCol = st.mqttConnected ? ui::tide::BG_COBALT : ui::tide::BG_CRIMSON;
+    const char* stamp = st.net.mqttConnected ? "在线" : "断开";
+    const uint16_t stampCol = st.net.mqttConnected ? ui::tide::BG_COBALT : ui::tide::BG_CRIMSON;
     ui::TextMetrics sm = ui::measureText(c, ui::fontCjk14(), stamp);
     const int16_t sw = (int16_t)(sm.w + 16);
     const int16_t sx = (int16_t)(UI_SAFE_R - sw);
@@ -124,7 +124,7 @@ void drawDetailTide(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg)
   }
   y = (int16_t)(y + TIDE_ROW_H);
 
-  drawTideKvRow(c, y, "当前模型", st.activeModel[0] ? st.activeModel : "待同步",
+  drawTideKvRow(c, y, "当前模型", st.live.activeModel[0] ? st.live.activeModel : "待同步",
                 ui::tide::WHITE, bg, true);
   y = (int16_t)(y + TIDE_ROW_H);
 
@@ -153,7 +153,7 @@ struct DtEvent {
   uint8_t     sym;    // 0 = 圆点，1 = 星
 };
 
-bool dtOnline(const NovaState& st) { return st.wifiConnected && st.mqttConnected; }
+bool dtOnline(const NovaState& st) { return st.net.wifiConnected && st.net.mqttConnected; }
 
 int dtEvents(const NovaState& st, DtEvent* out, int cap) {
   int n = 0;
@@ -169,34 +169,34 @@ int dtEvents(const NovaState& st, DtEvent* out, int cap) {
     }                                                                    \
   } while (0)
 
-  if (st.lastMqttRxMs > 0 && st.nowMs >= st.lastMqttRxMs) {
-    const uint32_t age = st.nowMs - st.lastMqttRxMs;
+  if (st.net.lastMqttRxMs > 0 && st.tel.nowMs >= st.net.lastMqttRxMs) {
+    const uint32_t age = st.tel.nowMs - st.net.lastMqttRxMs;
     char buf[12];
     snprintf(buf, sizeof(buf), "%us", (unsigned)(age / 1000u));
     DT_PUSH(age, "MQTT 心跳", buf, age > 45000u ? 2 : 0, 1);
   }
-  if (st.stateRxMs > 0 && st.nowMs >= st.stateRxMs) {
+  if (st.live.rxMs > 0 && st.tel.nowMs >= st.live.rxMs) {
     char buf[12];
-    snprintf(buf, sizeof(buf), "#%u", (unsigned)st.stateGen);
-    DT_PUSH(st.nowMs - st.stateRxMs, "状态推送", buf, 0, 0);
+    snprintf(buf, sizeof(buf), "#%u", (unsigned)st.live.gen);
+    DT_PUSH(st.tel.nowMs - st.live.rxMs, "状态推送", buf, 0, 0);
   }
-  if (st.quotaRxMs > 0 && st.nowMs >= st.quotaRxMs) {
+  if (st.quota.rxMs > 0 && st.tel.nowMs >= st.quota.rxMs) {
     char buf[12];
-    snprintf(buf, sizeof(buf), "#%u", (unsigned)st.quotaGen);
-    DT_PUSH(st.nowMs - st.quotaRxMs, "额度同步", buf, 0, 0);
+    snprintf(buf, sizeof(buf), "#%u", (unsigned)st.quota.gen);
+    DT_PUSH(st.tel.nowMs - st.quota.rxMs, "额度同步", buf, 0, 0);
   }
-  if (st.rankRxMs > 0 && st.nowMs >= st.rankRxMs) {
+  if (st.rank.rxMs > 0 && st.tel.nowMs >= st.rank.rxMs) {
     char buf[12];
-    snprintf(buf, sizeof(buf), "#%u", (unsigned)st.rankGen);
-    DT_PUSH(st.nowMs - st.rankRxMs, "榜单同步", buf, 0, 0);
+    snprintf(buf, sizeof(buf), "#%u", (unsigned)st.rank.gen);
+    DT_PUSH(st.tel.nowMs - st.rank.rxMs, "榜单同步", buf, 0, 0);
   }
-  if (st.recSavedCount > 0) {
+  if (st.rec.savedCount > 0) {
     char buf[12];
-    snprintf(buf, sizeof(buf), "#%u", (unsigned)st.recSavedCount);
-    DT_PUSH(st.nowMs > st.lastSayRxMs ? st.nowMs - st.lastSayRxMs : 0u, "语音上传", buf, 0, 0);
+    snprintf(buf, sizeof(buf), "#%u", (unsigned)st.rec.savedCount);
+    DT_PUSH(st.tel.nowMs > st.chat.lastSayRxMs ? st.tel.nowMs - st.chat.lastSayRxMs : 0u, "语音上传", buf, 0, 0);
   }
-  if (st.turnError) DT_PUSH(0u, "本轮异常", "ERR", 2, 1);
-  if (st.aodActive) DT_PUSH(0u, "AOD 显示", "", 1, 0);
+  if (st.live.turnError) DT_PUSH(0u, "本轮异常", "ERR", 2, 1);
+  if (st.tel.aodActive) DT_PUSH(0u, "AOD 显示", "", 1, 0);
 #undef DT_PUSH
 
   // 新的在上面（稿子同一顺序）。插入排序：条数少，别引 std::sort。
@@ -219,7 +219,7 @@ void dtEventClock(const NovaState& st, uint32_t ageMs, char* out, size_t cap) {
     snprintf(out, cap, "--");
     return;
   }
-  const int32_t nowMin = (int32_t)st.hour * 60 + (int32_t)st.minute;
+  const int32_t nowMin = (int32_t)st.tel.hour * 60 + (int32_t)st.tel.minute;
   int32_t at = nowMin - (int32_t)ageMin;
   if (at < 0) at += 1440;
   snprintf(out, cap, "%02d:%02d", (int)(at / 60), (int)(at % 60));
@@ -274,17 +274,17 @@ void dtDrawDormantClawd(NovaCanvas& c, int16_t cx, int16_t footY, uint8_t level,
 
 void drawDetailClaude(NovaCanvas& c, const NovaState& st) {
   const cl::Palette& T = cl::T();
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   const bool on = dtOnline(st);
-  const uint8_t level = dtLevel(st.nowMs, on);
+  const uint8_t level = dtLevel(st.tel.nowMs, on);
   s_dtLevel = level;
 
   c.fillRect(0, 0, UI_W, UI_H, T.bg);
   cl::topBar(c, st);
 
   char noteBuf[12];
-  if (on) snprintf(noteBuf, sizeof(noteBuf), "%.0f fps", (double)st.fps);
+  if (on) snprintf(noteBuf, sizeof(noteBuf), "%.0f fps", (double)st.tel.fps);
   else snprintf(noteBuf, sizeof(noteBuf), "离线");
   cl::eyebrow(c, "BEAT", "设备心跳", noteBuf, on ? T.accent : T.warn, !on, ui::fontCjk14(), ox,
               oy, on ? T.muted : T.warn);
@@ -298,7 +298,7 @@ void drawDetailClaude(NovaCanvas& c, const NovaState& st) {
   // ── 三栏遥测（左对齐 / 中栏 / 右对齐）──
   ui::drawText(c, ui::fontAscii14(), x0, (int16_t)(cl::dtLabelBase + oy), "FPS", T.muted, T.bg);
   char fpsBuf[12];
-  snprintf(fpsBuf, sizeof(fpsBuf), "%02u", (unsigned)(st.fps + 0.5f));
+  snprintf(fpsBuf, sizeof(fpsBuf), "%02u", (unsigned)(st.tel.fps + 0.5f));
   ui::drawText(c, ui::fontNum24(), (int16_t)(x0 - 1), (int16_t)(cl::dtValBase + oy), fpsBuf,
                valCol, T.bg);
 
@@ -306,7 +306,7 @@ void drawDetailClaude(NovaCanvas& c, const NovaState& st) {
   ui::drawText(c, ui::fontAscii14(), midX, (int16_t)(cl::dtLabelBase + oy), "PUSH", T.muted,
                T.bg);
   char pushBuf[12];
-  snprintf(pushBuf, sizeof(pushBuf), "%.1f", (double)st.pushUs / 1000.0);
+  snprintf(pushBuf, sizeof(pushBuf), "%.1f", (double)st.tel.pushUs / 1000.0);
   ui::drawText(c, ui::fontNum24(), (int16_t)(midX - 1), (int16_t)(cl::dtValBase + oy), pushBuf,
                valCol, T.bg);
   ui::drawText(c, ui::fontCjk14(),
@@ -317,7 +317,7 @@ void drawDetailClaude(NovaCanvas& c, const NovaState& st) {
   const int16_t mhzW = (int16_t)ui::textAdvance(c, ui::fontAscii14(), "MHz");
   cl::textRight(c, ui::fontAscii14(), x1, (int16_t)(cl::dtValBase - 2 + oy), "MHz", T.muted, T.bg);
   char cpuBuf[12];
-  snprintf(cpuBuf, sizeof(cpuBuf), "%u", (unsigned)st.cpuMhz);
+  snprintf(cpuBuf, sizeof(cpuBuf), "%u", (unsigned)st.tel.cpuMhz);
   cl::textRight(c, ui::fontNum24(), (int16_t)(x1 - mhzW - 3), (int16_t)(cl::dtValBase + oy),
                 cpuBuf, valCol, T.bg);
 
@@ -377,25 +377,25 @@ void drawDetailClaude(NovaCanvas& c, const NovaState& st) {
   if (!on) dtDrawDormantClawd(c, cl::dtClawdCX, cl::dtClawdY, level, ox, oy);
 
   char ipBuf[32];
-  if (on) snprintf(ipBuf, sizeof(ipBuf), "%s", st.ip[0] ? st.ip : "--");
+  if (on) snprintf(ipBuf, sizeof(ipBuf), "%s", st.net.ip[0] ? st.net.ip : "--");
   else snprintf(ipBuf, sizeof(ipBuf), "未连接 · 重试中");
   ui::drawText(c, ui::fontCjk14(), x0, (int16_t)(cl::dtNetBase + oy), ipBuf,
                on ? T.dim : T.warn, T.bg);
   char rssiBuf[12];
-  if (on) snprintf(rssiBuf, sizeof(rssiBuf), "%ddBm", (int)st.rssi);
+  if (on) snprintf(rssiBuf, sizeof(rssiBuf), "%ddBm", (int)st.net.rssi);
   else snprintf(rssiBuf, sizeof(rssiBuf), "--");
   cl::textRight(c, ui::fontAscii14(), x1, (int16_t)(cl::dtNetBase + oy), rssiBuf,
                 on ? T.muted : T.warn, T.bg);
 
   char memBuf[40];
   char heapBuf[12], psramBuf[12];
-  dtFmtBytes(st.freeHeap, heapBuf, sizeof(heapBuf));
-  dtFmtBytes(st.freePsram, psramBuf, sizeof(psramBuf));
+  dtFmtBytes(st.tel.freeHeap, heapBuf, sizeof(heapBuf));
+  dtFmtBytes(st.tel.freePsram, psramBuf, sizeof(psramBuf));
   snprintf(memBuf, sizeof(memBuf), "堆 %s · PSRAM %s", heapBuf, psramBuf);
   ui::drawText(c, ui::fontCjk14(), x0, (int16_t)(cl::dtMemBase + oy), memBuf, T.muted, T.bg);
   char upBuf[24];
   char upText[32];
-  dtFmtUptime(st.nowMs, upBuf, sizeof(upBuf));
+  dtFmtUptime(st.tel.nowMs, upBuf, sizeof(upBuf));
   snprintf(upText, sizeof(upText), "开机 %s", upBuf);
   cl::textRight(c, ui::fontCjk14(), x1, (int16_t)(cl::dtMemBase + oy), upText, T.muted, T.bg);
 
@@ -429,18 +429,18 @@ bool pageDetailIsAnimating(const NovaState& st) {
       snprintf(s_dtSig[i], sizeof(s_dtSig[i]), "%s", sig[i]);
     }
     char upBuf[24], upText[32];
-    dtFmtUptime(st.nowMs, upBuf, sizeof(upBuf));
+    dtFmtUptime(st.tel.nowMs, upBuf, sizeof(upBuf));
     snprintf(upText, sizeof(upText), "开机 %s", upBuf);
     snprintf(s_dtFootSig, sizeof(s_dtFootSig), "%s", upText);
   }
-  return dtLevel(st.nowMs, dtOnline(st)) != s_dtLevel;
+  return dtLevel(st.tel.nowMs, dtOnline(st)) != s_dtLevel;
 }
 
 int pageDetailDamage(const NovaState& st, ui::Rect* out, int maxRects) {
   if (!ui::isClaudeTheme() || !out || maxRects <= 0) return 0;
   const bool on = dtOnline(st);
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   int n = 0;
 
   // ① 事件行的「时刻 + 右值」每秒都在变（12s → 13s，跨分钟还会换时刻）。
@@ -474,7 +474,7 @@ int pageDetailDamage(const NovaState& st, ui::Rect* out, int maxRects) {
   // ② 底部「开机 h mm」跨分钟会变（一分钟一次），别让旧时长留在屏上。
   {
     char upBuf[24], upText[32];
-    dtFmtUptime(st.nowMs, upBuf, sizeof(upBuf));
+    dtFmtUptime(st.tel.nowMs, upBuf, sizeof(upBuf));
     snprintf(upText, sizeof(upText), "开机 %s", upBuf);
     if (strcmp(upText, s_dtFootSig) != 0 && n < maxRects) {
       snprintf(s_dtFootSig, sizeof(s_dtFootSig), "%s", upText);
@@ -483,7 +483,7 @@ int pageDetailDamage(const NovaState& st, ui::Rect* out, int maxRects) {
   }
 
   // ③ 呼吸标记：这次跨了档才推。
-  const uint8_t level = dtLevel(st.nowMs, on);
+  const uint8_t level = dtLevel(st.tel.nowMs, on);
   if (level != s_dtDmgLevel && n < maxRects) {
     s_dtDmgLevel = level;
     if (on) {
@@ -517,39 +517,39 @@ void pageDetailDraw(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg)
   ui::drawText(c, ui::fontCjk16(), 36, 93, "设备与连接", ui::COL_ACCENT, ui::COL_CARD);
 
   char devBuf[48];
-  snprintf(devBuf, sizeof(devBuf), "Nova-%s v%s", st.deviceId, st.fwVer);
+  snprintf(devBuf, sizeof(devBuf), "Nova-%s v%s", st.net.deviceId, st.net.fwVer);
   drawKvRow(c, 20, 123, 328, "设备标识", devBuf, ui::COL_TEXT, true);
 
   char wifiBuf[48];
-  if (st.wifiConnected) snprintf(wifiBuf, sizeof(wifiBuf), "%s (%ddBm)", st.ip, (int)st.rssi);
-  else if (st.wifiApMode) snprintf(wifiBuf, sizeof(wifiBuf), "AP 配网模式");
+  if (st.net.wifiConnected) snprintf(wifiBuf, sizeof(wifiBuf), "%s (%ddBm)", st.net.ip, (int)st.net.rssi);
+  else if (st.net.wifiApMode) snprintf(wifiBuf, sizeof(wifiBuf), "AP 配网模式");
   else snprintf(wifiBuf, sizeof(wifiBuf), "未连接");
-  drawKvRow(c, 20, 155, 328, "WiFi 网络", wifiBuf, st.wifiConnected ? ui::COL_MINT : ui::COL_AMBER, true);
+  drawKvRow(c, 20, 155, 328, "WiFi 网络", wifiBuf, st.net.wifiConnected ? ui::COL_MINT : ui::COL_AMBER, true);
 
   char mqttBuf[64];
   snprintf(mqttBuf, sizeof(mqttBuf), "%s:%u %s",
-           cfg.brokerHost, (unsigned)cfg.brokerPort, st.mqttConnected ? "在线" : "断开");
-  drawKvRow(c, 20, 187, 328, "MQTT 服务", mqttBuf, st.mqttConnected ? ui::COL_MINT : ui::COL_RED, false);
+           cfg.brokerHost, (unsigned)cfg.brokerPort, st.net.mqttConnected ? "在线" : "断开");
+  drawKvRow(c, 20, 187, 328, "MQTT 服务", mqttBuf, st.net.mqttConnected ? ui::COL_MINT : ui::COL_RED, false);
 
   // Card 2: Runtime & Telemetry
   ui::drawCard(c, 20, 212, 328, 136, ui::COL_CARD, ui::COL_BORDER, 18);
   ui::drawText(c, ui::fontCjk16(), 36, 239, "运行与遥测", ui::COL_MINT, ui::COL_CARD);
 
-  drawKvRow(c, 20, 269, 328, "当前模型", st.activeModel[0] ? st.activeModel : "待同步", ui::COL_TEXT, true);
+  drawKvRow(c, 20, 269, 328, "当前模型", st.live.activeModel[0] ? st.live.activeModel : "待同步", ui::COL_TEXT, true);
 
   char pwrBuf[64];
-  const BattStage bs = (BattStage)st.battStage;
+  const BattStage bs = (BattStage)st.tel.battStage;
   const char* pwrLabel = "电池";
   char chgLabel[24];
   switch (bs) {
     case BattStage::PRE:      pwrLabel = "预充中"; break;
-    case BattStage::CC:       snprintf(chgLabel, sizeof(chgLabel), "充电%umA", (unsigned)st.chgMa); pwrLabel = chgLabel; break;
+    case BattStage::CC:       snprintf(chgLabel, sizeof(chgLabel), "充电%umA", (unsigned)st.tel.chgMa); pwrLabel = chgLabel; break;
     case BattStage::CV:       pwrLabel = "恒压充电"; break;
     case BattStage::DONE:     pwrLabel = "已充满"; break;
     case BattStage::LIMITED: {
-      const bool capPause = !st.chargeTempCapped &&
+      const bool capPause = !st.tel.chargeTempCapped &&
                             (cfg.chargeLimitPct < 100) &&
-                            (st.battPct + 1 >= cfg.chargeLimitPct);
+                            (st.tel.battPct + 1 >= cfg.chargeLimitPct);
       pwrLabel = capPause ? "保养停充" : "高温停充";
       break;
     }
@@ -558,24 +558,24 @@ void pageDetailDraw(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg)
     default:                  pwrLabel = "未接电池"; break;
   }
   snprintf(pwrBuf, sizeof(pwrBuf), "%u%% · %.2fV · %s",
-           (unsigned)st.battPct, st.battMv / 1000.0f, pwrLabel);
+           (unsigned)st.tel.battPct, st.tel.battMv / 1000.0f, pwrLabel);
   drawKvRow(c, 20, 301, 328, "电源状态", pwrBuf, ui::COL_TEXT, true);
 
   // 静帧不报 0fps：活跃时报实测帧率 + 单帧 push 耗时，静帧时报静了多久。
   char perfBuf[64];
-  const uint32_t idleMs = (st.nowMs > st.lastDrawMs) ? (st.nowMs - st.lastDrawMs) : 0;
-  if (st.aodActive) {
+  const uint32_t idleMs = (st.tel.nowMs > st.tel.lastDrawMs) ? (st.tel.nowMs - st.tel.lastDrawMs) : 0;
+  if (st.tel.aodActive) {
     snprintf(perfBuf, sizeof(perfBuf), "AOD · 亮%u%% · %uMHz",
-             (unsigned)st.effBright, (unsigned)st.cpuMhz);
-  } else if (st.fps > 0.5f) {
+             (unsigned)st.tel.effBright, (unsigned)st.tel.cpuMhz);
+  } else if (st.tel.fps > 0.5f) {
     snprintf(perfBuf, sizeof(perfBuf), "%.0ffps · %.1fms · %uMHz",
-             st.fps, st.pushUs / 1000.0f, (unsigned)st.cpuMhz);
+             st.tel.fps, st.tel.pushUs / 1000.0f, (unsigned)st.tel.cpuMhz);
   } else if (idleMs >= 3000u) {
     snprintf(perfBuf, sizeof(perfBuf), "静帧 %lus · 亮%u%%",
-             (unsigned long)(idleMs / 1000u), (unsigned)st.effBright);
+             (unsigned long)(idleMs / 1000u), (unsigned)st.tel.effBright);
   } else {
     snprintf(perfBuf, sizeof(perfBuf), "就绪 · 亮%u%% · %uMHz",
-             (unsigned)st.effBright, (unsigned)st.cpuMhz);
+             (unsigned)st.tel.effBright, (unsigned)st.tel.cpuMhz);
   }
   drawKvRow(c, 20, 333, 328, "系统性能", perfBuf, ui::COL_DIM, false);
 
@@ -596,8 +596,8 @@ UiAction pageDetailTap(int16_t x, int16_t y) {
 bool pageDetailHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSettings&, ui::Rect* out) {
   if (!out) return false;
   if (ui::isClaudeTheme()) {
-    const int16_t ox = ui::burnOffsetX(st.burnInStep);
-    const int16_t oy = ui::burnOffsetY(st.burnInStep);
+    const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+    const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
     const ui::Rect r{ (int16_t)(cl::X0 + ox), (int16_t)(cl::dtRuleB - 38 + oy), 108, 30 };
     if (r.contains(x, y)) {
       *out = r;

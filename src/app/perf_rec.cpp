@@ -75,11 +75,11 @@ bool appendLine(const char* line, int n) {
 
 void makeFileName(const NovaState& st, uint32_t nowMs) {
   const char* mode = (s.mode == Mode::AUTO) ? "auto" : "live";
-  const char* src  = st.usbPresent ? "usb" : "bat";
+  const char* src  = st.tel.usbPresent ? "usb" : "bat";
   char stamp[24];
-  if (st.timeValid) {
-    snprintf(stamp, sizeof(stamp), "%02u%02u-%02u%02u%02u", (unsigned)st.month,
-             (unsigned)st.day, (unsigned)st.hour, (unsigned)st.minute, (unsigned)st.second);
+  if (st.tel.timeValid) {
+    snprintf(stamp, sizeof(stamp), "%02u%02u-%02u%02u%02u", (unsigned)st.tel.month,
+             (unsigned)st.tel.day, (unsigned)st.tel.hour, (unsigned)st.tel.minute, (unsigned)st.tel.second);
   } else {
     snprintf(stamp, sizeof(stamp), "boot-%lu", (unsigned long)(nowMs / 1000u));
   }
@@ -94,7 +94,7 @@ void writeHeader(const NovaSettings& snap, const NovaState& st, uint32_t nowMs) 
       "\"usb\":%u,\"bat\":%u,\"mv\":%u,\"t0\":%lu,\"snap\":{\"theme\":%u,\"cl\":%u,\"pwr\":%u,"
       "\"aod\":%u,\"sleep\":%u,\"pet\":%u}}}\n",
       NOVA_FW_VER, (s.mode == Mode::AUTO) ? "auto" : "live", s.planName, (unsigned)s.nSteps,
-      (unsigned)s.cellMs, st.usbPresent ? 1u : 0u, (unsigned)st.battPct, (unsigned)st.battMv,
+      (unsigned)s.cellMs, st.tel.usbPresent ? 1u : 0u, (unsigned)st.tel.battPct, (unsigned)st.tel.battMv,
       (unsigned long)nowMs, (unsigned)snap.uiTheme, snap.claudeLight ? 1u : 0u,
       (unsigned)snap.powerProfile, (unsigned)snap.aodMode, (unsigned)snap.batSleepSec,
       (unsigned)snap.petKind);
@@ -107,10 +107,10 @@ void openWindow(uint32_t nowMs, const NovaState& st) {
   s.winStartUs  = s.lastUs;
   s.win.startUs = s.lastUs;
   s.touch0 = g_realTouchCount;
-  s.sg0 = st.stateGen;
-  s.qg0 = st.quotaGen;
-  s.tg0 = st.tokenGen;
-  s.cg0 = st.chatGen;
+  s.sg0 = st.live.gen;
+  s.qg0 = st.quota.gen;
+  s.tg0 = st.tokens.gen;
+  s.cg0 = st.chat.gen;
   s.phase = Phase::WINDOW;
 }
 
@@ -127,28 +127,28 @@ void closeWindow(uint32_t nowMs, UiNav& nav, const NovaState& st, const NovaSett
   m.page   = (uint8_t)nav.currentPage();
   m.tab    = tab;
   m.power  = (uint8_t)cfg.powerProfile;
-  m.usb    = st.usbPresent ? 1 : 0;
-  m.mhz    = clamp255(st.cpuMhz);
-  m.brt    = st.effBright;
-  m.aod    = st.aodActive ? 1 : 0;
-  m.lcd    = st.lcdOff ? 0 : 1;
-  m.ap     = st.approvalActive ? 1 : 0;
+  m.usb    = st.tel.usbPresent ? 1 : 0;
+  m.mhz    = clamp255(st.tel.cpuMhz);
+  m.brt    = st.tel.effBright;
+  m.aod    = st.tel.aodActive ? 1 : 0;
+  m.lcd    = st.tel.lcdOff ? 0 : 1;
+  m.ap     = st.approval.active ? 1 : 0;
   m.pet    = (uint8_t)cfg.petKind;
-  m.sg     = clamp255(st.stateGen - s.sg0);
-  m.qg     = clamp255(st.quotaGen - s.qg0);
-  m.tg     = clamp255(st.tokenGen - s.tg0);
-  m.cg     = clamp255(st.chatGen - s.cg0);
+  m.sg     = clamp255(st.live.gen - s.sg0);
+  m.qg     = clamp255(st.quota.gen - s.qg0);
+  m.tg     = clamp255(st.tokens.gen - s.tg0);
+  m.cg     = clamp255(st.chat.gen - s.cg0);
   m.tch    = (g_realTouchCount != s.touch0) ? 1 : 0;
-  m.bat    = st.battPct;
-  m.mv     = st.battMv;
-  m.uiPct  = st.uiBusyPct;
-  m.decPct = st.decBusyPct;
-  m.heap   = st.freeHeap;
-  m.psr    = st.freePsram;
+  m.bat    = st.tel.battPct;
+  m.mv     = st.tel.battMv;
+  m.uiPct  = st.tel.uiBusyPct;
+  m.decPct = st.tel.decBusyPct;
+  m.heap   = st.tel.freeHeap;
+  m.psr    = st.tel.freePsram;
   // 页面内容规模：空页渲染偏轻，分析时要能区分「这页没数据」和「这页画得快」
-  m.nc = (uint8_t)(st.nCards > 15 ? 15 : st.nCards);
-  m.nr = (uint8_t)(st.nRows > 15 ? 15 : st.nRows);
-  m.ns = (uint8_t)(st.sess > 15 ? 15 : st.sess);
+  m.nc = (uint8_t)(st.quota.nCards > 15 ? 15 : st.quota.nCards);
+  m.nr = (uint8_t)(st.rank.nRows > 15 ? 15 : st.rank.nRows);
+  m.ns = (uint8_t)(st.live.sess > 15 ? 15 : st.live.sess);
 
   if (s.mode == Mode::AUTO && s.cur < s.nSteps) {
     snprintf(m.label, sizeof(m.label), "%s", s.steps[s.cur].label);

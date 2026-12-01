@@ -88,18 +88,18 @@ void qrDraw(NovaCanvas& c, int16_t cx, int16_t cy, int16_t side) {
 
 // 主屏码头矩形：高度跟有没有会话名/工具名走，绘制与命中共用。
 ui::Rect dockRect(const NovaState& st) {
-  const bool hasDetail = (st.sessTitle[0] || st.lastTool[0]);
+  const bool hasDetail = (st.live.sessTitle[0] || st.live.lastTool[0]);
   const int16_t h = hasDetail ? 88 : 80;
-  return ui::Rect{ (int16_t)(20 + ui::burnOffsetX(st.burnInStep)),
-                   (int16_t)(428 - h + ui::burnOffsetY(st.burnInStep)),
+  return ui::Rect{ (int16_t)(20 + ui::burnOffsetX(st.tel.burnInStep)),
+                   (int16_t)(428 - h + ui::burnOffsetY(st.tel.burnInStep)),
                    328, h };
 }
 
 // AP 页按钮要跟防烧屏偏移一起动；绘制与命中判定共用这一个矩形，
 // 两边各算一次迟早会差一格。
 ui::Rect apCancelPortalRect(const NovaState& st) {
-  return ui::Rect{ (int16_t)(BTN_CANCEL_PORTAL.x + ui::burnOffsetX(st.burnInStep)),
-                   (int16_t)(BTN_CANCEL_PORTAL.y + ui::burnOffsetY(st.burnInStep)),
+  return ui::Rect{ (int16_t)(BTN_CANCEL_PORTAL.x + ui::burnOffsetX(st.tel.burnInStep)),
+                   (int16_t)(BTN_CANCEL_PORTAL.y + ui::burnOffsetY(st.tel.burnInStep)),
                    BTN_CANCEL_PORTAL.w, BTN_CANCEL_PORTAL.h };
 }
 
@@ -125,10 +125,10 @@ uint32_t choreoSignature(const NovaState& st) {
       h *= 16777619u;
     }
   };
-  mixBytes(&st.nChoreoSteps, 1);
-  mixBytes(st.choreoMood, strnlen(st.choreoMood, sizeof(st.choreoMood)));
-  for (uint8_t i = 0; i < st.nChoreoSteps && i < MAX_CHOREO_STEPS; i++) {
-    const ChoreoStep& s = st.choreoSteps[i];
+  mixBytes(&st.choreo.nSteps, 1);
+  mixBytes(st.choreo.mood, strnlen(st.choreo.mood, sizeof(st.choreo.mood)));
+  for (uint8_t i = 0; i < st.choreo.nSteps && i < MAX_CHOREO_STEPS; i++) {
+    const ChoreoStep& s = st.choreo.steps[i];
     mixBytes(&s.x, sizeof(s.x));
     mixBytes(&s.run, sizeof(s.run));
     mixBytes(&s.anim, sizeof(s.anim));
@@ -146,16 +146,16 @@ void updateRoam(const NovaState& st, const NovaSettings& cfg, uint32_t frame) {
 
   if (hs.pendingSquashTap) {
     hs.pendingSquashTap = false;
-    pageHomeTriggerSquash(st.nowMs);
+    pageHomeTriggerSquash(st.tel.nowMs);
   }
   if (hs.pendingBubbleMs > 0) {
-    hs.bubbleUntilMs = st.nowMs + hs.pendingBubbleMs;
+    hs.bubbleUntilMs = st.tel.nowMs + hs.pendingBubbleMs;
     hs.pendingBubbleMs = 0;
   }
 
-  uint32_t dtMs = (hs.prevRoamMs == 0 || st.nowMs <= hs.prevRoamMs) ? 33u : (st.nowMs - hs.prevRoamMs);
+  uint32_t dtMs = (hs.prevRoamMs == 0 || st.tel.nowMs <= hs.prevRoamMs) ? 33u : (st.tel.nowMs - hs.prevRoamMs);
   if (dtMs > 120u) dtMs = 120u;
-  hs.prevRoamMs = st.nowMs;
+  hs.prevRoamMs = st.tel.nowMs;
 
   // 睡眠/哈欠停步闸门只看端侧真实闲置（hs.idleResting）或手动 Demo 锁，
   // 绝不能反读 nvaActiveState() == SLEEP/YAWN，否则导演剧本演 sleep/yawn 时会触发自毁重进死循环。
@@ -172,7 +172,7 @@ void updateRoam(const NovaState& st, const NovaSettings& cfg, uint32_t frame) {
   if (adiff > 6.0f) hs.facingRight = (diff > 0.0f);
 
   if (adiff > 1.2f) {
-    if (hs.walkLeadUntilMs == 0 || (int32_t)(st.nowMs - hs.walkLeadUntilMs) >= 0) {
+    if (hs.walkLeadUntilMs == 0 || (int32_t)(st.tel.nowMs - hs.walkLeadUntilMs) >= 0) {
       float maxSpeedPxPerSec = hs.runSpeed ? 92.0f : 38.0f;
       if (adiff < 16.0f) {
         float factor = adiff / 16.0f;
@@ -196,8 +196,8 @@ void updateRoam(const NovaState& st, const NovaSettings& cfg, uint32_t frame) {
   if (hs.petX < (float)petMinX(cfg.petKind)) hs.petX = (float)petMinX(cfg.petKind);
   if (hs.petX > (float)petMaxX(cfg.petKind)) hs.petX = (float)petMaxX(cfg.petKind);
 
-  if (st.choreoGen != hs.seenChoreoGen) {
-    hs.seenChoreoGen = st.choreoGen;
+  if (st.choreo.gen != hs.seenChoreoGen) {
+    hs.seenChoreoGen = st.choreo.gen;
     const uint32_t sig = choreoSignature(st);
     if (sig != s_seenChoreoSig) {
       s_seenChoreoSig = sig;
@@ -205,7 +205,7 @@ void updateRoam(const NovaState& st, const NovaSettings& cfg, uint32_t frame) {
       hs.choreoArrived = false;
       hs.choreoStepInit = false;
       hs.choreoStepEnd = 0;
-    } else if (st.nChoreoSteps > 0 && s_choreoIdx >= st.nChoreoSteps) {
+    } else if (st.choreo.nSteps > 0 && s_choreoIdx >= st.choreo.nSteps) {
       s_choreoIdx = 0;
     }
   }
@@ -213,51 +213,51 @@ void updateRoam(const NovaState& st, const NovaSettings& cfg, uint32_t frame) {
   // Execute LLM choreography script when enabled and in autonomous idle/patrol mode.
   // 犯困/熟睡期间（YAWN / SLEEP / AOD）必须暂停剧本推步，
   // 否则下一步 step.x / step.say 会把熟睡中的诺瓦拉起来“梦游螃蟹步”并顶着 Zzz 弹元气台词。
-  if (cfg.choreoEnabled && st.nChoreoSteps > 0 && hs.demoAnim < 0 && st.run == 0 && st.wait == 0 &&
-      !st.approvalActive && !hs.userTargetLock && !resting) {
+  if (cfg.choreoEnabled && st.choreo.nSteps > 0 && hs.demoAnim < 0 && st.live.run == 0 && st.live.wait == 0 &&
+      !st.approval.active && !hs.userTargetLock && !resting) {
     if (!hs.choreoStepInit) {
       if (hs.drainHold) {
         hs.choreoAnim = -1;
         return;
       }
-      if (s_choreoIdx >= st.nChoreoSteps) s_choreoIdx = 0;
-      const ChoreoStep& step = st.choreoSteps[s_choreoIdx];
+      if (s_choreoIdx >= st.choreo.nSteps) s_choreoIdx = 0;
+      const ChoreoStep& step = st.choreo.steps[s_choreoIdx];
       const bool sleepyStep = (step.anim == (uint8_t)NvaAnimKey::SLEEP ||
                                step.anim == (uint8_t)NvaAnimKey::YAWN);
       hs.targetX = sleepyStep ? hs.petX : (float)step.x;
       float walkDist = fabsf(hs.targetX - hs.petX);
       hs.runSpeed = sleepyStep ? false : step.run;
       hs.choreoAnim = step.anim;
-      hs.walkLeadUntilMs = (walkDist > 6.0f) ? (st.nowMs + 220u) : 0;
+      hs.walkLeadUntilMs = (walkDist > 6.0f) ? (st.tel.nowMs + 220u) : 0;
       hs.choreoArrived = (walkDist <= 1.2f);
       uint32_t dur = step.durMs >= 10000u ? step.durMs : 10000u;
-      hs.choreoStepEnd = st.nowMs + dur;
+      hs.choreoStepEnd = st.tel.nowMs + dur;
       hs.choreoStartCycle = nvaLoopCycles();
       hs.choreoStepInit = true;
-      if (step.say[0]) setBubble(step.say, dur > 8500u ? 8500u : dur, st.nowMs);
+      if (step.say[0]) setBubble(step.say, dur > 8500u ? 8500u : dur, st.tel.nowMs);
       return;
     }
 
     float remWalk = fabsf(hs.targetX - hs.petX);
     if (!hs.choreoArrived && remWalk <= 1.2f) {
       hs.choreoArrived = true;
-      const ChoreoStep& cur = st.choreoSteps[s_choreoIdx];
+      const ChoreoStep& cur = st.choreo.steps[s_choreoIdx];
       uint32_t dur = cur.durMs >= 10000u ? cur.durMs : 10000u;
-      hs.choreoStepEnd = st.nowMs + dur;
+      hs.choreoStepEnd = st.tel.nowMs + dur;
       hs.choreoStartCycle = nvaLoopCycles();
     }
 
-    if (!hs.drainHold && hs.choreoArrived && (int32_t)(st.nowMs - hs.choreoStepEnd) >= 0) {
+    if (!hs.drainHold && hs.choreoArrived && (int32_t)(st.tel.nowMs - hs.choreoStepEnd) >= 0) {
       bool cycleComplete = (nvaLoopCycles() > hs.choreoStartCycle);
-      bool safetyExpired = ((int32_t)(st.nowMs - (hs.choreoStepEnd + 5000u)) >= 0);
+      bool safetyExpired = ((int32_t)(st.tel.nowMs - (hs.choreoStepEnd + 5000u)) >= 0);
       if (cycleComplete || safetyExpired) {
-        s_choreoIdx = (uint8_t)((s_choreoIdx + 1) % st.nChoreoSteps);
+        s_choreoIdx = (uint8_t)((s_choreoIdx + 1) % st.choreo.nSteps);
         hs.choreoStepInit = false;
       }
     } else if (!hs.drainHold && hs.choreoArrived && isLocomotionAnim(hs.choreoAnim) &&
                fabsf(hs.targetX - hs.petX) <= 1.2f) {
       // 跑步/螃蟹步到达目标或屏幕边缘时自动折返换向，避免原地贴墙跑。
-      hs.targetX = bounceOppositeTarget(hs.petX, st.nowMs + frame, cfg.petKind);
+      hs.targetX = bounceOppositeTarget(hs.petX, st.tel.nowMs + frame, cfg.petKind);
       hs.runSpeed = (hs.choreoAnim == (int)NvaAnimKey::HAPPY_RUN);
       hs.walkLeadUntilMs = 0;
     }
@@ -268,9 +268,9 @@ void updateRoam(const NovaState& st, const NovaSettings& cfg, uint32_t frame) {
 
   // 外部状态机主动播放跑步/螃蟹步（工作小插曲、Demo 预览）时，到边缘自动折返。
   if (hs.continuousMove > 0 && !resting && !hs.drainHold && !hs.userTargetLock &&
-      !st.approvalActive && st.wait == 0) {
+      !st.approval.active && st.live.wait == 0) {
     if (fabsf(hs.targetX - hs.petX) <= 1.2f) {
-      hs.targetX = bounceOppositeTarget(hs.petX, st.nowMs + frame, cfg.petKind);
+      hs.targetX = bounceOppositeTarget(hs.petX, st.tel.nowMs + frame, cfg.petKind);
       hs.runSpeed = (hs.continuousMove == 2);
       hs.walkLeadUntilMs = 0;
     }
@@ -278,17 +278,17 @@ void updateRoam(const NovaState& st, const NovaSettings& cfg, uint32_t frame) {
   }
 
   // Built-in local fallback patrol when no LLM script is active.
-  if (hs.petX == hs.targetX && (int32_t)(st.nowMs - hs.nextRoamMs) >= 0 && !st.approvalActive) {
+  if (hs.petX == hs.targetX && (int32_t)(st.tel.nowMs - hs.nextRoamMs) >= 0 && !st.approval.active) {
     if (resting || hs.drainHold) {
-      hs.nextRoamMs = st.nowMs + 12000u;
+      hs.nextRoamMs = st.tel.nowMs + 12000u;
       return;
     }
     // 停靠点用千分比存（pet_profile.h 的 kStopsPermille），换宠物自动落在新范围内。
-    const uint32_t idx = (st.nowMs / 13000u + st.second) % pet::kStopCount;
+    const uint32_t idx = (st.tel.nowMs / 13000u + st.tel.second) % pet::kStopCount;
     hs.targetX = (float)pet::permilleToX(cfg.petKind, UI_W, pet::kStopsPermille[idx]);
-    hs.walkLeadUntilMs = st.nowMs + 220u;
-    hs.runSpeed = (st.run > 0);
-    hs.nextRoamMs = st.nowMs + (st.run > 0 ? 13000u : 18000u);
+    hs.walkLeadUntilMs = st.tel.nowMs + 220u;
+    hs.runSpeed = (st.live.run > 0);
+    hs.nextRoamMs = st.tel.nowMs + (st.live.run > 0 ? 13000u : 18000u);
   }
 }
 
@@ -371,8 +371,8 @@ void pageHomeSetContinuousMove(uint8_t mode) {
 
 void pageHomeBookmarkAdvance(const NovaState& st, bool advanceChoreo) {
   HomeState& hs = homeState();
-  if (advanceChoreo && st.nChoreoSteps > 0 && hs.choreoStepInit) {
-    s_choreoIdx = (uint8_t)((s_choreoIdx + 1) % st.nChoreoSteps);
+  if (advanceChoreo && st.choreo.nSteps > 0 && hs.choreoStepInit) {
+    s_choreoIdx = (uint8_t)((s_choreoIdx + 1) % st.choreo.nSteps);
   }
   hs.choreoStepInit = false;
   hs.choreoAnim = -1;
@@ -401,7 +401,7 @@ void pageHomeDrawStage(NovaCanvas& c, const NovaState& st, const NovaSettings& c
 }
 
 void pageHomeDraw(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, uint32_t frame) {
-  if (!(st.wifiApMode && !st.wifiConnected)) {
+  if (!(st.net.wifiApMode && !st.net.wifiConnected)) {
     ui::themes::homeOps(ui::activeTheme()).draw(c, st, cfg, frame);
     return;
   }
@@ -409,12 +409,12 @@ void pageHomeDraw(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, u
   c.fillScreen(ui::COL_BG);
   ui::drawTopBar(c, st, 1);
 
-  if (st.wifiApMode && !st.wifiConnected) {
+  if (st.net.wifiApMode && !st.net.wifiConnected) {
     // AP 卡片以前写死 24,80，不跟防烧屏偏移 —— 这块一屏静止几百秒，
     // 补上二维码后就是 AMOLED 最容易烧出残影的图形。这里整块跟其他页一致地偏移；
     // 命中判定（pageHomeTap / pageHomeHitRect）必须用同一个偏移，否则按钮会点歪。
-    const int16_t aox = ui::burnOffsetX(st.burnInStep);
-    const int16_t aoy = ui::burnOffsetY(st.burnInStep);
+    const int16_t aox = ui::burnOffsetX(st.tel.burnInStep);
+    const int16_t aoy = ui::burnOffsetY(st.tel.burnInStep);
 
     // AP 页重排：一张 297px 的码塞不进原来 320×290 的三步说明卡片里，
     // 所以改成「扫码头 + 一行提示 + 按钮」。
@@ -424,7 +424,7 @@ void pageHomeDraw(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, u
                  "扫码连热点", ui::COL_AMBER, ui::COL_CARD);
 
     // 载荷必须是 nopass 的 Wi-Fi 标准格式；扫码只负责连上本机热点。
-    const char* ssid = st.apSsid[0] ? st.apSsid : "Nova-0000";
+    const char* ssid = st.net.apSsid[0] ? st.net.apSsid : "Nova-0000";
     char payload[64];
     snprintf(payload, sizeof(payload), "WIFI:T:nopass;S:%s;;", ssid);
     qrEnsure(payload);
@@ -508,17 +508,17 @@ void pageHomeDrawAod(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
   c.fillScreen(ui::COL_BG);
 
   // 位移：30s 一次的 ±2px（沿用 burnInStep）+ 10 分钟一轮的 ±3px 慢漂移。
-  const int16_t ox = (int16_t)(ui::burnOffsetX(st.burnInStep) + aod::driftX(nowMs));
-  const int16_t oy = (int16_t)(ui::burnOffsetY(st.burnInStep) + aod::driftY(nowMs));
+  const int16_t ox = (int16_t)(ui::burnOffsetX(st.tel.burnInStep) + aod::driftX(nowMs));
+  const int16_t oy = (int16_t)(ui::burnOffsetY(st.tel.burnInStep) + aod::driftY(nowMs));
 
   // 右上：电量 + 在线点（不画顶栏时钟、不画页面圆点）。
   ui::drawBatteryIcon(c, (int16_t)(UI_SAFE_R - 4 + ox), (int16_t)(29 + oy),
-                      st.battPct, st.usbPresent, st.battStage);
-  const bool linked = (st.wifiConnected && st.mqttConnected);
-  const uint16_t dotCol = st.wifiApMode ? ui::COL_AMBER : (linked ? ui::COL_MINT : ui::COL_RED);
+                      st.tel.battPct, st.tel.usbPresent, st.tel.battStage);
+  const bool linked = (st.net.wifiConnected && st.net.mqttConnected);
+  const uint16_t dotCol = st.net.wifiApMode ? ui::COL_AMBER : (linked ? ui::COL_MINT : ui::COL_RED);
   ui::aaFillCircle(c, (int16_t)(UI_SAFE_R - 64 + ox), (int16_t)(29 + oy), 3, dotCol);
 
-  if (!st.timeValid) {
+  if (!st.tel.timeValid) {
     // 没有 RTC 时不要用大号假数字（DIN 92 的 '-' 会像下划线，'--:--' 很难看）。
     ui::drawTextCentered(c, ui::fontCjk16(), (int16_t)(UI_W / 2 + ox), (int16_t)(158 + oy),
                          "时间未同步", ui::COL_DIM, ui::COL_BG);
@@ -526,14 +526,14 @@ void pageHomeDrawAod(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
                          "等待宿主校时", ui::COL_MUTED, ui::COL_BG);
   } else {
     char hh[3], mm[3];
-    snprintf(hh, sizeof(hh), "%02u", (unsigned)st.hour);
-    snprintf(mm, sizeof(mm), "%02u", (unsigned)st.minute);
+    snprintf(hh, sizeof(hh), "%02u", (unsigned)st.tel.hour);
+    snprintf(mm, sizeof(mm), "%02u", (unsigned)st.tel.minute);
     drawAodTimeLine(c, hh, mm, (int16_t)(150 + oy), ox);
 
     static const char* const kDow[7] = { "日", "一", "二", "三", "四", "五", "六" };
     char dateBuf[40];
     snprintf(dateBuf, sizeof(dateBuf), "%u月%u日 · 周%s",
-             (unsigned)st.month, (unsigned)st.day, kDow[st.dow % 7]);
+             (unsigned)st.tel.month, (unsigned)st.tel.day, kDow[st.tel.dow % 7]);
     ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(UI_W / 2 + ox), (int16_t)(194 + oy),
                          dateBuf, ui::COL_DIM, ui::COL_BG);
   }
@@ -557,22 +557,22 @@ void pageHomeDrawAod(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
 
   // 底部状态：AOD 里 run 恒为 0，不写它。
   char today[24] = "";
-  if (st.nTokenDays > 0) {
-    formatTokenShort(st.tokenDays[st.nTokenDays - 1].tokens, today, sizeof(today));
+  if (st.tokens.nDays > 0) {
+    formatTokenShort(st.tokens.days[st.tokens.nDays - 1].tokens, today, sizeof(today));
   }
   char statusBuf[72];
-  if (st.run > 0) {
+  if (st.live.run > 0) {
     // 长任务期间也进 AOD，所以「还在干活」必须留在表盘上，不能只剩一个钟。
     if (today[0]) snprintf(statusBuf, sizeof(statusBuf), "运行 %u · 会话 %u · 今日 %s",
-                           (unsigned)st.run, (unsigned)st.sess, today);
+                           (unsigned)st.live.run, (unsigned)st.live.sess, today);
     else snprintf(statusBuf, sizeof(statusBuf), "运行 %u · 会话 %u",
-                  (unsigned)st.run, (unsigned)st.sess);
+                  (unsigned)st.live.run, (unsigned)st.live.sess);
   } else if (today[0]) {
-    snprintf(statusBuf, sizeof(statusBuf), "会话 %u · 今日 %s", (unsigned)st.sess, today);
+    snprintf(statusBuf, sizeof(statusBuf), "会话 %u · 今日 %s", (unsigned)st.live.sess, today);
   } else {
-    snprintf(statusBuf, sizeof(statusBuf), "会话 %u · 待命中", (unsigned)st.sess);
+    snprintf(statusBuf, sizeof(statusBuf), "会话 %u · 待命中", (unsigned)st.live.sess);
   }
-  if (st.run > 0) {
+  if (st.live.run > 0) {
     const ui::TextMetrics tm = ui::measureText(c, ui::fontCjk14(), statusBuf);
     const int16_t dotX = (int16_t)(UI_W / 2 + ox - (int16_t)tm.w / 2 - 10);
     const uint16_t runDot = (((nowMs / 6000u) & 1u) == 0u) ? ui::COL_MINT : rgb565(56, 150, 105);
@@ -584,8 +584,8 @@ void pageHomeDrawAod(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
 
 void pageHomeDrawAodPet(NovaCanvas& c, const NovaState& st, uint32_t nowMs,
                         int16_t* outDx, int16_t* outDy, int16_t* outDw, int16_t* outDh) {
-  const int16_t ox = (int16_t)(ui::burnOffsetX(st.burnInStep) + aod::driftX(nowMs));
-  const int16_t oy = (int16_t)(ui::burnOffsetY(st.burnInStep) + aod::driftY(nowMs));
+  const int16_t ox = (int16_t)(ui::burnOffsetX(st.tel.burnInStep) + aod::driftX(nowMs));
+  const int16_t oy = (int16_t)(ui::burnOffsetY(st.tel.burnInStep) + aod::driftY(nowMs));
   const int16_t cx = (int16_t)(UI_W / 2 + ox);
   const int16_t bottomY = (int16_t)(418 + oy);
 
@@ -630,20 +630,20 @@ void pageHomeDrawAodPet(NovaCanvas& c, const NovaState& st, uint32_t nowMs,
 
 UiAction pageHomeTap(int16_t x, int16_t y, const NovaState& st) {
   HomeState& hs = homeState();
-  if (st.wifiApMode && !st.wifiConnected && apCancelPortalRect(st).contains(x, y)) {
+  if (st.net.wifiApMode && !st.net.wifiConnected && apCancelPortalRect(st).contains(x, y)) {
     return UiAction{ UiAction::CANCEL_PORTAL, 0 };
   }
 
-  if (st.dockExpanded && st.turnError && st.errMsg[0]) {
+  if (st.live.dockExpanded && st.live.turnError && st.live.errMsg[0]) {
     return UiAction{ UiAction::DOCK_TOGGLE, 0 };
   }
   const ui::Rect dockHit = ui::themes::homeOps(ui::activeTheme()).dockHitRect(st);
-  if (st.turnError && dockHit.contains(x, y)) {
+  if (st.live.turnError && dockHit.contains(x, y)) {
     return UiAction{ UiAction::DOCK_TOGGLE, 0 };
   }
 
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   int16_t stageTop = 0, stageBot = 0, petHitTop = 0;
   ui::themes::homeOps(ui::activeTheme()).stageHitBounds(oy, &stageTop, &stageBot, &petHitTop);
   if (y >= stageTop && y <= stageBot) {
@@ -659,14 +659,14 @@ UiAction pageHomeTap(int16_t x, int16_t y, const NovaState& st) {
       if (cur == NvaAnimKey::SLEEP || cur == NvaAnimKey::YAWN) {
         hs.comboCount = 0;
         const int wakeQ = hs.quoteIdx % 2;
-        if (pq && pq->wake.lines) setBubble(pq->wake.lines[wakeQ], 5500u, st.nowMs);
+        if (pq && pq->wake.lines) setBubble(pq->wake.lines[wakeQ], 5500u, st.tel.nowMs);
         hs.quoteIdx++;
         return UiAction{ UiAction::PET_TAP, 0, (int)NvaAnimKey::WAKE_UP, wakeQ };
       }
 
       uint8_t kept = 0;
       for (uint8_t i = 0; i < hs.comboCount; i++) {
-        if (st.nowMs >= hs.comboTimes[i] && (st.nowMs - hs.comboTimes[i]) <= 8000u) {
+        if (st.tel.nowMs >= hs.comboTimes[i] && (st.tel.nowMs - hs.comboTimes[i]) <= 8000u) {
           hs.comboTimes[kept++] = hs.comboTimes[i];
         }
       }
@@ -674,12 +674,12 @@ UiAction pageHomeTap(int16_t x, int16_t y, const NovaState& st) {
       if (hs.comboCount >= 2) {
         hs.comboCount = 0;
         const int angryQ = hs.quoteIdx % 2;
-        if (pq && pq->angry.lines) setBubble(pq->angry.lines[angryQ], 6000u, st.nowMs);
+        if (pq && pq->angry.lines) setBubble(pq->angry.lines[angryQ], 6000u, st.tel.nowMs);
         hs.quoteIdx++;
         return UiAction{ UiAction::PET_TAP, 0, (int)NvaAnimKey::CLICK_ANGRY, angryQ };
       }
 
-      hs.comboTimes[hs.comboCount++] = st.nowMs;
+      hs.comboTimes[hs.comboCount++] = st.tel.nowMs;
       static constexpr NvaAnimKey kClickPool[4] = {
         NvaAnimKey::CLICK,
         NvaAnimKey::CLICK_HAPPY,
@@ -706,7 +706,7 @@ UiAction pageHomeTap(int16_t x, int16_t y, const NovaState& st) {
       }
       hs.quoteIdx++;
       if (qp && qp->lines && qp->count > 0) {
-        setBubble(qp->lines[clickQ % qp->count], 6500u, st.nowMs);
+        setBubble(qp->lines[clickQ % qp->count], 6500u, st.tel.nowMs);
       }
       return UiAction{ UiAction::PET_TAP, 0, (int)chosen, clickQ };
     }
@@ -715,13 +715,13 @@ UiAction pageHomeTap(int16_t x, int16_t y, const NovaState& st) {
     if (tx < petMinX(tapKind)) tx = petMinX(tapKind);
     if (tx > petMaxX(tapKind)) tx = petMaxX(tapKind);
     hs.targetX = (float)tx;
-    hs.walkLeadUntilMs = st.nowMs;
+    hs.walkLeadUntilMs = st.tel.nowMs;
     hs.runSpeed = true;
     hs.userTargetLock = true;
-    hs.nextRoamMs = st.nowMs + 14000u;
+    hs.nextRoamMs = st.tel.nowMs + 14000u;
     {
       const pet::Quotes* rq = pet::profile(settingsGet().petKind).quotes;
-      if (rq && rq->run) setBubble(rq->run, 4500u, st.nowMs);
+      if (rq && rq->run) setBubble(rq->run, 4500u, st.tel.nowMs);
     }
     return UiAction{ UiAction::PET_TAP, 1 };
   }
@@ -731,7 +731,7 @@ UiAction pageHomeTap(int16_t x, int16_t y, const NovaState& st) {
 
 bool pageHomeHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSettings&, ui::Rect* out) {
   if (!out) return false;
-  if (st.wifiApMode && !st.wifiConnected && apCancelPortalRect(st).contains(x, y)) {
+  if (st.net.wifiApMode && !st.net.wifiConnected && apCancelPortalRect(st).contains(x, y)) {
     *out = apCancelPortalRect(st);
     return true;
   }

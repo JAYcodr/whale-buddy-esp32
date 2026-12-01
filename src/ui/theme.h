@@ -620,16 +620,16 @@ inline void textRight(NovaCanvas& c, const AaFont* font, int16_t rightX, int16_t
 inline void netStatus(const NovaState& st, char* buf, size_t cap, uint16_t* col) {
   const Palette& T = ui::claude::T();
   uint16_t c = T.muted;
-  if (st.wifiApMode && !st.wifiConnected) {
+  if (st.net.wifiApMode && !st.net.wifiConnected) {
     c = T.warn;
     snprintf(buf, cap, "配网");
-  } else if (st.wifiConnected && st.mqttConnected) {
-    const bool stale = (st.lastMqttRxMs > 0 && st.nowMs > st.lastMqttRxMs &&
-                        (st.nowMs - st.lastMqttRxMs) > 45000);
-    const bool waitingHost = (st.lastMqttRxMs == 0);
+  } else if (st.net.wifiConnected && st.net.mqttConnected) {
+    const bool stale = (st.net.lastMqttRxMs > 0 && st.tel.nowMs > st.net.lastMqttRxMs &&
+                        (st.tel.nowMs - st.net.lastMqttRxMs) > 45000);
+    const bool waitingHost = (st.net.lastMqttRxMs == 0);
     if (stale) {
       c = T.warn;
-      uint32_t staleSec = (st.nowMs - st.lastMqttRxMs) / 1000;
+      uint32_t staleSec = (st.tel.nowMs - st.net.lastMqttRxMs) / 1000;
       if (staleSec > 999) staleSec = 999;
       snprintf(buf, cap, "滞后%us", (unsigned)staleSec);
     } else if (waitingHost) {
@@ -639,7 +639,7 @@ inline void netStatus(const NovaState& st, char* buf, size_t cap, uint16_t* col)
       c = T.ok;
       snprintf(buf, cap, "在线");
     }
-  } else if (st.wifiConnected) {
+  } else if (st.net.wifiConnected) {
     c = T.warn;
     snprintf(buf, cap, "无MQTT");
   } else {
@@ -686,12 +686,12 @@ inline void battery(NovaCanvas& c, int16_t pct, bool usb, int16_t dx = 0, int16_
 // 顶栏：时钟 / 严格居中的网络状态 / 电池 / 46px 通栏发丝线。页点在页脚，不在这。
 inline void topBar(NovaCanvas& c, const NovaState& st) {
   const Palette& T = ui::claude::T();
-  const int16_t ox = burnOffsetX(st.burnInStep);
-  const int16_t oy = burnOffsetY(st.burnInStep);
+  const int16_t ox = burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = burnOffsetY(st.tel.burnInStep);
   c.fillRect(0, 0, UI_W, (int16_t)(topRule + 1), T.bg);
 
   char clockBuf[8];
-  snprintf(clockBuf, sizeof(clockBuf), "%02u:%02u", st.hour, st.minute);
+  snprintf(clockBuf, sizeof(clockBuf), "%02u:%02u", st.tel.hour, st.tel.minute);
   drawText(c, fontNum24(), (int16_t)(X0 + ox), (int16_t)(clockBase + oy), clockBuf, T.ink, T.bg);
 
   char netBuf[20];
@@ -704,7 +704,7 @@ inline void topBar(NovaCanvas& c, const NovaState& st) {
   drawText(c, fontCjk14(), (int16_t)(sx + 2 * netDotR + 1 + netGap),
            (int16_t)(netTextBase + oy), netBuf, netCol == T.ok ? T.dim : netCol, T.bg);
 
-  battery(c, st.battPct, st.usbPresent, ox, oy);
+  battery(c, st.tel.battPct, st.tel.usbPresent, ox, oy);
   hline(c, 0, (int16_t)(topRule + oy), UI_W, T.line);
 }
 
@@ -780,26 +780,26 @@ inline void drawTopBar(NovaCanvas& c, const NovaState& st, int activeDot, int to
     return;
   }
   c.fillRect(0, 0, UI_W, 60, COL_BG);
-  const int16_t ox = burnOffsetX(st.burnInStep);
-  const int16_t oy = burnOffsetY(st.burnInStep);
+  const int16_t ox = burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = burnOffsetY(st.tel.burnInStep);
 
   char clockBuf[8];
-  snprintf(clockBuf, sizeof(clockBuf), "%02u:%02u", st.hour, st.minute);
+  snprintf(clockBuf, sizeof(clockBuf), "%02u:%02u", st.tel.hour, st.tel.minute);
   drawText(c, fontNum24(), UI_SAFE_L + 4 + ox, 41 + oy, clockBuf, COL_TEXT, COL_BG);
 
   uint16_t dotCol = COL_RED;
   uint16_t txtCol = COL_DIM;
   char netBuf[20] = "离线";
-  if (st.wifiApMode && !st.wifiConnected) {
+  if (st.net.wifiApMode && !st.net.wifiConnected) {
     dotCol = COL_AMBER;
     snprintf(netBuf, sizeof(netBuf), "配网");
-  } else if (st.wifiConnected && st.mqttConnected) {
-    bool stale = (st.lastMqttRxMs > 0 && st.nowMs > st.lastMqttRxMs && (st.nowMs - st.lastMqttRxMs) > 45000);
-    bool waitingHost = (st.lastMqttRxMs == 0);
+  } else if (st.net.wifiConnected && st.net.mqttConnected) {
+    bool stale = (st.net.lastMqttRxMs > 0 && st.tel.nowMs > st.net.lastMqttRxMs && (st.tel.nowMs - st.net.lastMqttRxMs) > 45000);
+    bool waitingHost = (st.net.lastMqttRxMs == 0);
     if (stale) {
       dotCol = COL_AMBER;
       txtCol = COL_AMBER;
-      uint32_t staleSec = (st.nowMs - st.lastMqttRxMs) / 1000;
+      uint32_t staleSec = (st.tel.nowMs - st.net.lastMqttRxMs) / 1000;
       if (staleSec > 999) staleSec = 999;
       snprintf(netBuf, sizeof(netBuf), "滞后%us", (unsigned)staleSec);
     } else if (waitingHost) {
@@ -809,7 +809,7 @@ inline void drawTopBar(NovaCanvas& c, const NovaState& st, int activeDot, int to
       dotCol = COL_MINT;
       snprintf(netBuf, sizeof(netBuf), "在线");
     }
-  } else if (st.wifiConnected) {
+  } else if (st.net.wifiConnected) {
     dotCol = COL_AMBER;
     snprintf(netBuf, sizeof(netBuf), "无MQTT");
   }
@@ -822,7 +822,7 @@ inline void drawTopBar(NovaCanvas& c, const NovaState& st, int activeDot, int to
   drawTextCenteredInRect(c, fontCjk14(), { (int16_t)(pillX + 16), pillY, (int16_t)(pillW - 20), 26 },
                          netBuf, txtCol, COL_CARD);
 
-  drawBatteryIcon(c, UI_SAFE_R - 4 + ox, 29 + oy, st.battPct, st.usbPresent, st.battStage);
+  drawBatteryIcon(c, UI_SAFE_R - 4 + ox, 29 + oy, st.tel.battPct, st.tel.usbPresent, st.tel.battStage);
   drawPagePills(c, UI_W / 2 + ox, 52 + oy, activeDot, totalDots);
 }
 

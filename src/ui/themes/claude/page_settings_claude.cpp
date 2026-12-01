@@ -40,8 +40,8 @@ void cTextRightVC(NovaCanvas& c, const AaFont* f, int16_t rightX, int16_t top, i
 
 void drawHeaderClaude(NovaCanvas& c, const NovaState& st) {
   const cl::Palette& T = cl::T();
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
 
   c.fillRect(0, 0, UI_W, C_HDR_FILL_H, T.bg);   // 不透明标题带，先擦掉滚上来的行
   cl::topBar(c, st);   // 0..46 + 46 处发丝线，自带烧屏偏移
@@ -301,7 +301,7 @@ void drawListClaude(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg,
 
   if (y + ui::themes::SET_TAIL_H + oy > listTop - 2 && y + oy < UI_H) {
     char tail[48];
-    snprintf(tail, sizeof(tail), "v%s · Nova-%s", NOVA_FW_VER, st.deviceId);
+    snprintf(tail, sizeof(tail), "v%s · Nova-%s", NOVA_FW_VER, st.net.deviceId);
     ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(UI_W / 2 + ox),
                          (int16_t)(y + 30 + oy), tail, T.muted, T.bg);
   }
@@ -310,8 +310,8 @@ void drawListClaude(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg,
 }
 
 void drawSettingsClaude(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, const ui::themes::SettingsDrawCtx& ctx) {
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   *ctx.viewOx = ox;
   *ctx.viewOy = oy;
   c.fillScreen(cl::T().bg);

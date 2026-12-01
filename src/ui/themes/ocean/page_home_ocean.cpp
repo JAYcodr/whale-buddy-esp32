@@ -16,8 +16,8 @@ void drawStageContent(NovaCanvas& c, const NovaState& st, const NovaSettings& cf
   HomeState& hs = homeState();
   pageHomeTick(st, cfg, frame, hs.idleResting);
 
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   const int16_t cx = (int16_t)(hs.petX + 0.5f) + ox;
 
   float diff = hs.targetX - hs.petX;
@@ -35,7 +35,7 @@ void drawStageContent(NovaCanvas& c, const NovaState& st, const NovaSettings& cf
   int16_t curY0 = bottomY - sprH - 12;
   int16_t curY1 = PET_BASE_Y + oy + 6;
 
-  bool showBubble = (hs.bubbleBuf[0] && hs.bubbleUntilMs != 0 && (int32_t)(hs.bubbleUntilMs - st.nowMs) > 0);
+  bool showBubble = (hs.bubbleBuf[0] && hs.bubbleUntilMs != 0 && (int32_t)(hs.bubbleUntilMs - st.tel.nowMs) > 0);
   if (hs.bubbleBuf[0] && !showBubble && hs.bubbleUntilMs != 0) {
     hs.bubbleBuf[0] = '\0';
     hs.bubbleUntilMs = 0;
@@ -75,8 +75,8 @@ void drawStageContent(NovaCanvas& c, const NovaState& st, const NovaSettings& cf
   c.fillRect(uX0, uY0, uX1 - uX0, uY1 - uY0, ui::COL_BG);
 
   const float t = frame * 0.06f;
-  const bool busy = (st.run > 0 || st.wait > 0);
-  const uint16_t auraCol = st.wait > 0 ? ui::COL_AMBER : (busy ? ui::COL_MINT : ui::COL_ACCENT);
+  const bool busy = (st.live.run > 0 || st.live.wait > 0);
+  const uint16_t auraCol = st.live.wait > 0 ? ui::COL_AMBER : (busy ? ui::COL_MINT : ui::COL_ACCENT);
 
   for (int i = 0; i < 3; i++) {
     float a = t * (busy ? 1.25f : 0.65f) + i * 2.0944f;
@@ -103,7 +103,7 @@ void drawStageContent(NovaCanvas& c, const NovaState& st, const NovaSettings& cf
 
   const NvaAnimKey activeState = nvaActiveState();
   const bool flipX = hs.facingRight && spriteAllowsMirror(activeState, cfg.petKind);
-  float squashY = calcSquashScaleY(st.nowMs);
+  float squashY = calcSquashScaleY(st.tel.nowMs);
   if (!nvaDraw(c, cx, bottomY, flipX, squashY)) {
     ui::aaFillCircle(c, cx, bottomY - 76, 36, auraCol);
     ui::aaFillCircle(c, cx - 10, bottomY - 86, 9, rgb565(224, 246, 255));
@@ -141,25 +141,25 @@ void drawStageContent(NovaCanvas& c, const NovaState& st, const NovaSettings& cf
 
 void drawStatusPill(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg) {
   HomeState& hs = homeState();
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
 
   uint16_t dotCol = ui::COL_ACCENT;
   char tagBuf[48] = "待机陪伴中";
   if (hs.demoAnim >= 0) {
     dotCol = ui::COL_VIOLET;
     copyUtf8Safe(tagBuf, sizeof(tagBuf), demoTagLabel(hs.demoAnim));
-  } else if (st.wait > 0) {
+  } else if (st.live.wait > 0) {
     dotCol = ui::COL_AMBER;
     copyUtf8Safe(tagBuf, sizeof(tagBuf), "等待确认");
-  } else if (st.run > 0) {
+  } else if (st.live.run > 0) {
     dotCol = ui::COL_MINT;
-    const NvaAnimKey work = pageHomeWorkAnimForTool(st.lastTool);
-    if (st.activeModel[0]) {
+    const NvaAnimKey work = pageHomeWorkAnimForTool(st.live.lastTool);
+    if (st.live.activeModel[0]) {
       const char* verb = (work == NvaAnimKey::CODING) ? "敲码"
                        : (work == NvaAnimKey::ARCHIVE ? "归档" : "执行");
       char raw[48];
-      snprintf(raw, sizeof(raw), "%s · %s", verb, st.activeModel);
+      snprintf(raw, sizeof(raw), "%s · %s", verb, st.live.activeModel);
       ui::fitUtf8Line(c, ui::fontCjk14(), raw, 224, tagBuf, sizeof(tagBuf));
     } else {
       const char* label = (work == NvaAnimKey::CODING) ? "努力敲码中"
@@ -167,7 +167,7 @@ void drawStatusPill(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg)
                         : (work == NvaAnimKey::WORKING ? "忙碌处理中" : "思考执行中"));
       copyUtf8Safe(tagBuf, sizeof(tagBuf), label);
     }
-  } else if (st.turnError) {
+  } else if (st.live.turnError) {
     dotCol = ui::COL_RED;
     copyUtf8Safe(tagBuf, sizeof(tagBuf), "上轮执行异常");
   } else if (nvaActiveState() == NvaAnimKey::SLEEP) {
@@ -176,10 +176,10 @@ void drawStatusPill(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg)
   } else if (nvaActiveState() == NvaAnimKey::YAWN) {
     dotCol = ui::COL_VIOLET;
     copyUtf8Safe(tagBuf, sizeof(tagBuf), "犯困打哈欠...");
-  } else if (cfg.choreoEnabled && st.nChoreoSteps > 0 && st.choreoMood[0]) {
+  } else if (cfg.choreoEnabled && st.choreo.nSteps > 0 && st.choreo.mood[0]) {
     dotCol = ui::COL_ACCENT;
-    copyUtf8Safe(tagBuf, sizeof(tagBuf), st.choreoMood);
-  } else if (!st.wifiConnected || !st.mqttConnected) {
+    copyUtf8Safe(tagBuf, sizeof(tagBuf), st.choreo.mood);
+  } else if (!st.net.wifiConnected || !st.net.mqttConnected) {
     dotCol = ui::COL_ACCENT;
     copyUtf8Safe(tagBuf, sizeof(tagBuf), "本地陪伴中");
   }
@@ -206,33 +206,33 @@ void drawHomeOcean(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, 
 
   // 异常详情浮层：点码头展开，铺在舞台区上。码头本身只有两行，
   // 完整原因（最多 errMsg 136 字节）靠这块看全，不挤占日常布局。
-  if (st.dockExpanded && st.turnError && st.errMsg[0]) {
+  if (st.live.dockExpanded && st.live.turnError && st.live.errMsg[0]) {
     drawDockDetail(c, st);
   }
 
   // 几何走 dockRect()：码头不能再往上涨（胶囊底边 336，顶边须 ≥340），
   // 所以有扩展信息时只长 8px，靠第二行前缀放会话名，不新开一行。
   const ui::Rect dock = dockRect(st);
-  const bool hasDetail = (st.sessTitle[0] || st.lastTool[0]);
+  const bool hasDetail = (st.live.sessTitle[0] || st.live.lastTool[0]);
   const int16_t dockX = dock.x;
   const int16_t dockY = dock.y;
   const int16_t dockW = dock.w;
   const int16_t dockH = dock.h;
-  uint16_t dockBd = st.turnError ? ui::COL_RED : (st.wait > 0 ? ui::COL_AMBER : ui::COL_BORDER);
+  uint16_t dockBd = st.live.turnError ? ui::COL_RED : (st.live.wait > 0 ? ui::COL_AMBER : ui::COL_BORDER);
   ui::drawCard(c, dockX, dockY, dockW, dockH, ui::COL_CARD, dockBd, 18);
 
-  const bool hostLinked = (st.wifiConnected && st.mqttConnected && st.lastMqttRxMs > 0);
+  const bool hostLinked = (st.net.wifiConnected && st.net.mqttConnected && st.net.lastMqttRxMs > 0);
   if (hostLinked) {
     char statsLine[64];
-    snprintf(statsLine, sizeof(statsLine), "运行 %u · 等待 %u · 会话 %u", st.run, st.wait, st.sess);
+    snprintf(statsLine, sizeof(statsLine), "运行 %u · 等待 %u · 会话 %u", st.live.run, st.live.wait, st.live.sess);
     const int16_t row1Y = (int16_t)(dockY + 30);
     const int16_t row2Y = (int16_t)(dockY + (hasDetail ? 60 : 66));
     ui::drawText(c, ui::fontCjk14(), dockX + 16, row1Y, statsLine, ui::COL_TEXT, ui::COL_CARD);
 
-    if (st.ctxPct >= 0) {
+    if (st.live.ctxPct >= 0) {
       char ctxBuf[16];
-      snprintf(ctxBuf, sizeof(ctxBuf), "CTX %d%%", st.ctxPct);
-      uint16_t ctxCol = st.ctxPct >= 80 ? ui::COL_RED : (st.ctxPct >= 60 ? ui::COL_AMBER : ui::COL_MINT);
+      snprintf(ctxBuf, sizeof(ctxBuf), "CTX %d%%", st.live.ctxPct);
+      uint16_t ctxCol = st.live.ctxPct >= 80 ? ui::COL_RED : (st.live.ctxPct >= 60 ? ui::COL_AMBER : ui::COL_MINT);
       ui::TextMetrics cm = ui::measureText(c, ui::fontAscii14(), ctxBuf);
       int16_t pw = (int16_t)cm.w + 18;
       int16_t px = (int16_t)(dockX + dockW - 14 - pw);
@@ -251,14 +251,14 @@ void drawHomeOcean(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, 
     // 宽度按可用空间分：给标题最多 55%，剩下的留给内容；
     // 以前写死 108px，实战里「issue 核查与复盘」被砍成「issue 核查与...」。
     int16_t metaX = (int16_t)(dockX + 16);
-    if (st.sessTitle[0]) {
+    if (st.live.sessTitle[0]) {
       int16_t avail = (int16_t)(dockX + dockW - 14 - metaX);
-      if (st.turnError) avail = (int16_t)(avail - 62);  // 给「详情」角标让位
+      if (st.live.turnError) avail = (int16_t)(avail - 62);  // 给「详情」角标让位
       int16_t titleMaxW = (int16_t)(avail * 55 / 100);
       if (titleMaxW < 90) titleMaxW = 90;
 
       char titleBuf[56];
-      ui::fitUtf8Line(c, ui::fontCjk14(), st.sessTitle, titleMaxW, titleBuf, sizeof(titleBuf));
+      ui::fitUtf8Line(c, ui::fontCjk14(), st.live.sessTitle, titleMaxW, titleBuf, sizeof(titleBuf));
       ui::drawText(c, ui::fontCjk14(), metaX, row2Y, titleBuf, ui::COL_MUTED, ui::COL_CARD);
       ui::TextMetrics tm = ui::measureText(c, ui::fontCjk14(), titleBuf);
       metaX = (int16_t)(metaX + tm.w + 10);
@@ -267,26 +267,26 @@ void drawHomeOcean(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, 
 
     // 异常时右侧有「详情」角标，正文得先把那 62px 让出来，
     // 否则正文会顶到角标底下糊成一团。
-    if (st.turnError) {
+    if (st.live.turnError) {
       metaMaxW = (int16_t)(metaMaxW - 62);
     }
 
-    if (st.turnError) {
-      const char* errTxt = st.errMsg[0] ? st.errMsg : (st.msg[0] ? st.msg : "本轮异常结束，请检查主机");
+    if (st.live.turnError) {
+      const char* errTxt = st.live.errMsg[0] ? st.live.errMsg : (st.live.msg[0] ? st.live.msg : "本轮异常结束，请检查主机");
       ui::fitUtf8Line(c, ui::fontCjk14(), errTxt, metaMaxW, metaLine, sizeof(metaLine));
       metaCol = ui::COL_RED;
-    } else if ((st.run > 0 || st.wait > 0) && st.msg[0]) {
-      ui::fitUtf8Line(c, ui::fontCjk14(), st.msg, metaMaxW, metaLine, sizeof(metaLine));
-      metaCol = (st.wait > 0) ? ui::COL_AMBER : ui::COL_ACCENT;
-    } else if (st.activeModel[0]) {
+    } else if ((st.live.run > 0 || st.live.wait > 0) && st.live.msg[0]) {
+      ui::fitUtf8Line(c, ui::fontCjk14(), st.live.msg, metaMaxW, metaLine, sizeof(metaLine));
+      metaCol = (st.live.wait > 0) ? ui::COL_AMBER : ui::COL_ACCENT;
+    } else if (st.live.activeModel[0]) {
       char raw[80];
-      snprintf(raw, sizeof(raw), "当前模型 · %s", st.activeModel);
+      snprintf(raw, sizeof(raw), "当前模型 · %s", st.live.activeModel);
       ui::fitUtf8Line(c, ui::fontCjk14(), raw, metaMaxW, metaLine, sizeof(metaLine));
-    } else if (st.msg[0] && strcmp(st.msg, "待命中") != 0) {
-      ui::fitUtf8Line(c, ui::fontCjk14(), st.msg, metaMaxW, metaLine, sizeof(metaLine));
-    } else if (st.sessTitle[0]) {
+    } else if (st.live.msg[0] && strcmp(st.live.msg, "待命中") != 0) {
+      ui::fitUtf8Line(c, ui::fontCjk14(), st.live.msg, metaMaxW, metaLine, sizeof(metaLine));
+    } else if (st.live.sessTitle[0]) {
       // 有会话名但没有活动消息时，第二行留给工具名，别重复标题。
-      if (st.lastTool[0]) snprintf(metaLine, sizeof(metaLine), "工具 %s", st.lastTool);
+      if (st.live.lastTool[0]) snprintf(metaLine, sizeof(metaLine), "工具 %s", st.live.lastTool);
       else metaLine[0] = '\0';
     } else {
       snprintf(metaLine, sizeof(metaLine), "%s",
@@ -295,9 +295,9 @@ void drawHomeOcean(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, 
     if (metaLine[0]) {
       ui::drawText(c, ui::fontCjk14(), metaX, row2Y, metaLine, metaCol, ui::COL_CARD);
     }
-    if (st.turnError) {
+    if (st.live.turnError) {
       ui::drawTextRight(c, ui::fontCjk14(), dockX + dockW - 14, row2Y,
-                        st.dockExpanded ? "收起" : "详情", ui::COL_RED, ui::COL_CARD);
+                        st.live.dockExpanded ? "收起" : "详情", ui::COL_RED, ui::COL_CARD);
     }
 
   } else {

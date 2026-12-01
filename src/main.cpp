@@ -43,8 +43,8 @@ constexpr uint32_t KEY1_LONG_MS = 800;
 RTC_DATA_ATTR uint8_t s_rtcBgPoolCursor = 0;
 
 bool hasQuotaWorry(const NovaState& st) {
-  for (uint8_t i = 0; i < st.nCards && i < 3; i++) {
-    const QuotaCard& card = st.cards[i];
+  for (uint8_t i = 0; i < st.quota.nCards && i < 3; i++) {
+    const QuotaCard& card = st.quota.cards[i];
     if (strcmp(card.kind, "bal") == 0 && card.val < 15.0) return true;
     if (strcmp(card.kind, "win") == 0) {
       for (uint8_t b = 0; b < card.nBars && b < 2; b++) {
@@ -95,7 +95,7 @@ void uiTaskFn(void*) {
   uint16_t lastRunCount = 0;
 
   novaStateWithLock([](NovaState& s) {
-    s.recGainDb = settingsGet().micGainDb;
+    s.rec.gainDb = settingsGet().micGainDb;
   });
   hwBusRequestMicGain(settingsGet().micGainDb);
   bool     lastWifiUp = false;
@@ -139,33 +139,33 @@ void uiTaskFn(void*) {
     novaStateWithLock([&](NovaState& s) {
       // rl.curFps 才是当前页的真实帧率；lastHomeFps 是主屏残留，
       // 在别的页读 stat 会被它骗（曾把 40ms/帧 报成 60fps）。
-      s.fps        = rl.curFps;
-      s.pushUs     = rl.lastPushUs;
-      s.freeHeap   = esp_get_free_heap_size();
-      s.freePsram  = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-      s.battMv     = snap.battery.mV;
-      s.battPct    = snap.battery.pct;
-      s.usbPresent = snap.battery.usbPresent;
-      s.charging   = snap.battery.charging;
-      s.battStage        = snap.battery.stage;
-      s.battTempC        = (int8_t)snap.battery.tempC;
-      s.chgMa            = snap.battery.chgMa;
-      s.chargeLimited    = snap.battery.chargeLimited;
-      s.chargeTempCapped = snap.battery.chargeTempCapped;
-      s.gaugePct         = snap.battery.gaugePct;
-      s.faceDown   = snap.faceDown;
-      s.hour       = snap.time.H;
-      s.minute     = snap.time.M;
-      s.second     = snap.time.S;
-      s.timeValid  = snap.timeValid;
-      s.nowMs      = nowMs;
-      s.cpuMhz     = (uint16_t)curCpuMhz;
-      s.burnInStep = burnStep;
+      s.tel.fps        = rl.curFps;
+      s.tel.pushUs     = rl.lastPushUs;
+      s.tel.freeHeap   = esp_get_free_heap_size();
+      s.tel.freePsram  = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+      s.tel.battMv     = snap.battery.mV;
+      s.tel.battPct    = snap.battery.pct;
+      s.tel.usbPresent = snap.battery.usbPresent;
+      s.tel.charging   = snap.battery.charging;
+      s.tel.battStage        = snap.battery.stage;
+      s.tel.battTempC        = (int8_t)snap.battery.tempC;
+      s.tel.chgMa            = snap.battery.chgMa;
+      s.tel.chargeLimited    = snap.battery.chargeLimited;
+      s.tel.chargeTempCapped = snap.battery.chargeTempCapped;
+      s.tel.gaugePct         = snap.battery.gaugePct;
+      s.tel.faceDown   = snap.faceDown;
+      s.tel.hour       = snap.time.H;
+      s.tel.minute     = snap.time.M;
+      s.tel.second     = snap.time.S;
+      s.tel.timeValid  = snap.timeValid;
+      s.tel.nowMs      = nowMs;
+      s.tel.cpuMhz     = (uint16_t)curCpuMhz;
+      s.tel.burnInStep = burnStep;
 
       // Auto-expire approval on device side after TTL.
-      if (s.approvalActive && s.apTtlMs > 0 && (nowMs - s.apArrivedMs >= s.apTtlMs)) {
-        s.approvalActive = false;
-        s.apGen++;
+      if (s.approval.active && s.approval.ttlMs > 0 && (nowMs - s.approval.arrivedMs >= s.approval.ttlMs)) {
+        s.approval.active = false;
+        s.approval.gen++;
       }
     });
 
@@ -176,21 +176,21 @@ void uiTaskFn(void*) {
     if (recSnap.recording) {
       lastInteractMs = nowMs;
       novaStateWithLock([&](NovaState& s) {
-        s.recState = 1;
-        s.recLevel = recSnap.liveLevel;
-        s.recDurMs = recSnap.durMs;
-        s.recPeakDb = recSnap.peakDb;
-        s.recRmsDb = recSnap.rmsDb;
-        s.recClipPermille = recSnap.clipPermille;
+        s.rec.state = 1;
+        s.rec.level = recSnap.liveLevel;
+        s.rec.durMs = recSnap.durMs;
+        s.rec.peakDb = recSnap.peakDb;
+        s.rec.rmsDb = recSnap.rmsDb;
+        s.rec.clipPermille = recSnap.clipPermille;
       });
-      st.recState = 1;
-      st.recLevel = recSnap.liveLevel;
-      st.recDurMs = recSnap.durMs;
-      st.recPeakDb = recSnap.peakDb;
-      st.recRmsDb = recSnap.rmsDb;
-      st.recClipPermille = recSnap.clipPermille;
+      st.rec.state = 1;
+      st.rec.level = recSnap.liveLevel;
+      st.rec.durMs = recSnap.durMs;
+      st.rec.peakDb = recSnap.peakDb;
+      st.rec.rmsDb = recSnap.rmsDb;
+      st.rec.clipPermille = recSnap.clipPermille;
       const uint32_t durBucket = recSnap.durMs / 100u;
-      if (!pwr.aodActive && !pwr.screenOff && !pwr.dimmedForNap && !st.approvalActive &&
+      if (!pwr.aodActive && !pwr.screenOff && !pwr.dimmedForNap && !st.approval.active &&
           nav.currentPage() == UiPage::CHAT &&
           (uint32_t)(nowMs - lastRecMeterDrawMs) >= 83u &&
           (recSnap.liveLevel != lastRecLiveLevel || durBucket != lastRecLiveDurBucket)) {
@@ -203,17 +203,17 @@ void uiTaskFn(void*) {
       hwAudioRecConsumeReady();
       lastInteractMs = nowMs;
       novaStateWithLock([&](NovaState& s) {
-        s.recHasClip = true;
-        s.recClipId = recSnap.clipId;
-        s.recDurMs = recSnap.durMs;
-        s.recPeakDb = recSnap.peakDb;
-        s.recRmsDb = recSnap.rmsDb;
-        s.recClipPermille = recSnap.clipPermille;
-        s.recState = 2;  // UPLOADING
-        s.recUploadPct = 0;
-        s.recWaitStartMs = 0;
-        s.recErr[0] = '\0';
-        s.recGen++;
+        s.rec.hasClip = true;
+        s.rec.clipId = recSnap.clipId;
+        s.rec.durMs = recSnap.durMs;
+        s.rec.peakDb = recSnap.peakDb;
+        s.rec.rmsDb = recSnap.rmsDb;
+        s.rec.clipPermille = recSnap.clipPermille;
+        s.rec.state = 2;  // UPLOADING
+        s.rec.uploadPct = 0;
+        s.rec.waitStartMs = 0;
+        s.rec.err[0] = '\0';
+        s.rec.gen++;
       });
       novaStateRead(&st);
       if (!netStartMicUpload(recSnap.pcmData, recSnap.sampleCount, recSnap.clipId,
@@ -225,13 +225,13 @@ void uiTaskFn(void*) {
       rl.needFull = true;
     }
 
-    const bool chatBusy = (st.recState == 1) || (st.recState == 2) ||
-                          (st.recState == 3) || (st.recState == 4) ||
-                          st.chatDraftActive || st.chatWaitingReply;
+    const bool chatBusy = (st.rec.state == 1) || (st.rec.state == 2) ||
+                          (st.rec.state == 3) || (st.rec.state == 4) ||
+                          st.chat.draftActive || st.chat.waitingReply;
     if (chatBusy) {
       lastInteractMs = nowMs;
     }
-    if (st.recState == 3 || st.recState == 4) {
+    if (st.rec.state == 3 || st.rec.state == 4) {
       bool timedOut = false;
       novaStateWithLock([&](NovaState& s) {
         timedOut = novaRecCheckWaitTimeout(s, nowMs);
@@ -241,7 +241,7 @@ void uiTaskFn(void*) {
         rl.needFull = true;
       }
     }
-    if (st.chatWaitingReply) {
+    if (st.chat.waitingReply) {
       bool delivTimedOut = false;
       novaStateWithLock([&](NovaState& s) {
         delivTimedOut = novaChatCheckDelivTimeout(s, nowMs);
@@ -251,11 +251,11 @@ void uiTaskFn(void*) {
         rl.needFull = true;
       }
     }
-    if (st.boardToast[0] && nowMs >= st.boardToastStartMs &&
-        (uint32_t)(nowMs - st.boardToastStartMs) >= 1500u) {
+    if (st.board.toast[0] && nowMs >= st.board.toastStartMs &&
+        (uint32_t)(nowMs - st.board.toastStartMs) >= 1500u) {
       novaStateWithLock([](NovaState& s) {
-        s.boardToast[0] = '\0';
-        s.boardGen++;
+        s.board.toast[0] = '\0';
+        s.board.gen++;
       });
       novaStateRead(&st);
     }
@@ -293,8 +293,8 @@ void uiTaskFn(void*) {
         nvaSetState(NvaAnimKey::SLEEP, false);
       }
       if (!pwr.prevAodActive && pwr.aodActive) {
-        if (st.nTokenDays > 0) {
-          choreo.lastWakeTokenTotal = st.tokenDays[st.nTokenDays - 1].tokens;
+        if (st.tokens.nDays > 0) {
+          choreo.lastWakeTokenTotal = st.tokens.days[st.tokens.nDays - 1].tokens;
         }
       }
       if (ao.wokeFromAod) {
@@ -310,23 +310,23 @@ void uiTaskFn(void*) {
 
     // 观测字段：探针从 stat 读这些，别让它们跟主状态错过一整轮。
     novaStateWithLock([&](NovaState& s) {
-      s.month = snap.time.Mo;
-      s.day = snap.time.D;
-      s.dow = snap.time.dow;
-      s.aodActive = pwr.aodActive;
-      s.pwrProfile = (uint8_t)cfg.powerProfile;
-      s.effBright = pwr.effBrightPct(cfg);
-      s.lcdOff = (pwr.screenOff || pwr.dimmedForNap);
-      s.uiBusyPct = rl.uiBusyPct;
-      s.decBusyPct = rl.decBusyPct;
-      s.drawFps = rl.drawFps;
-      s.lastDrawMs = rl.lastDrawMs;
-      s.drawCount = rl.drawCount;
-      s.txPower = netTxPowerApplied();
+      s.tel.month = snap.time.Mo;
+      s.tel.day = snap.time.D;
+      s.tel.dow = snap.time.dow;
+      s.tel.aodActive = pwr.aodActive;
+      s.tel.pwrProfile = (uint8_t)cfg.powerProfile;
+      s.tel.effBright = pwr.effBrightPct(cfg);
+      s.tel.lcdOff = (pwr.screenOff || pwr.dimmedForNap);
+      s.tel.uiBusyPct = rl.uiBusyPct;
+      s.tel.decBusyPct = rl.decBusyPct;
+      s.tel.drawFps = rl.drawFps;
+      s.tel.lastDrawMs = rl.lastDrawMs;
+      s.tel.drawCount = rl.drawCount;
+      s.tel.txPower = netTxPowerApplied();
     });
 
     hwPowerSetAodActive(pwr.aodActive);
-    if (st.mqttConnected) {
+    if (st.net.mqttConnected) {
       static uint32_t lastPwrDrainMs = 0;
       if ((uint32_t)(nowMs - lastPwrDrainMs) >= 100u) {
         PowerEvent pe;
@@ -343,13 +343,13 @@ void uiTaskFn(void*) {
     }
 
     // CPU Dynamic Frequency Scaling (DFS via PLL 240/160/80 MHz, keeping APB >= 80 MHz).
-    bool activeDemand = st.approvalActive || st.run > 0 || st.wait > 0 ||
+    bool activeDemand = st.approval.active || st.live.run > 0 || st.live.wait > 0 ||
                         chatBusy || ((nowMs - lastInteractMs) < 10000u);
     frame_policy::DfsInput dfsIn{};
     dfsIn.aodActive      = pwr.aodActive;
     dfsIn.screenOff      = pwr.screenOff;
     dfsIn.dimmedForNap   = pwr.dimmedForNap;
-    dfsIn.approvalActive = st.approvalActive;
+    dfsIn.approvalActive = st.approval.active;
     dfsIn.usbPresent     = snap.battery.usbPresent;
     dfsIn.activeDemand   = activeDemand;
     dfsIn.powerProfile   = (uint8_t)cfg.powerProfile;
@@ -402,15 +402,15 @@ void uiTaskFn(void*) {
     };
 
     // Handle approval arrival / dismissal transitions (placed after playTransition).
-    if (st.apGen != lastApGen) {
-      lastApGen = st.apGen;
+    if (st.approval.gen != lastApGen) {
+      lastApGen = st.approval.gen;
       rl.cancelPress();
       input.swipe.cancel(rl);
       if (input.settingsGrab) {
         input.settingsGrab = false;
         pageSettingsCancelDrag();
       }
-      if (st.approvalActive) {
+      if (st.approval.active) {
         if (!snap.faceDown && pwr.screenOff) {
           hwDisplaySleep(false);
           pwr.screenOff = false;
@@ -439,7 +439,7 @@ void uiTaskFn(void*) {
     }
 
     // Raise WiFi power mode during approval, mic recording/upload/chat, or active interaction.
-    bool needLowLatencyNet = st.approvalActive || st.wifiApMode ||
+    bool needLowLatencyNet = st.approval.active || st.net.wifiApMode ||
                              chatBusy || ((nowMs - lastInteractMs) < 5000);
     netSetPowerSave(needLowLatencyNet ? NetPsMode::PERFORMANCE : NetPsMode::LOW_POWER);
 
@@ -468,8 +468,8 @@ void uiTaskFn(void*) {
     }
 
     // Detect task completion to celebrate cleanly or show error expression.
-    if (lastRunCount > 0 && st.run == 0 && !st.approvalActive && !pwr.aodActive) {
-      if (st.turnError) {
+    if (lastRunCount > 0 && st.live.run == 0 && !st.approval.active && !pwr.aodActive) {
+      if (st.live.turnError) {
         choreo.oneShotKey = NvaAnimKey::ERROR;
         choreo.oneShotSafetyEndMs = nowMs + 8500u;
       } else {
@@ -479,16 +479,16 @@ void uiTaskFn(void*) {
       choreo.oneShotActive = true;
       nvaSetState(choreo.oneShotKey, true, true);
       if (app::activeAudioPet() == 1) {
-        sfxPlayClawdEvent(st.turnError ? "error" : "done", cfg.soundPct, st.hour, st.timeValid, cfg.quietHours);
+        sfxPlayClawdEvent(st.live.turnError ? "error" : "done", cfg.soundPct, st.tel.hour, st.tel.timeValid, cfg.quietHours);
       }
     }
-    lastRunCount = st.run;
+    lastRunCount = st.live.run;
 
-    bool isStale = (st.wifiConnected && st.mqttConnected && st.lastMqttRxMs > 0 &&
-                    nowMs > st.lastMqttRxMs && (nowMs - st.lastMqttRxMs) > 45000);
-    uint32_t staleBucket = isStale ? ((nowMs - st.lastMqttRxMs) / 5000) : 0;
-    uint32_t quotaBucket = (nav.currentPage() == UiPage::QUOTA && st.quotaRxMs > 0 && nowMs > st.quotaRxMs)
-                             ? ((nowMs - st.quotaRxMs) / 15000u)
+    bool isStale = (st.net.wifiConnected && st.net.mqttConnected && st.net.lastMqttRxMs > 0 &&
+                    nowMs > st.net.lastMqttRxMs && (nowMs - st.net.lastMqttRxMs) > 45000);
+    uint32_t staleBucket = isStale ? ((nowMs - st.net.lastMqttRxMs) / 5000) : 0;
+    uint32_t quotaBucket = (nav.currentPage() == UiPage::QUOTA && st.quota.rxMs > 0 && nowMs > st.quota.rxMs)
+                             ? ((nowMs - st.quota.rxMs) / 15000u)
                              : 0u;
     const NvaAnimKey curAnim = nvaActiveState();
     const uint8_t curRestPose = (curAnim == NvaAnimKey::SLEEP) ? 2u
@@ -497,79 +497,79 @@ void uiTaskFn(void*) {
     // Battery percentage is smoothed and slewed by the estimator, so 1% moves
     // take >=10-25s; keep a 10s rate limit unless crossing color thresholds or
     // 5% buckets, and redraw immediately when USB/stage changes so icons never lag.
-    const bool powerStateChanged = (st.usbPresent != lastUsbPresent) ||
-                                   (st.battStage != lastBattStage);
-    const bool battColorCrossed = ((st.battPct <= 10) != (lastBattPct <= 10)) ||
-                                  ((st.battPct <= 20) != (lastBattPct <= 20));
-    const bool battChanged = (st.battPct != lastBattPct) &&
+    const bool powerStateChanged = (st.tel.usbPresent != lastUsbPresent) ||
+                                   (st.tel.battStage != lastBattStage);
+    const bool battColorCrossed = ((st.tel.battPct <= 10) != (lastBattPct <= 10)) ||
+                                  ((st.tel.battPct <= 20) != (lastBattPct <= 20));
+    const bool battChanged = (st.tel.battPct != lastBattPct) &&
                              (battColorCrossed ||
-                              (st.battPct / 5u) != (lastBattPct / 5u) ||
+                              (st.tel.battPct / 5u) != (lastBattPct / 5u) ||
                               (nowMs - lastBattDrawMs) >= 10000u);
-    const int mvDelta = (st.battMv > lastDetailMv) ? (int)(st.battMv - lastDetailMv)
-                                                   : (int)(lastDetailMv - st.battMv);
+    const int mvDelta = (st.tel.battMv > lastDetailMv) ? (int)(st.tel.battMv - lastDetailMv)
+                                                   : (int)(lastDetailMv - st.tel.battMv);
     const bool detailPowerChanged = (!pwr.aodActive && nav.currentPage() == UiPage::DETAIL) &&
                                     ((nowMs - lastDetailDrawMs) >= 2000u) &&
-                                    (mvDelta >= 15 || st.chgMa != lastDetailChgMa ||
-                                     st.chargeTempCapped != lastDetailTempCap);
+                                    (mvDelta >= 15 || st.tel.chgMa != lastDetailChgMa ||
+                                     st.tel.chargeTempCapped != lastDetailTempCap);
 
     // Detect state / heartbeat / burn-in pixel shift changes requiring a full redraw.
-    if (st.stateGen != lastStateGen || st.quotaGen != lastQuotaGen || st.rankGen != lastRankGen ||
-        st.choreoGen != lastChoreoGen || st.tokenGen != lastTokenGen ||
+    if (st.live.gen != lastStateGen || st.quota.gen != lastQuotaGen || st.rank.gen != lastRankGen ||
+        st.choreo.gen != lastChoreoGen || st.tokens.gen != lastTokenGen ||
         (nav.currentPage() == UiPage::CHAT &&
-         (st.recGen != lastRecGen || st.chatGen != lastChatGen || st.boardGen != lastBoardGen)) ||
-        st.wifiConnected != lastWifiUp || st.wifiApMode != lastApMode ||
-        st.mqttConnected != lastMqttUp || st.minute != lastMinute ||
+         (st.rec.gen != lastRecGen || st.chat.gen != lastChatGen || st.board.gen != lastBoardGen)) ||
+        st.net.wifiConnected != lastWifiUp || st.net.wifiApMode != lastApMode ||
+        st.net.mqttConnected != lastMqttUp || st.tel.minute != lastMinute ||
         battChanged || powerStateChanged || detailPowerChanged ||
-        (!pwr.aodActive && st.lastMqttRxMs != lastMqttRxSeen) || isStale != lastStaleFlag ||
+        (!pwr.aodActive && st.net.lastMqttRxMs != lastMqttRxSeen) || isStale != lastStaleFlag ||
         staleBucket != lastStaleShownSec || quotaBucket != lastQuotaBucket ||
         burnStep != lastBurnStep || curRestPose != lastRestPose ||
         pageHomeTakeDecisionExpired(nowMs)) {
-      lastStateGen      = st.stateGen;
-      lastQuotaGen      = st.quotaGen;
-      lastRankGen       = st.rankGen;
-      lastChoreoGen     = st.choreoGen;
-      lastTokenGen      = st.tokenGen;
-      lastRecGen        = st.recGen;
-      lastChatGen       = st.chatGen;
-      lastBoardGen      = st.boardGen;
-      lastWifiUp        = st.wifiConnected;
-      lastApMode        = st.wifiApMode;
-      lastMqttUp        = st.mqttConnected;
-      lastMqttRxSeen    = st.lastMqttRxMs;
+      lastStateGen      = st.live.gen;
+      lastQuotaGen      = st.quota.gen;
+      lastRankGen       = st.rank.gen;
+      lastChoreoGen     = st.choreo.gen;
+      lastTokenGen      = st.tokens.gen;
+      lastRecGen        = st.rec.gen;
+      lastChatGen       = st.chat.gen;
+      lastBoardGen      = st.board.gen;
+      lastWifiUp        = st.net.wifiConnected;
+      lastApMode        = st.net.wifiApMode;
+      lastMqttUp        = st.net.mqttConnected;
+      lastMqttRxSeen    = st.net.lastMqttRxMs;
       lastStaleFlag     = isStale;
       lastStaleShownSec = staleBucket;
       lastQuotaBucket   = quotaBucket;
-      lastMinute        = st.minute;
-      lastBattPct       = st.battPct;
+      lastMinute        = st.tel.minute;
+      lastBattPct       = st.tel.battPct;
       lastBattDrawMs    = nowMs;
-      lastUsbPresent    = st.usbPresent;
-      lastBattStage     = st.battStage;
-      lastDetailMv      = st.battMv;
-      lastDetailChgMa   = st.chgMa;
-      lastDetailTempCap = st.chargeTempCapped;
+      lastUsbPresent    = st.tel.usbPresent;
+      lastBattStage     = st.tel.battStage;
+      lastDetailMv      = st.tel.battMv;
+      lastDetailChgMa   = st.tel.chgMa;
+      lastDetailTempCap = st.tel.chargeTempCapped;
       lastDetailDrawMs  = nowMs;
       lastBurnStep      = burnStep;
       lastRestPose      = curRestPose;
       rl.needFull          = true;
     }
-    if (!pwr.aodActive && !pwr.screenOff && !pwr.dimmedForNap && !st.approvalActive &&
-        nav.currentPage() == UiPage::CHAT && st.recState != 1 && !st.chatDraftActive) {
-      bool hasRunning = (st.chatDelivery.kind == ChatDelivKind::RUN);
-      for (uint8_t i = 0; !hasRunning && i < st.nBoardSessions && i < MAX_BOARD_SESSIONS; i++) {
-        if (st.boardSessions[i].state == BoardSessState::RUN) hasRunning = true;
+    if (!pwr.aodActive && !pwr.screenOff && !pwr.dimmedForNap && !st.approval.active &&
+        nav.currentPage() == UiPage::CHAT && st.rec.state != 1 && !st.chat.draftActive) {
+      bool hasRunning = (st.chat.delivery.kind == ChatDelivKind::RUN);
+      for (uint8_t i = 0; !hasRunning && i < st.board.nSessions && i < MAX_BOARD_SESSIONS; i++) {
+        if (st.board.sessions[i].state == BoardSessState::RUN) hasRunning = true;
       }
       if (hasRunning && (uint32_t)(nowMs - lastChatSecDrawMs) >= 1000u) {
         lastChatSecDrawMs = nowMs;
         rl.needFull = true;
       }
     }
-    if (st.approvalActive && !pwr.screenOff && !pwr.dimmedForNap) {
-      if (st.second != lastSecond) {
-        lastSecond = st.second;
+    if (st.approval.active && !pwr.screenOff && !pwr.dimmedForNap) {
+      if (st.tel.second != lastSecond) {
+        lastSecond = st.tel.second;
         rl.needFull = true;
       }
-      uint32_t apElapsed = (nowMs >= st.apArrivedMs) ? (nowMs - st.apArrivedMs) : 0;
-      uint32_t apTtl = st.apTtlMs ? st.apTtlMs : 15000u;
+      uint32_t apElapsed = (nowMs >= st.approval.arrivedMs) ? (nowMs - st.approval.arrivedMs) : 0;
+      uint32_t apTtl = st.approval.ttlMs ? st.approval.ttlMs : 15000u;
       uint32_t apRem = (apElapsed >= apTtl) ? 0 : (apTtl - apElapsed);
       // Sample 4 phases of the 2Hz breathing border cleanly without AA border accumulation.
       if (apRem <= 3000u && (nowMs - lastUrgentBreathMs) >= 125u) {
@@ -577,10 +577,10 @@ void uiTaskFn(void*) {
         rl.needFull = true;
       }
     }
-    if (st.dockExpanded && st.turnError && st.errMsg[0] && !pwr.screenOff) {
+    if (st.live.dockExpanded && st.live.turnError && st.live.errMsg[0] && !pwr.screenOff) {
       rl.needFull = true;  // 浮层期间锁全量重绘，压住宠物动画
     }
-    if (!st.approvalActive && nav.currentPage() == UiPage::SETTINGS) {
+    if (!st.approval.active && nav.currentPage() == UiPage::SETTINGS) {
       if (pageSettingsTick(nowMs)) {
         rl.needSettingsList = true;
       }
@@ -602,7 +602,7 @@ void uiTaskFn(void*) {
     const bool aodAnimate = choreo.step(nowMs, st, cfg, pwr, snap.battery.usbPresent,
                                         rl.frame, s_rtcBgPoolCursor);
 
-    if (!st.approvalActive && nav.currentPage() == UiPage::RANK) {
+    if (!st.approval.active && nav.currentPage() == UiPage::RANK) {
       const bool allowRankNudge = !pwr.aodActive &&
                                   ((uint8_t)cfg.powerProfile != frame_policy::PWR_LONG_BATT);
       if (pageRankTick(nowMs, allowRankNudge)) {
@@ -618,7 +618,7 @@ void uiTaskFn(void*) {
       wasRankFlinging = false;
     }
 
-    if (!st.approvalActive && nav.currentPage() == UiPage::CHAT) {
+    if (!st.approval.active && nav.currentPage() == UiPage::CHAT) {
       if (pageChatTick(nowMs, st)) {
         rl.needFull = true;
       }
@@ -659,8 +659,8 @@ void setup() {
   {
     const HwBattery bootBat = hwBattery();
     novaStateWithLock([&](NovaState& st) {
-      st.pwrOnSrc  = bootBat.pwrOnSrc;
-      st.pwrOffSrc = bootBat.pwrOffSrc;
+      st.tel.pwrOnSrc  = bootBat.pwrOnSrc;
+      st.tel.pwrOffSrc = bootBat.pwrOffSrc;
     });
   }
   Serial.printf("nova: deviceId=%s\n", devId);

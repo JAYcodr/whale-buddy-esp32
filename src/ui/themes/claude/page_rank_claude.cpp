@@ -111,8 +111,8 @@ void rkDrawClippedRows(NovaCanvas& c, const rank_model::RankListView& v,
 
 void drawRankClaude(NovaCanvas& c, const NovaState& st, float scrollY, int8_t topLiftPx) {
   const cl::Palette& T = cl::T();
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   c.fillRect(0, 0, UI_W, UI_H, T.bg);
   cl::topBar(c, st);
 
@@ -160,7 +160,7 @@ void drawRankClaude(NovaCanvas& c, const NovaState& st, float scrollY, int8_t to
       if (lastVis > (int)v.count) lastVis = (int)v.count;
       snprintf(topBuf, sizeof(topBuf), "%d-%d/%u", firstVis, lastVis, (unsigned)v.count);
     } else {
-      snprintf(topBuf, sizeof(topBuf), "TOP %u/%u", (unsigned)v.count, (unsigned)st.nRows);
+      snprintf(topBuf, sizeof(topBuf), "TOP %u/%u", (unsigned)v.count, (unsigned)st.rank.nRows);
     }
     cl::textRight(c, ui::fontAscii14(), x1, (int16_t)(cl::rkFootBase + oy), topBuf, T.muted, T.bg);
   }
@@ -176,8 +176,8 @@ void drawListClaude(NovaCanvas& c, const NovaState& st, float scrollY, bool, uin
   const rank_model::RankListView v = rank_model::buildRankListView(st, s_rkMode, true);
   if (v.count == 0) return;
   const cl::Palette& T = cl::T();
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   const ui::Rect rr = pageRankListRect();
   c.fillRect(rr.x, rr.y, rr.w, rr.h, T.bg);
   const int16_t scrollPx = (int16_t)lroundf(scrollY);
@@ -202,9 +202,9 @@ UiAction tapClaude(int16_t x, int16_t y, uint8_t&, float scrollY) {
 }
 
 bool hitRectClaude(int16_t x, int16_t y, const NovaState& st, float scrollY, ui::Rect* out) {
-  if (!out || st.nRows == 0) return false;
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  if (!out || st.rank.nRows == 0) return false;
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   if (y >= 46 && y <= 80 && x >= cl::rkNoteHitX) {
     *out = ui::Rect{ (int16_t)(cl::rkNoteHitX + ox), (int16_t)(46 + oy), 150, 34 };
     return true;
@@ -214,7 +214,7 @@ bool hitRectClaude(int16_t x, int16_t y, const NovaState& st, float scrollY, ui:
   if (y < viewTop || y >= viewBot) return false;
   const int16_t scrollPx = (int16_t)lroundf(scrollY);
   const int idx = (int)((y - oy - (cl::rkFirstY - 14) + scrollPx) / cl::rkRowH);
-  const uint8_t nMax = (st.nRows > MAX_RANK_ROWS) ? (uint8_t)MAX_RANK_ROWS : st.nRows;
+  const uint8_t nMax = (st.rank.nRows > MAX_RANK_ROWS) ? (uint8_t)MAX_RANK_ROWS : st.rank.nRows;
   if (idx >= 0 && idx < (int)nMax) {
     int16_t y0 = (int16_t)((cl::rkFirstY - 14) + idx * cl::rkRowH - scrollPx + oy);
     int16_t y1 = (int16_t)(y0 + cl::rkRowH);

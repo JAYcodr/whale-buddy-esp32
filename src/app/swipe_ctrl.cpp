@@ -32,9 +32,9 @@ void makePillOpts(UiPage fromP, UiPage toP, uint8_t burnInStep, TransPillOpts* o
 }  // namespace
 
 bool SwipeCtrl::canStart(UiPage curPage, const NovaState& st) {
-  if (st.approvalActive) return false;
+  if (st.approval.active) return false;
   if (curPage == UiPage::SETTINGS) return false;
-  if (curPage == UiPage::CHAT && st.recState == 1) return false;
+  if (curPage == UiPage::CHAT && st.rec.state == 1) return false;
   const int idx = uiPageRingIndex(curPage);
   return idx >= 0 && idx < 6;
 }
@@ -140,7 +140,7 @@ bool SwipeCtrl::tickAndRender(ActionCtx& ctx, Arduino_Canvas* canvas, uint64_t n
 
   const TransKind kind = (preparedDir < 0) ? TransKind::SLIDE_LEFT : TransKind::SLIDE_RIGHT;
   TransPillOpts pillOpts{};
-  makePillOpts(originPage, targetPage, ctx.st.burnInStep, &pillOpts);
+  makePillOpts(originPage, targetPage, ctx.st.tel.burnInStep, &pillOpts);
   const TransPillOpts* pillsPtr = (pillOpts.fromDot >= 0 && pillOpts.toDot >= 0) ? &pillOpts : nullptr;
   const int16_t pushY = transSlidePushY(kind, pillsPtr);
 
@@ -150,9 +150,9 @@ bool SwipeCtrl::tickAndRender(ActionCtx& ctx, Arduino_Canvas* canvas, uint64_t n
     hwDisplayPushRect(0, pushY, UI_W, (int16_t)(UI_H - pushY));
 
     ctx.nav.switchPage(targetPage, ctx.nowMs);
-    if (originPage == UiPage::HOME && targetPage != UiPage::HOME && ctx.st.dockExpanded) {
-      novaStateWithLock([](NovaState& s) { s.dockExpanded = false; });
-      ctx.st.dockExpanded = false;
+    if (originPage == UiPage::HOME && targetPage != UiPage::HOME && ctx.st.live.dockExpanded) {
+      novaStateWithLock([](NovaState& s) { s.live.dockExpanded = false; });
+      ctx.st.live.dockExpanded = false;
     }
     sfxPlayPet(SfxKind::NAV_TICK, ctx.cfg.soundPct, activeAudioPet());
     fromCaptured = false;

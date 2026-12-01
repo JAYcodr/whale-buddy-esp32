@@ -71,16 +71,16 @@ inline int16_t petMaxX(uint8_t kind) { return pet::maxX(kind, UI_W); }
 
 // 等待回复且未在行走时，做 1200ms 周期 0..2px 轻柔浮动，避免定格像死机。
 inline int16_t waitBobPx(const NovaState& st, bool walking) {
-  if (walking || st.wait == 0 || st.approvalActive) return 0;
-  const float phase = (float)(st.nowMs % 1200u) * (6.2831853f / 1200.0f);
+  if (walking || st.live.wait == 0 || st.approval.active) return 0;
+  const float phase = (float)(st.tel.nowMs % 1200u) * (6.2831853f / 1200.0f);
   return (int16_t)lroundf(1.0f - cosf(phase));
 }
 
 inline ui::Rect dockRect(const NovaState& st) {
-  const bool hasDetail = (st.sessTitle[0] || st.lastTool[0]);
+  const bool hasDetail = (st.live.sessTitle[0] || st.live.lastTool[0]);
   const int16_t h = hasDetail ? 88 : 80;
-  return ui::Rect{ (int16_t)(20 + ui::burnOffsetX(st.burnInStep)),
-                   (int16_t)(428 - h + ui::burnOffsetY(st.burnInStep)),
+  return ui::Rect{ (int16_t)(20 + ui::burnOffsetX(st.tel.burnInStep)),
+                   (int16_t)(428 - h + ui::burnOffsetY(st.tel.burnInStep)),
                    328, h };
 }
 
@@ -181,8 +181,8 @@ inline void drawSpark(NovaCanvas& c, int16_t x, int16_t y, uint16_t col, int16_t
 }
 
 inline void drawDockDetail(NovaCanvas& c, const NovaState& st) {
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   const int16_t x = (int16_t)(20 + ox);
   const int16_t y = (int16_t)(62 + oy);
   const int16_t w = 328;
@@ -192,9 +192,9 @@ inline void drawDockDetail(NovaCanvas& c, const NovaState& st) {
   ui::drawText(c, ui::fontCjk16(), (int16_t)(x + 18), (int16_t)(y + 32),
                "本轮异常", ui::COL_RED, rgb565(8, 12, 20));
 
-  if (st.sessTitle[0]) {
+  if (st.live.sessTitle[0]) {
     char titleBuf[56];
-    ui::fitUtf8Line(c, ui::fontCjk14(), st.sessTitle, w - 110, titleBuf, sizeof(titleBuf));
+    ui::fitUtf8Line(c, ui::fontCjk14(), st.live.sessTitle, w - 110, titleBuf, sizeof(titleBuf));
     ui::drawTextRight(c, ui::fontCjk14(), (int16_t)(x + w - 18), (int16_t)(y + 31),
                       titleBuf, ui::COL_DIM, rgb565(8, 12, 20));
   }
@@ -202,7 +202,7 @@ inline void drawDockDetail(NovaCanvas& c, const NovaState& st) {
   c.drawFastHLine((int16_t)(x + 18), (int16_t)(y + 46), (int16_t)(w - 36), ui::COL_BORDER);
 
   ui::drawWrappedUtf8(c, ui::fontCjk14(), (int16_t)(x + 18), (int16_t)(y + 76),
-                      (int16_t)(w - 36), 24, 5, st.errMsg, ui::COL_TEXT, rgb565(8, 12, 20));
+                      (int16_t)(w - 36), 24, 5, st.live.errMsg, ui::COL_TEXT, rgb565(8, 12, 20));
 
   ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(x + w / 2), (int16_t)(y + h - 16),
                        "轻触任意处收起", ui::COL_MUTED, rgb565(8, 12, 20));

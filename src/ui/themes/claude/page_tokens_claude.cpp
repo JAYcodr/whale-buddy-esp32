@@ -39,7 +39,7 @@ constexpr uint8_t  kTokDustMax      = 8;
 constexpr uint8_t  kTokDmgMax       = 12;
 
 inline uint8_t tokDays(const NovaState& st) {
-  return (st.nTokenDays > MAX_TOKEN_DAYS) ? (uint8_t)MAX_TOKEN_DAYS : st.nTokenDays;
+  return (st.tokens.nDays > MAX_TOKEN_DAYS) ? (uint8_t)MAX_TOKEN_DAYS : st.tokens.nDays;
 }
 
 struct TokGeom {
@@ -77,7 +77,7 @@ TokMetrics tokMetricsFor(const NovaState& st) {
   float maxTok = 0.0f;
   const uint8_t n = tokDays(st);
   for (uint8_t i = 0; i < n; i++) {
-    const float b = tokBricksOf(st.tokenDays[i].tokens);
+    const float b = tokBricksOf(st.tokens.days[i].tokens);
     if (b > maxTok) maxTok = b;
   }
   m.maxB = ceilf(maxTok * 2.0f) * 0.5f;      // 半砖量化
@@ -87,7 +87,7 @@ TokMetrics tokMetricsFor(const NovaState& st) {
   if (step < 8.0f) step = 8.0f;
   m.step = (int16_t)step;
   m.brickH = (int16_t)(m.step - 2);
-  float cache = st.tokenCachePct;
+  float cache = st.tokens.cachePct;
   if (cache < 0.0f) cache = 0.0f;
   if (cache > 99.9f) cache = 99.9f;          // 100% 时 capH 会归零，留 2px 下限
   float cap = roundf((float)m.step * (1.0f - cache / 100.0f) * 1.6f);
@@ -108,13 +108,13 @@ int16_t tokColTopY(const TokenDay& d, const TokMetrics& m) {
 }
 
 // 音频波形循环推高：入场完成后，从左到右循环扫过一道高斯波峰 + 轻微律动。
-// 电脑有任务在跑（st.run > 0）时波速加快、幅度略高；0-token 列保持贴底。
+// 电脑有任务在跑（st.live.run > 0）时波速加快、幅度略高；0-token 列保持贴底。
 int16_t tokColWaveLiftPx(const NovaState& st, uint8_t i, uint8_t n, const TokMetrics& m,
                          uint32_t tSinceEnter) {
-  if (n == 0 || i >= n || st.tokenDays[i].tokens == 0) return 0;
+  if (n == 0 || i >= n || st.tokens.days[i].tokens == 0) return 0;
   if (tSinceEnter < kTokWaveStartMs) return 0;
   const uint32_t wt = tSinceEnter - kTokWaveStartMs;
-  const uint32_t cycleMs = (st.run > 0) ? 1800u : kTokWaveCycleMs;
+  const uint32_t cycleMs = (st.live.run > 0) ? 1800u : kTokWaveCycleMs;
   const float u = (float)(wt % cycleMs) / (float)cycleMs;
   const float wavePos = -0.22f + u * 1.44f;
   const float colPos = (n > 1) ? ((float)i / (float)(n - 1)) : 0.5f;
@@ -122,10 +122,10 @@ int16_t tokColWaveLiftPx(const NovaState& st, uint8_t i, uint8_t n, const TokMet
   const float bell = expf(-(dist * dist) / (2.0f * 0.13f * 0.13f));
   const float ripple = 0.5f + 0.5f * sinf((float)wt * 0.0042f - colPos * 5.2f);
   const float amp = bell * 0.85f + ripple * 0.15f;
-  const int16_t baseH = tokColTotalH(st.tokenDays[i], m);
+  const int16_t baseH = tokColTotalH(st.tokens.days[i], m);
   const int16_t maxAvail = (int16_t)((cl::tokChartBot - cl::tokChartTop) - baseH);
   if (maxAvail <= 0) return 0;
-  const float scale = (st.run > 0) ? 1.40f : 1.25f;
+  const float scale = (st.live.run > 0) ? 1.40f : 1.25f;
   int16_t lift = (int16_t)lroundf(amp * ((float)m.step * scale));
   if (lift > maxAvail) lift = maxAvail;
   return (lift > 0) ? lift : 0;
@@ -133,7 +133,7 @@ int16_t tokColWaveLiftPx(const NovaState& st, uint8_t i, uint8_t n, const TokMet
 
 int16_t tokColAnimTopY(const NovaState& st, uint8_t i, uint8_t n, const TokMetrics& m,
                        uint32_t tSinceEnter) {
-  const int16_t baseH = tokColTotalH(st.tokenDays[i], m);
+  const int16_t baseH = tokColTotalH(st.tokens.days[i], m);
   const int16_t lift = tokColWaveLiftPx(st, i, n, m, tSinceEnter);
   return (int16_t)(cl::tokChartBot - (baseH + lift));
 }
@@ -141,12 +141,12 @@ int16_t tokColAnimTopY(const NovaState& st, uint8_t i, uint8_t n, const TokMetri
 uint64_t tokSumTokens(const NovaState& st) {
   const uint8_t n = tokDays(st);
   uint64_t sum = 0;
-  for (uint8_t i = 0; i < n; i++) sum += st.tokenDays[i].tokens;
+  for (uint8_t i = 0; i < n; i++) sum += st.tokens.days[i].tokens;
   return sum;
 }
 
 uint64_t tokDailyAvg(const NovaState& st) {
-  if (st.tokenAvgOverride > 0) return st.tokenAvgOverride;
+  if (st.tokens.avgOverride > 0) return st.tokens.avgOverride;
   const uint8_t n = tokDays(st);
   return (n > 0) ? (tokSumTokens(st) / n) : 0;
 }
@@ -155,7 +155,7 @@ uint64_t tokMaxTokens(const NovaState& st) {
   uint64_t maxV = 0;
   const uint8_t n = tokDays(st);
   for (uint8_t i = 0; i < n; i++) {
-    if (st.tokenDays[i].tokens > maxV) maxV = st.tokenDays[i].tokens;
+    if (st.tokens.days[i].tokens > maxV) maxV = st.tokens.days[i].tokens;
   }
   return maxV;
 }
@@ -165,7 +165,7 @@ void tokDrawHero(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy) {
   const uint8_t n = tokDays(st);
   if (n == 0) return;
   const int idx = (tokensState().selIdx >= 0 && tokensState().selIdx < (int)n) ? tokensState().selIdx : (int)n - 1;
-  const TokenDay& d = st.tokenDays[idx];
+  const TokenDay& d = st.tokens.days[idx];
   const bool sel = (tokensState().selIdx >= 0);
 
   char num[24];
@@ -195,7 +195,7 @@ void tokDrawHero(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy) {
 
   char fnum[16];
   const char* funit = "";
-  const double cache = (double)st.tokenCachePct;
+  const double cache = (double)st.tokens.cachePct;
   const uint64_t fresh = (uint64_t)((double)d.tokens * (1.0 - cache / 100.0));
   formatTokenCompact(fresh, fnum, sizeof(fnum), &funit);
   char sub[64];
@@ -482,11 +482,11 @@ void tokAdvance(const NovaState& st, uint32_t nowMs) {
     const uint64_t maxV = tokMaxTokens(st);
     int peakIdx = 0;
     for (uint8_t i = 0; i < n; i++) {
-      if (st.tokenDays[i].tokens >= maxV) { peakIdx = (int)i; break; }
+      if (st.tokens.days[i].tokens >= maxV) { peakIdx = (int)i; break; }
     }
-    if (st.tokenDays[peakIdx].tokens > 0) {
+    if (st.tokens.days[peakIdx].tokens > 0) {
       const uint32_t wt = t - kTokWaveStartMs;
-      const uint32_t cycleMs = (st.run > 0) ? 1800u : kTokWaveCycleMs;
+      const uint32_t cycleMs = (st.live.run > 0) ? 1800u : kTokWaveCycleMs;
       const float u = (float)(wt % cycleMs) / (float)cycleMs;
       const float wavePos = -0.22f + u * 1.44f;
       const float colPos = (n > 1) ? ((float)peakIdx / (float)(n - 1)) : 0.5f;
@@ -608,7 +608,7 @@ void tokDrawColumn(NovaCanvas& c, const NovaState& st, uint8_t i, const TokGeom&
                    int16_t ox, int16_t oy) {
   if (p <= 0.0f) return;
   const ui::claude::Palette& T = cl::T();
-  const TokenDay& d = st.tokenDays[i];
+  const TokenDay& d = st.tokens.days[i];
   const int16_t totalH = tokColTotalH(d, m);
   const int16_t shownH = (p >= 1.0f)
       ? (int16_t)(totalH + liftPx)
@@ -719,7 +719,7 @@ void tokDrawChart(NovaCanvas& c, const NovaState& st, uint32_t nowMs, const TokG
   const uint64_t maxV = tokMaxTokens(st);
   int peakIdx = 0;
   for (uint8_t i = 0; i < n; i++) {
-    if (st.tokenDays[i].tokens >= maxV) { peakIdx = (int)i; break; }
+    if (st.tokens.days[i].tokens >= maxV) { peakIdx = (int)i; break; }
   }
 
   for (uint8_t i = 0; i < n; i++) {
@@ -730,7 +730,7 @@ void tokDrawChart(NovaCanvas& c, const NovaState& st, uint32_t nowMs, const TokG
     if (p >= 1.0f && (int)i == peakIdx && !selected) {
       char num[16];
       const char* unit = "";
-      formatTokenCompact(st.tokenDays[i].tokens, num, sizeof(num), &unit);
+      formatTokenCompact(st.tokens.days[i].tokens, num, sizeof(num), &unit);
       const int16_t top = (int16_t)(tokColAnimTopY(st, i, n, m, t) + oy);
       ui::drawTextCentered(c, ui::fontAscii14(), (int16_t)(lroundf(tokCxF(g, i)) + ox),
                            (int16_t)(top - 7), num, T.accentInk, T.bg);
@@ -743,7 +743,7 @@ void tokDrawChart(NovaCanvas& c, const NovaState& st, uint32_t nowMs, const TokG
     const bool today = (i == (uint8_t)(n - 1));
     const int16_t cx = (int16_t)(lroundf(tokCxF(g, i)) + ox);
     ui::drawTextCentered(c, ui::fontAscii14(), cx, (int16_t)(cl::tokDateBase + oy),
-                         tokDayLabel(st.tokenDays[i]),
+                         tokDayLabel(st.tokens.days[i]),
                          selected ? T.ink : (today ? T.accent : T.muted), T.bg);
     if (selected) {
       c.fillRect((int16_t)(cx - 8), (int16_t)(cl::tokDateBase + 5 + oy), 16, 2, T.accent);
@@ -766,7 +766,7 @@ void tokDrawReadout(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy) 
   uint16_t leftCol = T.dim;
   uint16_t rightCol = T.muted;
   if (tokensState().selIdx >= 0 && tokensState().selIdx < (int)n) {
-    const TokenDay& d = st.tokenDays[tokensState().selIdx];
+    const TokenDay& d = st.tokens.days[tokensState().selIdx];
     char exact[32];
     formatExactTokens(d.tokens, exact, sizeof(exact));
     snprintf(left, sizeof(left), "%s · %s", d.date[0] ? d.date : "--", exact);
@@ -860,7 +860,7 @@ int16_t tokColShownH(const NovaState& st, uint8_t i, uint8_t n, const TokMetrics
                      uint32_t tSinceEnter) {
   const float p = tokGrowProgress(tSinceEnter, i);
   if (p <= 0.0f) return 0;
-  const int16_t totalH = tokColTotalH(st.tokenDays[i], m);
+  const int16_t totalH = tokColTotalH(st.tokens.days[i], m);
   if (p >= 1.0f) {
     return (int16_t)(totalH + tokColWaveLiftPx(st, i, n, m, tSinceEnter));
   }
@@ -872,7 +872,7 @@ ui::Rect tokColumnRectH(const NovaState& st, const TokGeom& g, int i, int16_t co
   // 上沿要盖住峰值标（基线 top-7，din17 墨迹顶到 top-19）与选中短横；
   // 峰值列还要左右各放宽 24px——「6.61」这类数字比砖宽，按砖宽切会留半截。
   const int16_t top = (int16_t)(cl::tokChartBot - colH + oy);
-  const bool peak = (st.tokenDays[i].tokens == tokMaxTokens(st));
+  const bool peak = (st.tokens.days[i].tokens == tokMaxTokens(st));
   const int16_t pad = peak ? 26 : 2;
   return { (int16_t)(tokBxOf(g, i) - pad + ox), (int16_t)(top - 22),
            (int16_t)(kTokBw + pad * 2), (int16_t)(colH + 24) };
@@ -927,7 +927,7 @@ void tokBuildDamage(const NovaState& st, const TokGeom& g, const TokMetrics& m,
     const int16_t hNow = tokColShownH(st, i, n, m, t);
     const int16_t hPrev = s_snap.colH[i];
     if (hNow != hPrev || (p >= 1.0f && pp < 1.0f)) {
-      const bool peak = (st.tokenDays[i].tokens >= maxV);
+      const bool peak = (st.tokens.days[i].tokens >= maxV);
       const int16_t pad = peak ? 26 : 2;
       const int16_t topPad = peak ? 22 : 4;
       const int16_t yNow = (int16_t)(cl::tokChartBot - hNow + oy);
@@ -1006,8 +1006,8 @@ void tokStoreSnapshot(const NovaState& st, const TokGeom& g, const TokMetrics& m
 
 void drawTokensClaude(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
   const ui::claude::Palette& T = cl::T();
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   c.fillRect(0, 0, UI_W, UI_H, T.bg);
   cl::topBar(c, st);
   tokAdvance(st, nowMs);
@@ -1033,8 +1033,8 @@ void drawTokensClaudeStage(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
   const uint8_t n = tokDays(st);
   if (n == 0) return;
   const ui::claude::Palette& T = cl::T();
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   const TokGeom g = tokGeomFor(n);
   const TokMetrics m = tokMetricsFor(st);
 
@@ -1060,11 +1060,11 @@ void drawTokensClaudeStage(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
 
 void drawTokensClaudeHud(NovaCanvas& c, const NovaState& st) {
   const ui::claude::Palette& T = cl::T();
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   const uint8_t n = tokDays(st);
   if (n == 0) {
-    drawTokensClaude(c, st, st.nowMs);
+    drawTokensClaude(c, st, st.tel.nowMs);
     return;
   }
   c.fillRect(0, 92, UI_W, 74, T.bg);
@@ -1095,8 +1095,8 @@ void tokStartHop(const NovaState& st, const TokGeom& g, const TokMetrics& m,
 UiAction tokTapClaude(int16_t x, int16_t y, const NovaState& st, uint32_t nowMs) {
   const uint8_t n = tokDays(st);
   if (n == 0) return UiAction{};
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   const int16_t lx = (int16_t)(x - ox);
   const int16_t ly = (int16_t)(y - oy);
 
@@ -1170,10 +1170,10 @@ void claudeDrawStage(NovaCanvas& c, const NovaState& st, const NovaSettings&, ui
 }
 
 bool claudeHitRect(int16_t x, int16_t y, const NovaState& st, ui::Rect* out) {
-  if (!out || st.nTokenDays == 0) return false;
+  if (!out || st.tokens.nDays == 0) return false;
   const uint8_t n = tokDays(st);
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   const int16_t lx = (int16_t)(x - ox);
   const int16_t ly = (int16_t)(y - oy);
   if (n == 0 || ly < (int16_t)(cl::tokChartTop - 12) || ly > (int16_t)(cl::tokDateBase + 8)) {
@@ -1183,7 +1183,7 @@ bool claudeHitRect(int16_t x, int16_t y, const NovaState& st, ui::Rect* out) {
   const int i = (int)floorf((float)(lx - cl::X0) / g.colW);
   if (i < 0 || i >= (int)n) return false;
   const TokMetrics m = tokMetricsFor(st);
-  const int16_t top = (int16_t)(tokColTopY(st.tokenDays[i], m) + oy);
+  const int16_t top = (int16_t)(tokColTopY(st.tokens.days[i], m) + oy);
   *out = { (int16_t)(tokBxOf(g, i) - 3 + ox), (int16_t)(top - 2), (int16_t)(kTokBw + 6),
            (int16_t)(cl::tokChartBot - top + 4) };
   return true;

@@ -125,8 +125,8 @@ inline uint32_t totalSwimDuration(uint8_t nDays) {
 
 inline uint64_t findMaxDayTokens(const NovaState& st) {
   uint64_t maxV = 1;
-  for (uint8_t i = 0; i < st.nTokenDays && i < MAX_TOKEN_DAYS; i++) {
-    if (st.tokenDays[i].tokens > maxV) maxV = st.tokenDays[i].tokens;
+  for (uint8_t i = 0; i < st.tokens.nDays && i < MAX_TOKEN_DAYS; i++) {
+    if (st.tokens.days[i].tokens > maxV) maxV = st.tokens.days[i].tokens;
   }
   return maxV;
 }
@@ -134,8 +134,8 @@ inline uint64_t findMaxDayTokens(const NovaState& st) {
 inline WhaleGeom computeWhaleGeom(const NovaState& st, uint8_t i, uint64_t maxV,
                                   uint32_t nowMs, float bobScale) {
   const TokensState& ts = tokensState();
-  const uint8_t n = st.nTokenDays;
-  const float v = (float)st.tokenDays[i].tokens;
+  const uint8_t n = st.tokens.nDays;
+  const float v = (float)st.tokens.days[i].tokens;
   const float t = sqrtf(clampf(v / (float)maxV, 0.0f, 1.0f));
   float w = 13.0f + t * 23.0f;
   float h = w * 0.58f;
@@ -342,9 +342,9 @@ inline void formatExactTokens(uint64_t tok, char* out, size_t cap) {
 
 inline float computeBobScale(const NovaState& st, const NovaSettings& cfg, uint32_t nowMs) {
   const TokensState& ts = tokensState();
-  if (st.nTokenDays == 0) return 0.0f;
-  if (shouldBobContinually(cfg, st.usbPresent)) return 1.0f;
-  uint32_t swimEnd = totalSwimDuration(st.nTokenDays);
+  if (st.tokens.nDays == 0) return 0.0f;
+  if (shouldBobContinually(cfg, st.tel.usbPresent)) return 1.0f;
+  uint32_t swimEnd = totalSwimDuration(st.tokens.nDays);
   uint32_t sinceEnter = (nowMs >= ts.enterMs) ? (nowMs - ts.enterMs) : 0u;
   uint32_t sinceAnchor = (nowMs >= ts.animAnchorMs) ? (nowMs - ts.animAnchorMs) : 0u;
   uint32_t totalBobWindow = (kPowerSaveBobMs > swimEnd) ? kPowerSaveBobMs : (swimEnd + 1500u);
@@ -355,9 +355,9 @@ inline float computeBobScale(const NovaState& st, const NovaSettings& cfg, uint3
 }
 
 inline int hitTestWhale(int16_t x, int16_t y, const NovaState& st, uint32_t nowMs) {
-  if (st.nTokenDays == 0 || y < kStageTop || y >= kStageTop + kStageH) return -1;
+  if (st.tokens.nDays == 0 || y < kStageTop || y >= kStageTop + kStageH) return -1;
   const uint64_t maxV = findMaxDayTokens(st);
-  const uint8_t n = (st.nTokenDays > MAX_TOKEN_DAYS) ? MAX_TOKEN_DAYS : st.nTokenDays;
+  const uint8_t n = (st.tokens.nDays > MAX_TOKEN_DAYS) ? MAX_TOKEN_DAYS : st.tokens.nDays;
   int best = -1;
   float bestD2 = 1e9f;
   for (uint8_t i = 0; i < n; i++) {
@@ -377,7 +377,7 @@ inline int hitTestWhale(int16_t x, int16_t y, const NovaState& st, uint32_t nowM
 
 inline bool whaleIsAnimating(const NovaState& st, const NovaSettings& cfg, uint32_t nowMs) {
   const TokensState& ts = tokensState();
-  if (st.nTokenDays == 0) return false;
+  if (st.tokens.nDays == 0) return false;
   if (ts.pulseActive && nowMs >= ts.pulseStartMs && (nowMs - ts.pulseStartMs) < kSelScaleDurMs) {
     return true;
   }
@@ -386,10 +386,10 @@ inline bool whaleIsAnimating(const NovaState& st, const NovaSettings& cfg, uint3
       return true;
     }
   }
-  uint32_t swimEnd = totalSwimDuration(st.nTokenDays);
+  uint32_t swimEnd = totalSwimDuration(st.tokens.nDays);
   uint32_t sinceEnter = (nowMs >= ts.enterMs) ? (nowMs - ts.enterMs) : 0u;
   if (sinceEnter < swimEnd) return true;
-  if (shouldBobContinually(cfg, st.usbPresent)) return true;
+  if (shouldBobContinually(cfg, st.tel.usbPresent)) return true;
   uint32_t totalBobWindow = (kPowerSaveBobMs > swimEnd) ? kPowerSaveBobMs : (swimEnd + 1500u);
   uint32_t sinceAnchor = (nowMs >= ts.animAnchorMs) ? (nowMs - ts.animAnchorMs) : 0u;
   return sinceAnchor < totalBobWindow;
@@ -397,7 +397,7 @@ inline bool whaleIsAnimating(const NovaState& st, const NovaSettings& cfg, uint3
 
 inline UiAction whaleTap(int16_t x, int16_t y, const NovaState& st, uint32_t nowMs) {
   TokensState& ts = tokensState();
-  if (st.nTokenDays == 0 || y < 60) return UiAction{};
+  if (st.tokens.nDays == 0 || y < 60) return UiAction{};
   int hit = hitTestWhale(x, y, st, nowMs);
   int nextSel = (hit >= 0) ? ((ts.selIdx == hit) ? -1 : hit) : -1;
   if (hit < 0 && ts.selIdx < 0) return UiAction{};
@@ -426,10 +426,10 @@ inline UiAction whaleTap(int16_t x, int16_t y, const NovaState& st, uint32_t now
 }
 
 inline bool whaleHitRect(int16_t x, int16_t y, const NovaState& st, ui::Rect* out) {
-  if (!out || st.nTokenDays == 0) return false;
-  int hit = hitTestWhale(x, y, st, st.nowMs);
+  if (!out || st.tokens.nDays == 0) return false;
+  int hit = hitTestWhale(x, y, st, st.tel.nowMs);
   if (hit >= 0) {
-    WhaleGeom g = computeWhaleGeom(st, (uint8_t)hit, findMaxDayTokens(st), st.nowMs, 0.0f);
+    WhaleGeom g = computeWhaleGeom(st, (uint8_t)hit, findMaxDayTokens(st), st.tel.nowMs, 0.0f);
     int16_t pad = 6;
     *out = ui::Rect{
       (int16_t)(g.cx - g.w * 0.5f - pad),

@@ -16,19 +16,19 @@ constexpr int16_t TIDE_FOOT_LINE_Y  = 356;
 void drawWhaleSchoolTide(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg,
                          uint32_t nowMs) {
   c.fillRect(0, kPushTop, UI_W, kPushH, ui::tide::BG_TEAL);
-  if (st.nTokenDays == 0) return;
+  if (st.tokens.nDays == 0) return;
 
   TokensState& ts = tokensState();
   const uint64_t maxV = findMaxDayTokens(st);
   const float bobScale = computeBobScale(st, cfg, nowMs);
-  const uint8_t n = (st.nTokenDays > MAX_TOKEN_DAYS) ? MAX_TOKEN_DAYS : st.nTokenDays;
+  const uint8_t n = (st.tokens.nDays > MAX_TOKEN_DAYS) ? MAX_TOKEN_DAYS : st.tokens.nDays;
   if (ts.selIdx >= (int)n) ts.selIdx = -1;
 
   const uint16_t fishCol = ui::blend565(ui::tide::BG_TEAL, ui::tide::WHITE, 232);
 
   for (uint8_t i = 0; i < n; i++) {
     const bool isToday = (i == (uint8_t)(n - 1));
-    const bool isPeak  = (st.tokenDays[i].tokens == maxV);
+    const bool isPeak  = (st.tokens.days[i].tokens == maxV);
     const float selT   = whaleSelT(i, nowMs);
     const bool inverted = (ts.selIdx >= 0) ? (ts.selIdx == (int)i) : isToday;
     const uint16_t col   = inverted ? ui::tide::SURF_DARK : fishCol;
@@ -47,7 +47,7 @@ void drawTokensHudTide(NovaCanvas& c, const NovaState& st) {
   const uint16_t dim = ui::tide::dimOn(bg);
   c.fillRect(0, 38, UI_W, TIDE_HUD_TOP_BOT - 38, bg);
 
-  if (st.nTokenDays == 0) {
+  if (st.tokens.nDays == 0) {
     ui::drawTextCentered(c, ui::fontCjk16(), UI_W / 2, 92, "暂未收到 Token 统计",
                          ui::tide::WHITE, bg);
     ui::drawTextCentered(c, ui::fontCjk14(), UI_W / 2, 122, "等待宿主端推送每日鲸群用量",
@@ -56,11 +56,11 @@ void drawTokensHudTide(NovaCanvas& c, const NovaState& st) {
   }
 
   TokensState& ts = tokensState();
-  const uint8_t n = (st.nTokenDays > MAX_TOKEN_DAYS) ? MAX_TOKEN_DAYS : st.nTokenDays;
+  const uint8_t n = (st.tokens.nDays > MAX_TOKEN_DAYS) ? MAX_TOKEN_DAYS : st.tokens.nDays;
   if (ts.selIdx >= (int)n) ts.selIdx = -1;
   const uint64_t maxV = findMaxDayTokens(st);
   const int showIdx = (ts.selIdx >= 0) ? ts.selIdx : ((int)n - 1);
-  const TokenDay& focusDay = st.tokenDays[showIdx];
+  const TokenDay& focusDay = st.tokens.days[showIdx];
 
   char dateLbl[32];
   snprintf(dateLbl, sizeof(dateLbl), "%s · %s",
@@ -97,11 +97,11 @@ void drawTokensFootTide(NovaCanvas& c, const NovaState& st) {
   c.fillRect(0, TIDE_FOOT_LINE_Y - 2, UI_W, UI_H - (TIDE_FOOT_LINE_Y - 2), bg);
   c.fillRect(0, TIDE_FOOT_LINE_Y, UI_W, 2, ui::tide::TEAL_LINE);
 
-  const uint8_t n = (st.nTokenDays > MAX_TOKEN_DAYS) ? MAX_TOKEN_DAYS : st.nTokenDays;
-  uint64_t avgV = st.tokenAvgOverride;
+  const uint8_t n = (st.tokens.nDays > MAX_TOKEN_DAYS) ? MAX_TOKEN_DAYS : st.tokens.nDays;
+  uint64_t avgV = st.tokens.avgOverride;
   if (avgV == 0 && n > 0) {
     uint64_t sum = 0;
-    for (uint8_t i = 0; i < n; i++) sum += st.tokenDays[i].tokens;
+    for (uint8_t i = 0; i < n; i++) sum += st.tokens.days[i].tokens;
     avgV = sum / n;
   }
 
@@ -112,7 +112,7 @@ void drawTokensFootTide(NovaCanvas& c, const NovaState& st) {
   char avgLine[48];
   snprintf(avgLine, sizeof(avgLine), "日均 %s%s", avgStr, avgUnit);
   char cacheLine[32];
-  snprintf(cacheLine, sizeof(cacheLine), "缓存 %.1f%%", st.tokenCachePct);
+  snprintf(cacheLine, sizeof(cacheLine), "缓存 %.1f%%", st.tokens.cachePct);
 
   ui::drawText(c, ui::fontCjk16(), UI_SAFE_L, 396, avgLine, ui::tide::WHITE, bg);
   ui::drawTextRight(c, ui::fontCjk16(), UI_SAFE_R, 396, cacheLine, ui::tide::WHITE, bg);
@@ -121,7 +121,7 @@ void drawTokensFootTide(NovaCanvas& c, const NovaState& st) {
   char hint[64];
   if (ts.selIdx >= 0) {
     snprintf(hint, sizeof(hint), "已选 %s · 再点恢复今日",
-             st.tokenDays[ts.selIdx].date[0] ? st.tokenDays[ts.selIdx].date : "--");
+             st.tokens.days[ts.selIdx].date[0] ? st.tokens.days[ts.selIdx].date : "--");
   } else {
     snprintf(hint, sizeof(hint), "%u 条鲸一起游 · 点鲸鱼看精确用量", (unsigned)n);
   }

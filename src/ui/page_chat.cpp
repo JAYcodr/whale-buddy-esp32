@@ -11,7 +11,7 @@ bool pageChatIsHoldBtn(int16_t x, int16_t y, const NovaState& st) {
 }
 
 bool pageChatCanStartHold(const NovaState& st) {
-  return !st.chatDraftActive && st.recState != 1 && st.recState != 2;
+  return !st.chat.draftActive && st.rec.state != 1 && st.rec.state != 2;
 }
 
 bool pageChatIsAnimating(const NovaState& st) {

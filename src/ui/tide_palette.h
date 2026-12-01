@@ -41,8 +41,8 @@ inline void drawTopStrip(NovaCanvas& c, const NovaState& st,
                          int activeDot, uint16_t bgCol,
                          int totalDots = 6, const char* leftOverride = nullptr) {
   c.fillRect(0, 0, UI_W, 38, bgCol);
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
 
   // 1.8 寸屏四角有圆角弧度，顶栏左右两端内缩 12px（距屏边 28px）避开圆角裁切。
   constexpr int16_t kStripPadX = 12;
@@ -51,7 +51,7 @@ inline void drawTopStrip(NovaCanvas& c, const NovaState& st,
                  leftOverride, dimOn(bgCol), bgCol);
   } else {
     char clk[8];
-    snprintf(clk, sizeof(clk), "%02u:%02u", st.hour, st.minute);
+    snprintf(clk, sizeof(clk), "%02u:%02u", st.tel.hour, st.tel.minute);
     ui::drawText(c, ui::fontAscii14(), UI_SAFE_L + kStripPadX + ox, 24 + oy, clk, WHITE, bgCol);
   }
 
@@ -71,7 +71,7 @@ inline void drawTopStrip(NovaCanvas& c, const NovaState& st,
   }
 
   char bat[12];
-  snprintf(bat, sizeof(bat), "%u%%", (unsigned)st.battPct);
+  snprintf(bat, sizeof(bat), "%u%%", (unsigned)st.tel.battPct);
   ui::drawTextRight(c, ui::fontAscii14(), UI_SAFE_R - kStripPadX + ox, 24 + oy, bat, WHITE, bgCol);
 }
 

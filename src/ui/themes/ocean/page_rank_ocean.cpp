@@ -158,14 +158,14 @@ bool drawRankRowsAndScrollbar(NovaCanvas& c, const NovaState& st, float scrollY,
                       row.r == 1 ? ui::COL_GOLD : (active ? ui::COL_MINT : ui::COL_TEXT), rowBg);
   }
 
-  int16_t maxS = maxScrollFor(st.nRows);
+  int16_t maxS = maxScrollFor(st.rank.nRows);
   if (maxS > 0) {
     const int16_t sbX = 351;
     const int16_t sbY = LIST_TOP;
     const int16_t sbH = LIST_BOTTOM - LIST_TOP - 6;
     ui::aaFillRoundRect(c, sbX, sbY, 4, sbH, 2, ui::COL_TRACK, ui::COL_TRACK);
     int16_t thumbH = (int16_t)((int32_t)sbH * (LIST_BOTTOM - LIST_TOP) /
-                               (st.nRows * ROW_PITCH));
+                               (st.rank.nRows * ROW_PITCH));
     if (thumbH < 24) thumbH = 24;
     int16_t clampedScroll = scrollPx;
     if (clampedScroll < 0) clampedScroll = 0;
@@ -186,7 +186,7 @@ void drawRankHeaderAndFooter(NovaCanvas& c, const NovaState& st, bool drawTopBar
   }
   c.fillRect(0, LIST_BOTTOM, UI_W, UI_H - LIST_BOTTOM, ui::COL_BG);
 
-  int16_t maxS = maxScrollFor(st.nRows);
+  int16_t maxS = maxScrollFor(st.rank.nRows);
   int16_t clampedScroll = (int16_t)lroundf(scrollY);
   if (clampedScroll < 0) clampedScroll = 0;
   if (clampedScroll > maxS) clampedScroll = maxS;
@@ -194,11 +194,11 @@ void drawRankHeaderAndFooter(NovaCanvas& c, const NovaState& st, bool drawTopBar
   int firstVis = (clampedScroll + 12) / ROW_PITCH + 1;
   int lastVis = (clampedScroll + (LIST_BOTTOM - LIST_TOP) - 12) / ROW_PITCH + 1;
   if (firstVis < 1) firstVis = 1;
-  if (lastVis > st.nRows) lastVis = st.nRows;
+  if (lastVis > st.rank.nRows) lastVis = st.rank.nRows;
   if (lastVis < firstVis) lastVis = firstVis;
 
   char titleBuf[40];
-  snprintf(titleBuf, sizeof(titleBuf), "编程榜 %d-%d/%u", firstVis, lastVis, (unsigned)st.nRows);
+  snprintf(titleBuf, sizeof(titleBuf), "编程榜 %d-%d/%u", firstVis, lastVis, (unsigned)st.rank.nRows);
   ui::drawText(c, ui::fontCjk16(), 20, 84, titleBuf, ui::COL_TEXT, ui::COL_BG);
 
   const char* modeLbl = (viewMode == 0) ? "B·F·K 维度" : "审美 · 耗时";
@@ -209,17 +209,17 @@ void drawRankHeaderAndFooter(NovaCanvas& c, const NovaState& st, bool drawTopBar
 
   if (hasScrolled) {
     char ageBuf[16];
-    if (st.rankRxMs == 0) {
+    if (st.rank.rxMs == 0) {
       snprintf(ageBuf, sizeof(ageBuf), "--");
     } else {
-      uint32_t ageSec = (st.nowMs >= st.rankRxMs) ? ((st.nowMs - st.rankRxMs) / 1000u) : 0u;
+      uint32_t ageSec = (st.tel.nowMs >= st.rank.rxMs) ? ((st.tel.nowMs - st.rank.rxMs) / 1000u) : 0u;
       if (ageSec < 60) snprintf(ageBuf, sizeof(ageBuf), "%us前", (unsigned)ageSec);
       else if (ageSec < 3600) snprintf(ageBuf, sizeof(ageBuf), "%um前", (unsigned)(ageSec / 60));
       else snprintf(ageBuf, sizeof(ageBuf), "%uh前", (unsigned)(ageSec / 3600));
     }
     char footBuf[64];
-    const char* src = st.rankSrc[0] ? st.rankSrc : "ModelDial";
-    const char* lic = st.rankLic[0] ? st.rankLic : "CC BY 4.0";
+    const char* src = st.rank.src[0] ? st.rank.src : "ModelDial";
+    const char* lic = st.rank.lic[0] ? st.rank.lic : "CC BY 4.0";
     snprintf(footBuf, sizeof(footBuf), "%s · %s · 更新于 %s", src, lic, ageBuf);
     ui::drawTextCentered(c, ui::fontCjk14(), UI_W / 2, 424, footBuf, ui::COL_MUTED, ui::COL_BG);
   } else {
@@ -230,7 +230,7 @@ void drawRankHeaderAndFooter(NovaCanvas& c, const NovaState& st, bool drawTopBar
 
 void drawListOcean(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScrolled, uint8_t viewMode,
                    int8_t topLiftPx) {
-  if (st.nRows == 0) return;
+  if (st.rank.nRows == 0) return;
   bool topTouched = drawRankRowsAndScrollbar(c, st, scrollY, viewMode, topLiftPx);
   drawRankHeaderAndFooter(c, st, topTouched, scrollY, hasScrolled, viewMode);
 }
@@ -238,7 +238,7 @@ void drawListOcean(NovaCanvas& c, const NovaState& st, float scrollY, bool hasSc
 void drawOcean(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScrolled, uint8_t viewMode,
                int8_t topLiftPx) {
   c.fillScreen(ui::COL_BG);
-  if (st.nRows == 0) {
+  if (st.rank.nRows == 0) {
     ui::drawTopBar(c, st, 3);
     ui::drawText(c, ui::fontCjk16(), 22, 85, "ModelDial 编程榜", ui::COL_TEXT, ui::COL_BG);
     ui::drawCard(c, 22, 120, 324, 144, ui::COL_CARD, ui::COL_BORDER, 18);
@@ -259,7 +259,7 @@ UiAction tapOcean(int16_t x, int16_t y, uint8_t& viewMode, float) {
 }
 
 bool hitRectOcean(int16_t x, int16_t y, const NovaState& st, float, ui::Rect* out) {
-  if (!out || st.nRows == 0) return false;
+  if (!out || st.rank.nRows == 0) return false;
   if (BTN_MODE.contains(x, y)) { *out = BTN_MODE; return true; }
   return false;
 }

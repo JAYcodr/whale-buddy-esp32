@@ -57,19 +57,19 @@ void printStatCommand(const UiNav& nav) {
   Serial.printf("STAT fps=%.1f drawFps=%.1f pushUs=%lu idle=%lu draws=%lu "
                 "heap=%lu psram=%lu mhz=%u anim=%d pwr=%u brt=%u lcd=%u aod=%u "
                 "pg=%u th=%u tfps=%u cpu=%u/%u bat=%u%% %umV stage=%u chg=%umA tmp=%dC usb=%d\n",
-                snap.fps, snap.drawFps, (unsigned long)snap.pushUs,
-                (unsigned long)(snap.nowMs > snap.lastDrawMs ? snap.nowMs - snap.lastDrawMs : 0),
-                (unsigned long)snap.drawCount,
-                (unsigned long)snap.freeHeap, (unsigned long)snap.freePsram,
-                (unsigned)snap.cpuMhz, (int)nvaActiveState(),
-                (unsigned)snap.pwrProfile, (unsigned)snap.effBright,
-                snap.lcdOff ? 0u : 1u, snap.aodActive ? 1u : 0u,
+                snap.tel.fps, snap.tel.drawFps, (unsigned long)snap.tel.pushUs,
+                (unsigned long)(snap.tel.nowMs > snap.tel.lastDrawMs ? snap.tel.nowMs - snap.tel.lastDrawMs : 0),
+                (unsigned long)snap.tel.drawCount,
+                (unsigned long)snap.tel.freeHeap, (unsigned long)snap.tel.freePsram,
+                (unsigned)snap.tel.cpuMhz, (int)nvaActiveState(),
+                (unsigned)snap.tel.pwrProfile, (unsigned)snap.tel.effBright,
+                snap.tel.lcdOff ? 0u : 1u, snap.tel.aodActive ? 1u : 0u,
                 (unsigned)nav.currentPage(), (unsigned)ui::activeTheme(),
                 (unsigned)perfrec::lastTargetFps(),
-                (unsigned)snap.uiBusyPct, (unsigned)snap.decBusyPct,
-                (unsigned)snap.battPct, (unsigned)snap.battMv,
-                (unsigned)snap.battStage, (unsigned)snap.chgMa,
-                (int)snap.battTempC, snap.usbPresent ? 1 : 0);
+                (unsigned)snap.tel.uiBusyPct, (unsigned)snap.tel.decBusyPct,
+                (unsigned)snap.tel.battPct, (unsigned)snap.tel.battMv,
+                (unsigned)snap.tel.battStage, (unsigned)snap.tel.chgMa,
+                (int)snap.tel.battTempC, snap.tel.usbPresent ? 1 : 0);
   Serial.printf("fails=qin=%lu qaudio=%lu qnet=%lu fs=%lu nvs=%lu\n",
                 (unsigned long)hwBusInputDropCount(),
                 (unsigned long)hwAudioQueueDropCount(),
@@ -206,7 +206,7 @@ void handlePageCommand(const char* p, UiNav& nav, bool& needFull) {
   else if (strcmp(p, "tokens") == 0)   { nav.switchPage(UiPage::TOKENS, serialNowMs); needFull = true; }
   else if (strcmp(p, "chat") == 0)     { nav.switchPage(UiPage::CHAT, serialNowMs); needFull = true; }
   if (prevSerialPage == UiPage::HOME && nav.currentPage() != UiPage::HOME) {
-    novaStateWithLock([](NovaState& s) { s.dockExpanded = false; });
+    novaStateWithLock([](NovaState& s) { s.live.dockExpanded = false; });
   }
   g_pendingInteract = true;
 }

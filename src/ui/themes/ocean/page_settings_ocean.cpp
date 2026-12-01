@@ -300,7 +300,7 @@ void drawList(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, const
   // 尾巴：固件版本 + 设备号，滚到底才看得到
   if (y + ui::themes::SET_TAIL_H > ui::themes::SET_LIST_TOP && y < UI_H) {
     char tail[48];
-    snprintf(tail, sizeof(tail), "v%s · Nova-%s", NOVA_FW_VER, st.deviceId);
+    snprintf(tail, sizeof(tail), "v%s · Nova-%s", NOVA_FW_VER, st.net.deviceId);
     ui::drawTextCentered(c, ui::fontCjk14(), UI_W / 2, (int16_t)(y + 30), tail,
                          ui::COL_MUTED, ui::COL_BG);
   }

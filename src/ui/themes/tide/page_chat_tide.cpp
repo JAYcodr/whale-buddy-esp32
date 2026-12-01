@@ -14,20 +14,20 @@ using namespace ui::themes::chat_shared;
 namespace {
 
 void drawHeaderTide(NovaCanvas& c, const NovaState& st, const BoardSession* target) {
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
 
   c.fillRect(0, 38, UI_W, (int16_t)(VIEW_TOP_BASE + oy - 38), ui::tide::BG_COBALT);
   ui::tide::drawTopStrip(c, st, 5, ui::tide::BG_COBALT);
 
-  const char* hdTitle = st.chatDraftActive ? "确认一下"
-                       : (st.chatDelivery.kind != ChatDelivKind::NONE ? "已送达" : "命令看板");
+  const char* hdTitle = st.chat.draftActive ? "确认一下"
+                       : (st.chat.delivery.kind != ChatDelivKind::NONE ? "已送达" : "命令看板");
   ui::drawText(c, ui::fontCjk16(), (int16_t)(UI_SAFE_L + 2 + ox), (int16_t)(78 + oy),
                hdTitle, ui::tide::WHITE, ui::tide::BG_COBALT);
 
   char sub[72] = {};
   uint16_t subCol = ui::tide::WHITE_DIM;
-  if (st.chatDraftActive) {
+  if (st.chat.draftActive) {
     snprintf(sub, sizeof(sub), "说完了 · 确认一下");
   } else if (target) {
     char rawSub[72];
@@ -83,7 +83,7 @@ void drawSessionCardTide(NovaCanvas& c, const NovaState& st, const BoardSession&
   }
 
   char timeBuf[24];
-  fmtSessTime(s, st.nowMs, st.boardRxMs, timeBuf, sizeof(timeBuf));
+  fmtSessTime(s, st.tel.nowMs, st.board.rxMs, timeBuf, sizeof(timeBuf));
   const uint16_t timeW = ui::measureText(c, ui::fontCjk14(), timeBuf).w;
   const int16_t rightReserve = (int16_t)(timeW + (selected && !expanded ? 38 : 16));
 
@@ -173,7 +173,7 @@ void drawSessionCardTide(NovaCanvas& c, const NovaState& st, const BoardSession&
 void drawLastSayBoxTide(NovaCanvas& c, const NovaState& st, const ui::Rect& lr) {
   c.fillRect(lr.x, lr.y, lr.w, lr.h, ui::tide::SURF_DEEP);
   char ago[20];
-  fmtAgoText(st.lastSayAgeSec, st.lastSayRxMs, st.nowMs, ago, sizeof(ago));
+  fmtAgoText(st.chat.lastSayAgeSec, st.chat.lastSayRxMs, st.tel.nowMs, ago, sizeof(ago));
   char hd[48];
   snprintf(hd, sizeof(hd), "上次播报 · %s · 点按重播", ago);
   ui::drawText(c, ui::fontCjk14(), (int16_t)(lr.x + 12), (int16_t)(lr.y + 21),
@@ -181,13 +181,13 @@ void drawLastSayBoxTide(NovaCanvas& c, const NovaState& st, const ui::Rect& lr) 
   ui::drawIcon(c, kIconPlay12, (int16_t)(lr.x + lr.w - 22), (int16_t)(lr.y + 10), ui::tide::WHITE);
 
   char line[128];
-  ui::fitUtf8Line(c, ui::fontCjk14(), st.lastSayText, (int16_t)(lr.w - 24), line, sizeof(line));
+  ui::fitUtf8Line(c, ui::fontCjk14(), st.chat.lastSayText, (int16_t)(lr.w - 24), line, sizeof(line));
   ui::drawText(c, ui::fontCjk14(), (int16_t)(lr.x + 12), (int16_t)(lr.y + 44),
                line, ui::tide::WHITE, ui::tide::SURF_DEEP);
 }
 
 void drawDeliveryCardTide(NovaCanvas& c, const NovaState& st, const ui::Rect& dr) {
-  const ChatDelivery& d = st.chatDelivery;
+  const ChatDelivery& d = st.chat.delivery;
 
   char title[40] = {};
   uint16_t accentBar = ui::tide::WHITE;
@@ -196,8 +196,8 @@ void drawDeliveryCardTide(NovaCanvas& c, const NovaState& st, const ui::Rect& dr
       snprintf(title, sizeof(title), "已送达");
       break;
     case ChatDelivKind::RUN: {
-      uint32_t extra = (d.updatedMs > 0 && st.nowMs >= d.updatedMs)
-                         ? ((st.nowMs - d.updatedMs) / 1000u) : 0u;
+      uint32_t extra = (d.updatedMs > 0 && st.tel.nowMs >= d.updatedMs)
+                         ? ((st.tel.nowMs - d.updatedMs) / 1000u) : 0u;
       snprintf(title, sizeof(title), "在跑 · %lu 秒", (unsigned long)(d.secs + extra));
       break;
     }
@@ -224,7 +224,7 @@ void drawDeliveryCardTide(NovaCanvas& c, const NovaState& st, const ui::Rect& dr
 
   if (d.kind == ChatDelivKind::REPLY) {
     char ago[20];
-    fmtAgoText(d.secs, d.updatedMs, st.nowMs, ago, sizeof(ago));
+    fmtAgoText(d.secs, d.updatedMs, st.tel.nowMs, ago, sizeof(ago));
     ui::drawTextRight(c, ui::fontCjk14(), (int16_t)(dr.x + dr.w - 14), (int16_t)(dr.y + 30),
                       ago, ui::tide::MUTED_ON_W, ui::tide::WHITE);
   }
@@ -258,15 +258,15 @@ void drawDeliveryCardTide(NovaCanvas& c, const NovaState& st, const ui::Rect& dr
 }
 
 void drawBoardViewTide(NovaCanvas& c, const NovaState& st) {
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   const uint8_t n = boardCount(st);
 
-  if (st.chatDelivery.kind != ChatDelivKind::NONE) {
+  if (st.chat.delivery.kind != ChatDelivKind::NONE) {
     const int sIdx = deliverySessionIndex(st);
     if (sIdx >= 0) {
-      const BoardSession& bs = st.boardSessions[sIdx];
-      const bool sel = (strcmp(bs.id, st.boardTargetId) == 0);
+      const BoardSession& bs = st.board.sessions[sIdx];
+      const bool sel = (strcmp(bs.id, st.board.targetId) == 0);
       drawSessionCardTide(c, st, bs, delivTargetRect(st), sel, false, false);
     }
     if (n > 1) {
@@ -290,21 +290,21 @@ void drawBoardViewTide(NovaCanvas& c, const NovaState& st) {
     ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(UI_W / 2 + ox),
                          (int16_t)(VIEW_TOP_BASE + 94 + oy),
                          "暂无活跃 DSH 会话", ui::tide::WHITE_DIM, ui::tide::SURF_DEEP);
-    if (st.lastSayText[0]) drawLastSayBoxTide(c, st, lastSayRect(st, 0));
+    if (st.chat.lastSayText[0]) drawLastSayBoxTide(c, st, lastSayRect(st, 0));
     return;
   }
 
   const uint8_t showCount = (n <= 3) ? n : 3;
   const int expIdx = expandedIndex(st);
   for (uint8_t i = 0; i < showCount; i++) {
-    const BoardSession& bs = st.boardSessions[i];
-    const bool sel = (strcmp(bs.id, st.boardTargetId) == 0);
+    const BoardSession& bs = st.board.sessions[i];
+    const bool sel = (strcmp(bs.id, st.board.targetId) == 0);
     const bool exp = ((int)i == expIdx);
     const bool mini = (expIdx >= 0 && !exp);
     drawSessionCardTide(c, st, bs, boardCardRect(st, i, showCount, expIdx), sel, exp, mini);
   }
 
-  if (expIdx < 0 && st.lastSayText[0]) {
+  if (expIdx < 0 && st.chat.lastSayText[0]) {
     drawLastSayBoxTide(c, st, lastSayRect(st, showCount));
   }
 }
@@ -316,11 +316,11 @@ void drawDraftViewTide(NovaCanvas& c, const NovaState& st) {
   ui::drawText(c, ui::fontCjk14(), (int16_t)(dc.x + 14), (int16_t)(dc.y + 24),
                "识别到", ui::tide::BG_COBALT, ui::tide::WHITE);
 
-  const char* dtxt = st.chatDraftText[0] ? st.chatDraftText : "...";
+  const char* dtxt = st.chat.draftText[0] ? st.chat.draftText : "...";
   ui::drawWrappedUtf8(c, ui::fontCjk16(), (int16_t)(dc.x + 14), (int16_t)(dc.y + 52),
                       (int16_t)(dc.w - 28), 24, 3, dtxt, ui::tide::SURF_INK, ui::tide::WHITE);
 
-  const BoardSession* target = novaBoardFind(st, st.boardTargetId);
+  const BoardSession* target = novaBoardFind(st, st.board.targetId);
   if (target && target->state == BoardSessState::WAIT) target = nullptr;
   if (!target) target = novaBoardDefaultTarget(st);
 
@@ -367,7 +367,7 @@ void drawDraftViewTide(NovaCanvas& c, const NovaState& st) {
                  "目标在跑 · 排队等本轮，打断立即插话",
                  ui::tide::MUTED_ON_W, ui::tide::WHITE);
   } else if (target) {
-    const bool over = st.chatDraftTruncated;
+    const bool over = st.chat.draftTruncated;
     c.fillRect(rPrimary.x, rPrimary.y, rPrimary.w, rPrimary.h,
                over ? ui::tide::SURF_TINT : ui::tide::BG_COBALT);
     ui::drawTextCenteredInRect(c, ui::fontCjk14(), rPrimary, over ? "超长" : "发送",
@@ -388,32 +388,32 @@ void drawDraftViewTide(NovaCanvas& c, const NovaState& st) {
 
 void drawDockTide(NovaCanvas& c, const NovaState& st) {
   const ui::Rect r = dockBtnRect(st);
-  if (st.recState == 2) {
+  if (st.rec.state == 2) {
     c.fillRect(r.x, r.y, r.w, r.h, ui::tide::WHITE);
     char upBuf[24];
-    snprintf(upBuf, sizeof(upBuf), "上传中 %u%%", (unsigned)st.recUploadPct);
+    snprintf(upBuf, sizeof(upBuf), "上传中 %u%%", (unsigned)st.rec.uploadPct);
     ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(r.x + r.w / 2), (int16_t)(r.y + 22),
                          upBuf, ui::tide::SURF_INK, ui::tide::WHITE);
     const int16_t bx = (int16_t)(r.x + 22);
     const int16_t bw = (int16_t)(r.w - 44);
     c.fillRect(bx, (int16_t)(r.y + 32), bw, 5, ui::tide::SURF_TINT);
-    int16_t fw = (int16_t)(((int32_t)bw * st.recUploadPct + 50) / 100);
+    int16_t fw = (int16_t)(((int32_t)bw * st.rec.uploadPct + 50) / 100);
     if (fw > bw) fw = bw;
     if (fw > 0) c.fillRect(bx, (int16_t)(r.y + 32), fw, 5, ui::tide::BG_COBALT);
-  } else if (st.recState == 3 || st.recState == 4) {
+  } else if (st.rec.state == 3 || st.rec.state == 4) {
     c.drawRect(r.x, r.y, r.w, r.h, ui::tide::WHITE);
     c.drawRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, ui::tide::WHITE);
     ui::drawTextCenteredInRect(c, ui::fontCjk16(), r,
-                               st.recState == 3 ? "等待回执..." : "识别中...",
+                               st.rec.state == 3 ? "等待回执..." : "识别中...",
                                ui::tide::WHITE, ui::tide::BG_COBALT);
-  } else if (st.chatDraftActive) {
+  } else if (st.chat.draftActive) {
     c.drawRect(r.x, r.y, r.w, r.h, ui::tide::WHITE_LINE);
     ui::drawTextCenteredInRect(c, ui::fontCjk14(), r, "请先确认上方草稿",
                                ui::tide::WHITE_DIM, ui::tide::BG_COBALT);
-  } else if (st.recState == 5) {
+  } else if (st.rec.state == 5) {
     c.fillRect(r.x, r.y, r.w, r.h, ui::tide::BG_CRIMSON);
     char errRaw[48], errFit[48];
-    snprintf(errRaw, sizeof(errRaw), "%s · 按住重试", st.recErr[0] ? st.recErr : "识别失败");
+    snprintf(errRaw, sizeof(errRaw), "%s · 按住重试", st.rec.err[0] ? st.rec.err : "识别失败");
     ui::fitUtf8Line(c, ui::fontCjk14(), errRaw, (int16_t)(r.w - 28), errFit, sizeof(errFit));
     ui::drawTextCenteredInRect(c, ui::fontCjk14(), r, errFit,
                                ui::tide::WHITE, ui::tide::BG_CRIMSON);
@@ -432,14 +432,14 @@ void drawDockTide(NovaCanvas& c, const NovaState& st) {
 }
 
 void drawRecordingOverlayTide(NovaCanvas& c, const NovaState& st) {
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
-  const uint16_t bg = st.boardHoldCancel ? ui::tide::BG_CRIMSON : ui::tide::BG_NIGHT;
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
+  const uint16_t bg = st.board.holdCancel ? ui::tide::BG_CRIMSON : ui::tide::BG_NIGHT;
   const uint16_t dim = ui::tide::dimOn(bg);
   c.fillScreen(bg);
 
   ui::drawTextCentered(c, ui::fontAscii14(), (int16_t)(UI_W / 2 + ox), (int16_t)(82 + oy),
-                       st.boardHoldCancel ? "RELEASE TO CANCEL" : "RECORDING // VOICE", dim, bg);
+                       st.board.holdCancel ? "RELEASE TO CANCEL" : "RECORDING // VOICE", dim, bg);
 
   constexpr int kBars = 15;
   constexpr int16_t barW = 5;
@@ -448,8 +448,8 @@ void drawRecordingOverlayTide(NovaCanvas& c, const NovaState& st) {
   const int16_t x0 = (int16_t)(UI_W / 2 - totalW / 2 + ox);
   const int16_t cy = (int16_t)(152 + oy);
   const uint16_t barCol = ui::tide::WHITE;
-  const float phase = (float)(st.recDurMs / 90u) * 0.65f;
-  const float amp = 0.25f + 0.75f * ((float)(st.recLevel > 100 ? 100 : st.recLevel) / 100.0f);
+  const float phase = (float)(st.rec.durMs / 90u) * 0.65f;
+  const float amp = 0.25f + 0.75f * ((float)(st.rec.level > 100 ? 100 : st.rec.level) / 100.0f);
 
   for (int i = 0; i < kBars; i++) {
     const float centerWeight = 1.0f - fabsf((float)i - 7.0f) / 8.5f;
@@ -460,7 +460,7 @@ void drawRecordingOverlayTide(NovaCanvas& c, const NovaState& st) {
     c.fillRect((int16_t)(x0 + i * (barW + barGap)), (int16_t)(cy - h / 2), barW, h, barCol);
   }
 
-  uint32_t durMs = st.recDurMs;
+  uint32_t durMs = st.rec.durMs;
   if (durMs > 10000u) durMs = 10000u;
   char durBuf[16];
   snprintf(durBuf, sizeof(durBuf), "%u.%u", (unsigned)(durMs / 1000u),
@@ -469,7 +469,7 @@ void drawRecordingOverlayTide(NovaCanvas& c, const NovaState& st) {
                        durBuf, ui::tide::WHITE, bg);
 
   ui::drawTextCentered(c, ui::fontCjk16(), (int16_t)(UI_W / 2 + ox), (int16_t)(334 + oy),
-                       st.boardHoldCancel ? "松开手指即作废" : "松开发送 · 上滑取消",
+                       st.board.holdCancel ? "松开手指即作废" : "松开发送 · 上滑取消",
                        ui::tide::WHITE, bg);
 
   ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(UI_W / 2 + ox), (int16_t)(362 + oy),
@@ -477,30 +477,30 @@ void drawRecordingOverlayTide(NovaCanvas& c, const NovaState& st) {
 }
 
 void drawToastTide(NovaCanvas& c, const NovaState& st) {
-  if (!st.boardToast[0]) return;
-  if (st.nowMs < st.boardToastStartMs || (st.nowMs - st.boardToastStartMs) >= 1500u) return;
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
-  const ui::TextMetrics tm = ui::measureText(c, ui::fontCjk14(), st.boardToast);
+  if (!st.board.toast[0]) return;
+  if (st.tel.nowMs < st.board.toastStartMs || (st.tel.nowMs - st.board.toastStartMs) >= 1500u) return;
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
+  const ui::TextMetrics tm = ui::measureText(c, ui::fontCjk14(), st.board.toast);
   int16_t tw = (int16_t)(tm.w + 28);
   if (tw < 96) tw = 96;
   if (tw > UI_SAFE_W) tw = UI_SAFE_W;
   const ui::Rect tr{ (int16_t)((UI_W - tw) / 2 + ox), (int16_t)(66 + oy), tw, 28 };
   c.fillRect(tr.x, tr.y, tr.w, tr.h, ui::tide::WHITE);
-  ui::drawTextCenteredInRect(c, ui::fontCjk14(), tr, st.boardToast,
+  ui::drawTextCenteredInRect(c, ui::fontCjk14(), tr, st.board.toast,
                              ui::tide::SURF_INK, ui::tide::WHITE);
 }
 
 void drawChatTide(NovaCanvas& c, const NovaState& st) {
-  if (st.recState == 1) {
+  if (st.rec.state == 1) {
     drawRecordingOverlayTide(c, st);
     return;
   }
-  const BoardSession* target = novaBoardFind(st, st.boardTargetId);
+  const BoardSession* target = novaBoardFind(st, st.board.targetId);
   const uint16_t bg = ui::tide::BG_COBALT;
   c.fillScreen(bg);
   drawHeaderTide(c, st, target);
-  if (st.chatDraftActive) drawDraftViewTide(c, st);
+  if (st.chat.draftActive) drawDraftViewTide(c, st);
   else                    drawBoardViewTide(c, st);
   drawDockTide(c, st);
   drawToastTide(c, st);

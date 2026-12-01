@@ -25,21 +25,21 @@ uint32_t s_lastGestureMs = 0;
 // 只影响渲染路径，不产生 decision 上行。
 void clearApproval() {
   novaStateWithLock([](NovaState& st) {
-    if (!st.approvalActive) return;
-    st.approvalActive = false;
-    st.apGen++;
+    if (!st.approval.active) return;
+    st.approval.active = false;
+    st.approval.gen++;
   });
 }
 
 void injectApproval(uint32_t nowMs) {
   novaStateWithLock([nowMs](NovaState& st) {
-    snprintf(st.apId, sizeof(st.apId), "%s", "perfrec");
-    snprintf(st.apTool, sizeof(st.apTool), "%s", "bash");
-    snprintf(st.apReason, sizeof(st.apReason), "%s", "性能记录：审批浮层采样");
-    st.apTtlMs = 120000;
-    st.apArrivedMs = nowMs;
-    st.approvalActive = true;
-    st.apGen++;
+    snprintf(st.approval.id, sizeof(st.approval.id), "%s", "perfrec");
+    snprintf(st.approval.tool, sizeof(st.approval.tool), "%s", "bash");
+    snprintf(st.approval.reason, sizeof(st.approval.reason), "%s", "性能记录：审批浮层采样");
+    st.approval.ttlMs = 120000;
+    st.approval.arrivedMs = nowMs;
+    st.approval.active = true;
+    st.approval.gen++;
   });
 }
 
@@ -80,7 +80,7 @@ void apply(const perf::Step& p, uint32_t nowMs, UiNav& nav, bool& needFull) {
     if (p.page == (uint8_t)UiPage::SETTINGS) pageSettingsSetTab(p.tab);
     nav.switchPage((UiPage)p.page, nowMs);
     if (p.page != (uint8_t)UiPage::HOME) {
-      novaStateWithLock([](NovaState& st) { st.dockExpanded = false; });
+      novaStateWithLock([](NovaState& st) { st.live.dockExpanded = false; });
     }
     needFull = true;
   }

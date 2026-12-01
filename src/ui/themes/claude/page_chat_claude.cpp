@@ -51,13 +51,13 @@ const char* clDelivTitle(ChatDelivKind k, uint16_t* col) {
 }
 
 void clReceiptClock(const NovaState& st, uint32_t atMs, char* out, size_t cap) {
-  uint32_t ageMs = (st.nowMs > atMs) ? (st.nowMs - atMs) : 0u;
+  uint32_t ageMs = (st.tel.nowMs > atMs) ? (st.tel.nowMs - atMs) : 0u;
   const uint32_t ageMin = ageMs / 60000u;
   if (ageMin >= 1440u) {
     snprintf(out, cap, "--:--");
     return;
   }
-  int32_t nowMin = (int32_t)st.hour * 60 + (int32_t)st.minute;
+  int32_t nowMin = (int32_t)st.tel.hour * 60 + (int32_t)st.tel.minute;
   int32_t at = nowMin - (int32_t)ageMin;
   if (at < 0) at += 1440;
   snprintf(out, cap, "%02d:%02d", (int)(at / 60), (int)(at % 60));
@@ -76,7 +76,7 @@ void clMicIcon(NovaCanvas& c, int16_t x, int16_t cy, uint16_t col) {
 
 int clTargetIndex(const NovaState& st, uint8_t show) {
   for (uint8_t i = 0; i < show; i++) {
-    if (st.boardTargetId[0] && strcmp(st.boardSessions[i].id, st.boardTargetId) == 0) return (int)i;
+    if (st.board.targetId[0] && strcmp(st.board.sessions[i].id, st.board.targetId) == 0) return (int)i;
   }
   return (show > 0) ? 0 : -1;
 }
@@ -91,8 +91,8 @@ void clDrawSession(NovaCanvas& c, const NovaState& st, const BoardSession& s, bo
 
   char elBuf[16];
   uint32_t elSec = s.elapsedSec;
-  if (s.state == BoardSessState::RUN && st.boardRxMs > 0 && st.nowMs >= st.boardRxMs) {
-    elSec += (st.nowMs - st.boardRxMs) / 1000u;
+  if (s.state == BoardSessState::RUN && st.board.rxMs > 0 && st.tel.nowMs >= st.board.rxMs) {
+    elSec += (st.tel.nowMs - st.board.rxMs) / 1000u;
   }
   clElapsed(elSec, elBuf, sizeof(elBuf));
 
@@ -146,8 +146,8 @@ void clDrawButton(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy) {
   const int16_t by = (int16_t)(cl::chBtnY + oy);
   const int16_t bw = (int16_t)(cl::X1 - cl::X0);
   const int16_t x1 = (int16_t)(cl::X1 + ox);
-  const bool rec = (st.recState == 1);
-  const bool cancel = rec && st.boardHoldCancel;
+  const bool rec = (st.rec.state == 1);
+  const bool cancel = rec && st.board.holdCancel;
 
   if (!rec) {
     c.fillRect(bx, by, bw, cl::chBtnH, T.accent);
@@ -172,8 +172,8 @@ void clDrawButton(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy) {
     return;
   }
 
-  const float amp = 0.30f + 0.70f * ((float)(st.recLevel > 100 ? 100 : st.recLevel) / 100.0f);
-  const float phase = (float)(st.nowMs / 90u) * 0.65f;
+  const float amp = 0.30f + 0.70f * ((float)(st.rec.level > 100 ? 100 : st.rec.level) / 100.0f);
+  const float phase = (float)(st.tel.nowMs / 90u) * 0.65f;
   const int16_t cy = (int16_t)(by + cl::chBtnH / 2);
   for (int i = 0; i < cl::chBars; i++) {
     const float wave = 0.35f + 0.65f * fabsf(sinf((float)i * 0.9f + phase));
@@ -186,7 +186,7 @@ void clDrawButton(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy) {
   ui::drawText(c, ui::fontCjk14(), (int16_t)(bx + 114), (int16_t)(by + 28), "正在录音…", fgCol,
                bgCol);
   char durBuf[12];
-  uint32_t durMs = st.recDurMs;
+  uint32_t durMs = st.rec.durMs;
   if (durMs > 10000u) durMs = 10000u;
   snprintf(durBuf, sizeof(durBuf), "%u.%us", (unsigned)(durMs / 1000u),
            (unsigned)((durMs % 1000u) / 100u));
@@ -211,8 +211,8 @@ void clDrawDraftCard(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy)
   cl::elbow(c, x0, (int16_t)(cl::chRecvBase - 10 + oy), 9, T.accent);
 
   char clock[8];
-  clReceiptClock(st, st.chatDraftStartMs, clock, sizeof(clock));
-  const BoardSession* tgt = novaBoardFind(st, st.boardTargetId);
+  clReceiptClock(st, st.chat.draftStartMs, clock, sizeof(clock));
+  const BoardSession* tgt = novaBoardFind(st, st.board.targetId);
   char raw[72];
   if (tgt && tgt->name[0]) snprintf(raw, sizeof(raw), "草稿 · %s · 发往 %s", clock, tgt->name);
   else snprintf(raw, sizeof(raw), "草稿 · %s · 未选会话", clock);
@@ -221,12 +221,12 @@ void clDrawDraftCard(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy)
                   sizeof(line));
   ui::drawText(c, ui::fontCjk14(), (int16_t)(x0 + 12), (int16_t)(cl::chRecvBase + oy), line, T.dim,
                T.bg);
-  const bool over = st.chatDraftTruncated;
+  const bool over = st.chat.draftTruncated;
   cl::textRight(c, ui::fontCjk14(), x1, (int16_t)(cl::chRecvBase + oy),
                 over ? "超长" : "待确认", over ? T.accent : T.accentInk, T.bg);
 
   char textBuf[80];
-  ui::fitUtf8Line(c, ui::fontCjk14(), st.chatDraftText,
+  ui::fitUtf8Line(c, ui::fontCjk14(), st.chat.draftText,
                   (int16_t)(cl::X1 - cl::X0 - 24), textBuf, sizeof(textBuf));
   ui::drawText(c, ui::fontCjk14(), (int16_t)(x0 + 12), (int16_t)(cl::chRecvTextBase + oy), textBuf,
                T.ink, T.bg);
@@ -243,8 +243,8 @@ void clDrawDraftCard(NovaCanvas& c, const NovaState& st, int16_t ox, int16_t oy)
 
 void drawChatClaude(NovaCanvas& c, const NovaState& st) {
   const cl::Palette& T = cl::T();
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   c.fillRect(0, 0, UI_W, UI_H, T.bg);
   cl::topBar(c, st);
 
@@ -261,17 +261,17 @@ void drawChatClaude(NovaCanvas& c, const NovaState& st) {
 
   int16_t y = cl::chListTop;
   for (uint8_t i = 0; i < show; i++) {
-    clDrawSession(c, st, st.boardSessions[i], (int)i == targetIdx, &y, ox, oy);
+    clDrawSession(c, st, st.board.sessions[i], (int)i == targetIdx, &y, ox, oy);
   }
   if (show == 0) {
     ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(cl::CX + ox), (int16_t)(150 + oy),
                          "还没有会话", T.muted, T.bg);
   }
 
-  if (st.chatDraftActive) {
+  if (st.chat.draftActive) {
     clDrawDraftCard(c, st, ox, oy);
     ui::drawText(c, ui::fontCjk14(), x0, (int16_t)(cl::chHintBase + oy),
-                 st.chatDraftTruncated ? "超 100 字 · 点重录重说" : "点重录可重说 · 点发送交给会话",
+                 st.chat.draftTruncated ? "超 100 字 · 点重录重说" : "点重录可重说 · 点发送交给会话",
                  T.muted, T.bg);
     cl::footer(c, 5, 6, cl::sigForPet(settingsGet().petKind), ox, oy);
     return;
@@ -279,23 +279,23 @@ void drawChatClaude(NovaCanvas& c, const NovaState& st) {
 
   cl::hline(c, x0, (int16_t)(cl::chRuleRecv + oy), (int16_t)(cl::X1 - cl::X0), T.line);
   uint16_t rcCol = T.muted;
-  if (st.chatDelivery.kind != ChatDelivKind::NONE) {
-    const char* title = clDelivTitle(st.chatDelivery.kind, &rcCol);
+  if (st.chat.delivery.kind != ChatDelivKind::NONE) {
+    const char* title = clDelivTitle(st.chat.delivery.kind, &rcCol);
     cl::elbow(c, x0, (int16_t)(cl::chRecvBase - 10 + oy), 9, rcCol);
     char clock[8];
-    clReceiptClock(st, st.chatDelivery.updatedMs, clock, sizeof(clock));
+    clReceiptClock(st, st.chat.delivery.updatedMs, clock, sizeof(clock));
     char lineBuf[40];
     snprintf(lineBuf, sizeof(lineBuf), "回执 · %s · %s", clock, title);
     ui::drawText(c, ui::fontCjk14(), (int16_t)(x0 + 12), (int16_t)(cl::chRecvBase + oy), lineBuf,
                  T.dim, T.bg);
-    if (st.chatDelivery.secs > 0) {
+    if (st.chat.delivery.secs > 0) {
       char secBuf[16];
-      clElapsed(st.chatDelivery.secs, secBuf, sizeof(secBuf));
+      clElapsed(st.chat.delivery.secs, secBuf, sizeof(secBuf));
       cl::textRight(c, ui::fontAscii14(), x1, (int16_t)(cl::chRecvBase + oy), secBuf, T.muted,
                     T.bg);
     }
     char textBuf[80];
-    ui::fitUtf8Line(c, ui::fontCjk14(), st.chatDelivery.text,
+    ui::fitUtf8Line(c, ui::fontCjk14(), st.chat.delivery.text,
                     (int16_t)(cl::X1 - cl::X0 - 24), textBuf, sizeof(textBuf));
     ui::drawText(c, ui::fontCjk14(), (int16_t)(x0 + 12), (int16_t)(cl::chRecvTextBase + oy),
                  textBuf, T.ink, T.bg);
@@ -310,7 +310,7 @@ void drawChatClaude(NovaCanvas& c, const NovaState& st) {
   clDrawButton(c, st, ox, oy);
 
   ui::drawText(c, ui::fontCjk14(), x0, (int16_t)(cl::chHintBase + oy),
-               "松开发送 · 上滑取消 · 确认再发", st.boardHoldCancel ? T.danger : T.muted, T.bg);
+               "松开发送 · 上滑取消 · 确认再发", st.board.holdCancel ? T.danger : T.muted, T.bg);
   cl::footer(c, 5, 6, cl::sigForPet(settingsGet().petKind), ox, oy);
 }
 
@@ -319,7 +319,7 @@ int claudeChatRows(const NovaState& st, int16_t* top, int16_t* bot, int cap) {
   const uint8_t show = (n > cl::chSessMax) ? (uint8_t)cl::chSessMax : n;
   int target = -1;
   for (uint8_t i = 0; i < show; i++) {
-    if (st.boardTargetId[0] && strcmp(st.boardSessions[i].id, st.boardTargetId) == 0) {
+    if (st.board.targetId[0] && strcmp(st.board.sessions[i].id, st.board.targetId) == 0) {
       target = (int)i;
       break;
     }
@@ -328,7 +328,7 @@ int claudeChatRows(const NovaState& st, int16_t* top, int16_t* bot, int cap) {
   int16_t y = cl::chListTop;
   int out = 0;
   for (uint8_t i = 0; i < show && out < cap; i++) {
-    const BoardSession& s = st.boardSessions[i];
+    const BoardSession& s = st.board.sessions[i];
     if (top) top[out] = (int16_t)(y - 16);
     y = (int16_t)(y + cl::chNameStep);
     const uint8_t steps = (s.nSteps <= MAX_SESS_STEPS) ? s.nSteps : (uint8_t)MAX_SESS_STEPS;
@@ -344,21 +344,21 @@ int claudeChatRows(const NovaState& st, int16_t* top, int16_t* bot, int cap) {
 }
 
 bool claudeIsHoldBtn(int16_t x, int16_t y, const NovaState& st) {
-  if (st.recState == 1 || st.chatDraftActive) return false;
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  if (st.rec.state == 1 || st.chat.draftActive) return false;
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   return ui::Rect{ (int16_t)(cl::X0 + ox), (int16_t)(cl::chBtnY + oy),
                    (int16_t)(cl::X1 - cl::X0), cl::chBtnH }.contains(x, y);
 }
 
 bool claudeIsAnimating(const NovaState& st) {
-  return st.recState == 1;
+  return st.rec.state == 1;
 }
 
 int claudeDamage(const NovaState& st, ui::Rect* out, int maxRects) {
-  if (st.recState != 1 || !out || maxRects <= 0) return 0;
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  if (st.rec.state != 1 || !out || maxRects <= 0) return 0;
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   int n = 0;
   out[n++] = ui::Rect{ (int16_t)(cl::X0 + ox), (int16_t)(cl::chBtnY + oy),
                        (int16_t)(cl::X1 - cl::X0), cl::chBtnH };
@@ -370,10 +370,10 @@ int claudeDamage(const NovaState& st, ui::Rect* out, int maxRects) {
 }
 
 UiAction claudeTap(int16_t x, int16_t y, const NovaState& st) {
-  if (st.recState == 1) return UiAction{};
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
-  if (st.chatDraftActive) {
+  if (st.rec.state == 1) return UiAction{};
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
+  if (st.chat.draftActive) {
     if (clDraftSendRect(ox, oy).contains(x, y)) {
       return UiAction{ UiAction::CHAT_DRAFT_SEND, 0 };
     }
@@ -394,10 +394,10 @@ UiAction claudeTap(int16_t x, int16_t y, const NovaState& st) {
 }
 
 bool claudeHitRect(int16_t x, int16_t y, const NovaState& st, ui::Rect* out) {
-  if (!out || st.recState == 1) return false;
-  const int16_t ox = ui::burnOffsetX(st.burnInStep);
-  const int16_t oy = ui::burnOffsetY(st.burnInStep);
-  if (st.chatDraftActive) {
+  if (!out || st.rec.state == 1) return false;
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
+  if (st.chat.draftActive) {
     const ui::Rect send = clDraftSendRect(ox, oy);
     const ui::Rect redo = clDraftRedoRect(ox, oy);
     if (send.contains(x, y)) { *out = send; return true; }

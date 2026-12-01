@@ -128,10 +128,10 @@ void onSaveParams() {
 void onApStart(WiFiManager*) {
   s_portalActive = true;
   novaStateWithLock([&](NovaState& st) {
-    st.wifiApMode = true;
-    st.wifiConnected = false;
-    st.mqttConnected = false;
-    strncpy(st.apSsid, s_apName, sizeof(st.apSsid) - 1);
+    st.net.wifiApMode = true;
+    st.net.wifiConnected = false;
+    st.net.mqttConnected = false;
+    strncpy(st.net.apSsid, s_apName, sizeof(st.net.apSsid) - 1);
   });
   Serial.printf("net: AP portal started: %s\n", s_apName);
 }
@@ -145,7 +145,7 @@ void onMqttMessage(String& topic, String& payload) {
   // 心跳类 topic（time/tts）的 handler 不碰 NovaState，但它们证明链路活着。
   // 在这里统一刷新存活时间，否则每 30s 的 time 心跳不算数，状态栏会误报「滞后」。
   if (protoApplyMessage(suffix, payload.c_str(), payload.length(), now)) {
-    novaStateWithLock([&](NovaState& st) { st.lastMqttRxMs = now; });
+    novaStateWithLock([&](NovaState& st) { st.net.lastMqttRxMs = now; });
   }
 }
 
@@ -171,9 +171,9 @@ void runPendingMicUpload() {
 
   if (!job.pcm || job.sampleCount == 0 || !s_mqtt.connected()) {
     novaStateWithLock([](NovaState& st) {
-      st.recState = 5;
-      snprintf(st.recErr, sizeof(st.recErr), "MQTT未连接");
-      st.recGen++;
+      st.rec.state = 5;
+      snprintf(st.rec.err, sizeof(st.rec.err), "MQTT未连接");
+      st.rec.gen++;
     });
     s_micUploading = false;
     return;
@@ -198,9 +198,9 @@ void runPendingMicUpload() {
   if (mLen <= 0 || mLen >= (int)sizeof(meta) ||
       !s_mqtt.publish(topic, meta, mLen, false, 1)) {
     novaStateWithLock([](NovaState& st) {
-      st.recState = 5;
-      snprintf(st.recErr, sizeof(st.recErr), "发送头失败");
-      st.recGen++;
+      st.rec.state = 5;
+      snprintf(st.rec.err, sizeof(st.rec.err), "发送头失败");
+      st.rec.gen++;
     });
     s_micUploading = false;
     return;
@@ -227,17 +227,17 @@ void runPendingMicUpload() {
     s_mqtt.loop();
     const uint8_t pct = (uint8_t)(((uint32_t)(seq + 1) * 100u) / totalChunks);
     novaStateWithLock([&](NovaState& st) {
-      st.recUploadPct = pct;
-      st.recGen++;
+      st.rec.uploadPct = pct;
+      st.rec.gen++;
     });
     vTaskDelay(pdMS_TO_TICKS(6));
   }
 
   if (aborted) {
     novaStateWithLock([](NovaState& st) {
-      st.recState = 5;
-      snprintf(st.recErr, sizeof(st.recErr), "MQTT断开");
-      st.recGen++;
+      st.rec.state = 5;
+      snprintf(st.rec.err, sizeof(st.rec.err), "MQTT断开");
+      st.rec.gen++;
     });
     s_micUploading = false;
     return;
@@ -253,15 +253,15 @@ void runPendingMicUpload() {
 
   novaStateWithLock([&](NovaState& st) {
     if (!endOk) {
-      st.recState = 5;
-      st.recWaitStartMs = 0;
-      snprintf(st.recErr, sizeof(st.recErr), "结束包失败");
-    } else if (st.recState == 2) {
-      st.recState = 3;  // SENT_WAIT_ACK
-      st.recUploadPct = 100;
-      st.recWaitStartMs = millis();
+      st.rec.state = 5;
+      st.rec.waitStartMs = 0;
+      snprintf(st.rec.err, sizeof(st.rec.err), "结束包失败");
+    } else if (st.rec.state == 2) {
+      st.rec.state = 3;  // SENT_WAIT_ACK
+      st.rec.uploadPct = 100;
+      st.rec.waitStartMs = millis();
     }
-    st.recGen++;
+    st.rec.gen++;
   });
   s_micUploading = false;
 }
@@ -288,7 +288,7 @@ void publishHello(bool online) {
 void netTaskFn(void*) {
   char devId[16] = "";
   novaStateWithLock([&](NovaState& st) {
-    strncpy(devId, st.deviceId, sizeof(devId) - 1);
+    strncpy(devId, st.net.deviceId, sizeof(devId) - 1);
     devId[sizeof(devId) - 1] = '\0';
   });
   snprintf(s_apName, sizeof(s_apName), "Nova-%s", strlen(devId) >= 4 ? devId + strlen(devId) - 4 : devId);
@@ -356,7 +356,7 @@ void netTaskFn(void*) {
       WiFi.mode(WIFI_STA);
       WiFi.persistent(true);
       WiFi.begin(s_reqSsid, s_reqPass);
-      novaStateWithLock([](NovaState& st) { st.wifiApMode = false; });
+      novaStateWithLock([](NovaState& st) { st.net.wifiApMode = false; });
       Serial.printf("net: connecting STA to %s...\n", s_reqSsid);
     }
     if (s_cancelPortalReq && s_portalActive) {
@@ -365,7 +365,7 @@ void netTaskFn(void*) {
       s_portalActive = false;
       WiFi.mode(WIFI_STA);
       WiFi.begin();
-      novaStateWithLock([](NovaState& st) { st.wifiApMode = false; });
+      novaStateWithLock([](NovaState& st) { st.net.wifiApMode = false; });
     }
 
     if (s_portalActive) {
@@ -384,18 +384,18 @@ void netTaskFn(void*) {
     }
 
     novaStateWithLock([&](NovaState& st) {
-      st.wifiConnected = wifiUp;
-      st.wifiApMode = s_portalActive;
+      st.net.wifiConnected = wifiUp;
+      st.net.wifiApMode = s_portalActive;
       if (wifiUp) {
         String ipStr = WiFi.localIP().toString();
-        strncpy(st.ip, ipStr.c_str(), sizeof(st.ip) - 1);
-        st.rssi = (int8_t)WiFi.RSSI();
+        strncpy(st.net.ip, ipStr.c_str(), sizeof(st.net.ip) - 1);
+        st.net.rssi = (int8_t)WiFi.RSSI();
       } else {
-        st.ip[0] = '\0';
-        st.rssi = 0;
+        st.net.ip[0] = '\0';
+        st.net.rssi = 0;
       }
-      st.mqttConnected = s_mqtt.connected();
-      s_mqttReady = st.mqttConnected;
+      st.net.mqttConnected = s_mqtt.connected();
+      s_mqttReady = st.net.mqttConnected;
     });
 
     if (wifiUp && !s_portalActive) {
@@ -422,8 +422,8 @@ void netTaskFn(void*) {
             applyTxPower(s_usbPresent, (int8_t)WiFi.RSSI());
             s_mqttReady = true;
             novaStateWithLock([&](NovaState& st) {
-              st.mqttConnected = true;
-              st.lastMqttRxMs = now;
+              st.net.mqttConnected = true;
+              st.net.lastMqttRxMs = now;
             });
           } else {
             nextConnectAttemptMs = now + retryBackoffMs;
@@ -615,18 +615,18 @@ bool netStartMicUpload(const int16_t* pcm, size_t sampleCount, uint16_t clipId,
                        float rmsDb, uint16_t clipPermille) {
   if (!pcm || sampleCount == 0) {
     novaStateWithLock([](NovaState& st) {
-      st.recState = 5;
-      snprintf(st.recErr, sizeof(st.recErr), "无有效音频");
-      st.recGen++;
+      st.rec.state = 5;
+      snprintf(st.rec.err, sizeof(st.rec.err), "无有效音频");
+      st.rec.gen++;
     });
     return false;
   }
   if (!s_mqttReady || s_micUploading || s_micUpPending) {
     const bool busy = s_mqttReady;
     novaStateWithLock([&](NovaState& st) {
-      st.recState = 5;
-      snprintf(st.recErr, sizeof(st.recErr), busy ? "正在上传中" : "MQTT未连接");
-      st.recGen++;
+      st.rec.state = 5;
+      snprintf(st.rec.err, sizeof(st.rec.err), busy ? "正在上传中" : "MQTT未连接");
+      st.rec.gen++;
     });
     return false;
   }
