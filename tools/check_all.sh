@@ -96,6 +96,9 @@ run_motion_probe_checks() {
 run_step "motion probe" run_motion_probe_checks
 MOTION_N=$(num_checked)
 
+# 文档链接巡检：现役文档里的相对链接 / 图片必须存在（归档文档不校验）。
+run_step "docs links" python3 tools/lint_docs_links.py
+
 # 烧屏巡检只警告，不计入失败。
 bash tools/lint_burn_offset.sh || true
 PASS=$((PASS + 1)); TOTAL=$((TOTAL + 1))

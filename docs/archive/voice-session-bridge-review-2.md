@@ -1,5 +1,9 @@
 # 第二轮评审综合：五方意见与事实修正
 
+> **[已归档] 2026-12-01 迁入。** 一次性任务书 / 历史交接，停在当时的提交：2026-11-24 第二轮评审综合。
+> 里面的行号、数字与架构描述都已过时（`main.cpp` 已拆到 `src/app/`、主题已拆进 `src/ui/themes/`、像素基线 51 → 100）。
+> **现行代码与契约以 [docs/ARCHITECTURE.md](../ARCHITECTURE.md) 为准**；本文只作历史背景与决策依据参考，不要按它改代码。决策记录，不是规格。
+
 评审对象：[问题陈述](voice-session-bridge-brief.md)、[第一轮综合](voice-session-bridge-review-1.md)
 参与：DeepSeek、Kimi、crbon、hydrogen、hy4
 日期：2026-11-24

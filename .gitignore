@@ -23,3 +23,6 @@ tools/sim/out/
 
 # Local mic test recordings
 recordings/
+
+# Agent 工作区（workbuddy 记忆与草稿，不进仓库）
+.workbuddy/

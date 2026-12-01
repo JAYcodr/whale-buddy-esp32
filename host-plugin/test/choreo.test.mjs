@@ -1,5 +1,6 @@
 // v0.6.0 24 动作扩容：normalizeChoreo 白名单 / 回退 / 防重复，以及三端动作表的同步性。
-// 契约：docs/pet-expressiveness-plan.md §1（索引 0..23）。
+// 契约：src/model/pet_profile.h:AnimIdx + docs/ARCHITECTURE.md §4.2（索引 0..23）。
+// 逐条动作语义与镜像白名单的历史表在 docs/archive/pet-expressiveness-plan.md §1（已归档）。
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';

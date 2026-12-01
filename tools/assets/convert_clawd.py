@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """把 克码人生 · Clawd (cc-clawd) 精灵表转成设备可播的 NVA2 帧序列包。
 
-特性（按 docs/CLAWD-HANDOFF.md 约束实现）：
+特性（按 docs/archive/CLAWD-HANDOFF.md 的容量/尺寸约束实现；现役真源是 src/model/pet_profile.h）：
   1. 解析 pack.json，在 144x144 标准画布按 box.x/box.y 复原每一帧；
   2. 以 anchor.x (72) 为中心对称裁边，底部统一对齐画布底边 (144) 以确保切动作不横跳/穿地；
   3. 缩放倍数用 NEAREST 最近邻，保住硬朗像素边。默认 1.5x（最大 207x216）：

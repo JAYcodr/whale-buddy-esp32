@@ -1,11 +1,26 @@
-# Nova Buddy — 架构参考（AI 改动入口）
+# Nova Buddy — 架构参考（唯一技术真源）
 
-> **同步**：2026-12-01 · 分支 `main` · 提交 `40b70f9` · 固件 `0.6.0` · 插件 `0.3.0`
-> **读者**：AI 与改动者。只回答三件事：**代码在哪、契约是什么、改一处会碰坏什么**。需求与取舍在 [NOVA-BUDDY-PLAN.md](NOVA-BUDDY-PLAN.md)。
-> **维护**：契约变了先改 §3 再改代码；新增模块 / 任务 / 主题 / 宠物 / 板型同步 §2 / §4 / §7 / §8；图里不许出现代码已删除的名字。
-> **同步摘要（相对 2026-11-26 版）**：`main.cpp` 拆成 `app/` 七件套；UI 按主题拆进 `ui/themes/{ocean,tide,claude}/`（ThemeOps 函数表）；双宠物（Nova 走 LittleFS、Clawd 走 TF 卡）与三套主题 + 值班簿浅色；四块板型抽象（逻辑画布不再写死 368×448）；动画仲裁 / 帧率策略 / 退场机抽成可单测的纯逻辑；像素基线 51 → 100 项。
+> **同步**：2026-12-01 · 分支 `main` · 提交 `eecfdea` · 固件 `0.6.0` · 插件 `0.3.0`
+> **读者**：AI 与改动者。只回答三件事：**代码在哪、契约是什么、改一处会碰坏什么**。为什么这么设计在 [docs/archive/](archive/)（历史决策档案）。
+> **维护**：契约变了先改 §3 再改代码；新增模块 / 任务 / 主题 / 宠物 / 板型同步 §2 / §4 / §7 / §8；坑进了 §6 就只在这里维护一份（别的文档不再抄第二遍）；图里不许出现代码已删除的名字。
+> **怎么读**：别整份啃。按下面这张表挑 1–2 节；改代码的常规路径是 **§6（坑）→ §7（影响面）→ §2.1（模块边界）**。
 > **图**：[docs/diagrams/](diagrams/) 是下列 mermaid 的 PNG 导出；两者冲突以本文件为准。
 > **入口**：[AGENTS.md](../AGENTS.md)（文档地图、常用命令、提交约定）。
+
+## 目录
+
+| 节 | 内容 | 什么时候看 |
+|---|---|---|
+| [§0](#0-速览) | 形态 / 板型 / 主题 / 宠物速览、代码地图（§0.1）、配置与凭据（§0.2） | 第一次接手、找不到文件 |
+| [§1](#1-分层与数据流) | 宿主 ↔ 设备全景图；跨界只有 MQTT 一条路 | 判断某件事该在 Mac 还是设备上做 |
+| [§2](#2-设备端模块任务与同步) | 模块边界（§2.1）、任务划分（§2.2）、跨任务同步（§2.3）、单帧循环（§2.4）、板型抽象（§2.5） | 改固件、加模块、动任务或帧循环 |
+| [§3](#3-协议宿主--设备) | 主题总表（§3.1）、载荷契约（§3.2）、状态主链路（§3.3）、审批（§3.4）、语音看板（§3.5）、TTS（§3.6）、抓取支线（§3.7）、宠物剧本（§3.8） | 动任何 MQTT 字段 |
+| [§4](#4-页面主题宠物电源) | 页面环（§4.1）、24 动作与调度（§4.2）、电源与帧率（§4.3）、配网（§4.4）、两张注册表（§4.5） | 改 UI、主题、宠物、AOD |
+| [§5](#5-渲染管线) | 全屏 / 增量推屏、脏矩形口径、几何约束 | 画面错位、花屏、推屏耗时 |
+| [§6](#6-不变量与坑改之前先看这张表) | 按域分组的坑清单（协议 / 渲染 / 电源 / 音频 / 配网 / 宠物 / 宿主 / 设置 / 工程） | 动手前只扫你那一段 |
+| [§7](#7-施工影响地图) | 改一处牵连哪几处、必测什么 | 评估回归面 |
+| [§8](#8-模块耦合速查) | 谁跟谁怎么连、边界在哪 | 想加跨模块调用 |
+| [§9](#9-改完怎么验) | 验收口径：改完跑什么、看什么数 | 提交前 |
 
 ---
 
@@ -28,10 +43,10 @@
 
 | 路径 | 职责 | 改动注意 |
 |---|---|---|
-| `host-plugin/index.js` | cordis 入口：inject `tokenMeter` / `sessionController` / `sessions`+`sessionTitle`，装配 bridge | 见 §6-4 |
+| `host-plugin/index.js` | cordis 入口：inject `tokenMeter` / `sessionController` / `sessions`+`sessionTitle`，装配 bridge | 见 §6.7-1 / §6.7-2 |
 | `host-plugin/lib/bridge.js` | 会话聚合、state/sessions 节流发布、审批仲裁、chat 投递、定时器、按宠物分支 | 最大模块，改动风险最高 |
 | `host-plugin/lib/fetchers.js` | 余额 / OpenCode / OpenDesign / ModelDial 抓取与磁盘缓存 | 失败域独立 |
-| `host-plugin/lib/tokens.js` | 会话日志 → 按日 token 聚合 | 见 §6-5 |
+| `host-plugin/lib/tokens.js` | 会话日志 → 按日 token 聚合 | 见 §6.1-9 |
 | `host-plugin/lib/ai.js` · `adpcm.js` | LLM 剧本 / 摘要 / 回复 / TTS，WAV → NVAD ADPCM；`petBounds` 与固件宠物档案对齐 | 主备两路、15–25s 超时 |
 | `host-plugin/lib/asr.js` | mic 分片重组 + MiMo ASR | 60s 过期淘汰 |
 | `host-plugin/lib/power.js` | 电源事件日志、续航/充电估算 | 只写 `~/.dsh/nova-buddy/` |
@@ -176,7 +191,7 @@ graph TD
 | `hw/border.cpp` | 2.16 屏边告警灯（预留，当前无调用点） | display | — |
 | `net/net.cpp` | WiFiManager、MQTT 任务、发送队列、mic 上传、PS/发射功率 | proto · settings · state | 不写业务字段，只写连接态 |
 | `net/proto.cpp` | JSON 编解码、`apply*`、`protoBuild*` | state · settings · rtc · audio · bus · battery_model · aod_policy | 下行唯一落点，持锁写 |
-| `model/state.cpp` | 全局态 + 互斥锁 + 整份拷贝 | — | 见 §6-6 |
+| `model/state.cpp` | 全局态 + 互斥锁 + 整份拷贝 | — | 见 §6.9-1 |
 | `model/settings.cpp` · `settings.h` | NVS 表驱动读写、迁移、`prefs` | log | 键名不可改 |
 | `model/settings_menu.h` | 设置页行表（分组/选项/滑块/开关/动作） | settings | 加设置项＝加行 + `kSettings` 一条 |
 | `model/pet_profile.h` | 宠物档案：尺寸/镜像白名单/台词/资产路径 | 无 Arduino 依赖 | **加宠物只改 `kProfiles[]` 一行** |
@@ -508,6 +523,8 @@ stateDiagram-v2
 
 **六处同序**（改一处必改全部）：`nva.h:NvaAnimKey`、`nva.cpp:ANIM_NAMES`、`proto.cpp:kAnimNames`（`static_assert == 24`）、`ai.js:VALID_ANIMS`、`themes/home_shared.h:kDemoTags`（`static_assert`）、`pet_profile.h:AnimIdx`。
 
+> 24 个动作逐条的语义、`allowMirror` 与资产名：**现役真源是 `pet_profile.h`**；历史对照表在 [archive/pet-expressiveness-plan.md](archive/pet-expressiveness-plan.md) §1（只作参考，别按它改）。
+
 **调度优先级**（`model/anim_arbiter.h`，自上而下、先命中先定；返回值同时带上 `AnimReason`，可进 Flight Recorder 观测「为什么播了这个动作」）
 
 | # | 条件 | 动作 | 说明 |
@@ -698,34 +715,115 @@ flowchart TD
 
 ## 6. 不变量与坑（改之前先看这张表）
 
+**这一份是唯一副本**：别的文档（含 `HANDOFF.md`）不再抄第二遍。编号 `§6.域-序号` 是稳定引用，**别重排**，新坑追加到对应域末尾。动手前只扫自己那一段。
+
+### 6.1 协议与载荷
+
 | # | 规则 | 违反的后果 |
 |---|---|---|
-| 1 | `err` 只能是字面量 `true`；异常原文走 `errMsg`；`msg` 不含「异常」 | 布尔求值成 0，错误态永不显示 / 误报 |
-| 2 | `approval`、`choreo`、`tts`、`chat`、`mic_ack` 都不 retain | 重连重放幽灵弹窗 / 旧剧本 / 旧语音 |
-| 3 | 审批同 `id` 幂等（不重置到达时间、不 `apGen++`） | 倒计时回满、到达音重播 |
-| 4 | `ctx.tokenMeter` 在派发路径外求值；监听 `global:true`，审批 `prepend` | 回调第一行抛 inject 错误被吞成 warn：「事件到了但不执行」 |
-| 5 | 会话日志按 `28 B5 2F FD` 逐帧解压 | `createZstdDecompress` 解完首帧即报 `Unknown frame descriptor` |
-| 6 | 排他资源：I2C 只 `task_bus`（含麦克风增益寄存器）；canvas 只 `task_ui`；MQTT 句柄只 `task_net`；解码缓冲只 `task_decode`；TF 卡只在 `sd_fmt` 期间 | 总线冲突 / 帧撕裂 / 句柄竞态 |
-| 7 | `pushRect` 三条几何约束（偶对齐、宽≥18、≥240 整行带） | 丢列、花屏、撕裂 |
-| 8 | AOD 期间禁止 `nvaSetState`；进入只看端侧闲置；退场机没走完不许硬切 AOD | 站着睡；长任务把表盘顶掉；哈欠演一半被掐 |
-| 9 | 重配网先 `s_wm->disconnect()`；别用 `WiFi.disconnect(true,false)+AP_STA` | portal 下一轮自己关掉（「点了没反应」）/ 真机 panic |
-| 10 | TTS 文本先压到 ≤40 显示宽（`clipForTts`） | 超 98304B 被静默丢弃，表现为「没声音」 |
-| 11 | 设置键名逐字固定；新增项同时进 `kSettings` **和** `settings_menu.h:kRows` | 老设备读不到 / 设置页没有入口 / prefs 键错位 |
-| 12 | 中文字段截断用 `novaSafeUtf8Copy` | 半个 UTF-8 字符 → 花屏方块 |
-| 13 | 设备上行 JSON 受 448B 限制（`NetTxMsg.payload`）；下行不受（读缓冲 4096） | 上行截断成非法 JSON，宿主静默丢包 |
-| 14 | 审批浮层期间 `animPage=false` | 驱动动画把浮层画回去覆盖 |
-| 15 | SLEEP / YAWN 期间本地巡游与 choreo 都必须停步（`resting` 闸） | 熟睡的宠物被拉着「梦游」、顶着 Zzz 说元气台词 |
-| 16 | 动作表六处同序，`0..8` 不许改序，新动作只追加 | 资产文件名、协议名、导演白名单三者错位，播出错动作 |
-| 17 | 镜像白名单按宠物配置；新动作默认不镜像 | 带文字/道具的动作左右翻转后文字反了 |
-| 18 | 舞台绘制与命中都用 `burnOffset`；粒子/气泡不许越出脏矩形 | 按钮点歪 2px、粒子残影 |
-| 19 | 16MB 分区只覆盖 1.8 env，`spiffs` label 不可改名 | 其他板 8MB 装不下 24 包；改名后 `LittleFS.begin()` 挂载失败 |
-| 20 | 宠物资产根目录只经 `app::resolveActivePetRoot()`：TF > LittleFS > 回落 nova | 换宠物后读不到资产 → 黑屏/掉回光球；Clawd 丢卡时不能崩 |
-| 21 | 新页面不许出现裸 `368`/`448`（屏参只在 `src/boards/`） | `check_all.sh` 直接拦；小板布局溢出 |
-| 22 | 分层：`model/` 禁引 hw/ui/net/app/Arduino；`hw/` 禁引 ui/net/app；`ui/` 不直调 hw 写接口 | 主机单测编不过 / 依赖反向 / `check_all.sh` 门禁失败 |
-| 23 | `src/app/` 单文件 ≤500 行 | `check_all.sh` 门禁失败（渲染/动作逻辑请拆回页面或纯策略） |
-| 24 | 主题差异只能落在 `ThemeOps` / palette / `ThemeSpec`；老主题（OCEAN/TIDE）的渲染分支不许为了新主题改动 | 像素基线里 51 个老主题 case 全红，等于重做一遍视觉 |
+| 1 | `err` 只能是字面量 `true`，异常原文走平级 `errMsg`；`state.msg` 不许含「异常」二字（`proto.cpp` 用 `strstr` 兜底判错） | ArduinoJson 7 对 `{"err":1}` / `"true"` / 对象一律求值 0 → 错误态永不显示；正常消息带「异常」被判成报错 |
+| 2 | `approval` / `approval_end` / `choreo` / `tts` / `chat` / `mic_ack` **都不 retain** | 重连重放幽灵弹窗 / 旧剧本 / 旧语音 |
+| 3 | 审批同 `id` 幂等：不重置 `apArrivedMs`、不 `apGen++` | 倒计时回满、到达音重播 |
+| 4 | 上行 JSON 装 `NetTxMsg.payload[448]`（`net.cpp` 内）；下行读缓冲 4096 | 上行截断成非法 JSON，宿主静默丢包 |
+| 5 | 聊天正文上限 `NOVA_CHAT_TEXT_MAX = 300B`，超了**整条拒绝不截断**；草稿超限上屏标 `chatDraftTruncated` 并禁发送 | 静默截断会把一句话切在半个汉字上 |
+| 6 | `stat` 载荷缓冲 320B，加字段时一起看 | 字段被吞 / 越界写 |
+| 7 | 中文字段截断一律 `novaSafeUtf8Copy` | 半个 UTF-8 字符 → 花屏方块 |
+| 8 | `prefs` 只带 `toHost` 的 5 项（`snd/tts/quiet/choreo/pet`），键名逐字固定 | 宿主侧读到脏配置 / 换宠物不生效 |
+| 9 | 会话日志按 magic `28 B5 2F FD` 逐帧解压；token 页**不能**走 `ctx.sessions`（只列 live session） | `createZstdDecompress` 解完首帧即报 `Unknown frame descriptor`；历史账目全空 |
 
----
+### 6.2 渲染与页面
+
+| # | 规则 | 违反的后果 |
+|---|---|---|
+| 1 | `pushRect` 三条几何约束：行列偶对齐、宽 ≥18、宽 ≥240 走整行带零拷贝 | 丢列、花屏、撕裂 |
+| 2 | 增量矩形契约：`-1` = 无增量表（整块推）、`0` = 本帧没变、`N>0` = 前 N 块逐块推；**别改成 bool** | 该推的不推（画面不跟）/ 全屏白推（掉帧） |
+| 3 | 浮层一律禁局部重绘：AOD、审批、配网、HOME 异常浮层；由 `model/frame_policy.h` 的 `animPage/tokensPage/p4Page` 收口。新增任何 `pageXxxDrawStage` 局部路径，条件里都要带这三道闸 | 历史事故：停在鲸群页进表盘，鱼群按 AOD 的 4fps 继续往表盘上画 |
+| 4 | 绘制与命中判定必须共用同一个矩形函数（含 `burnOffset`） | 两边各算一次迟早差一格，按钮点歪 2px |
+| 5 | spark / Zzz / 气泡只在当前帧框 `curX0..curY1` 内画，推送区取上一帧框 ∪ 本帧框，越界的粒子直接丢 | 残影 / 脏矩形外的像素不被推、也不被清 |
+| 6 | 新页面不许出现裸 `368` / `448`，屏参只在 `src/boards/`，页面只认 `UI_W/UI_H/UI_SAFE_*` | `check_all.sh` 直接拦；小板布局溢出 |
+| 7 | 脏矩形只推「内容真正活动的带」（鲸鱼只在 88px 里动，别推 194px） | 白搬 58% 像素，27ms/帧 |
+| 8 | DIN 92 没有冒号，`--:--` 会掉到 fallback 字体；没时间就整块换文字提示 | 表盘上出现字体不一致的怪字形 |
+| 9 | 测试数据别用太理想的：码头会话名宽度写死 108px 的 bug 被「修渲染管线」这种短标题完美绕过（模拟器用例已改用「issue 核查与复盘」） | 短标题全绿、真实长标题溢出，上线才发现 |
+
+### 6.3 电源 / 充电 / AOD
+
+| # | 规则 | 违反的后果 |
+|---|---|---|
+| 1 | `hwBattery()` 只读缓存，别再往里加 I2C 读取 | 每次取电量都阻塞总线，触摸掉帧 |
+| 2 | 库仑计（0xA4）已开但**未校准**，只写进 `state` 给设置页看，不参与百分比 | 百分比乱跳 |
+| 3 | TS/NTC 的 JEITA 保护**没开**，温度用 PMU die 温度且偏保守 | 把 die 温度当电池温度做保护，误停充 |
+| 4 | **没设** `setLowBatShutdownThreshold()`（`power.cpp` 有注释说明）：它按未校准 gauge SOC 触发，可能在 3.7V 就硬关机。低电锚点交给模型（3.4V/10s → 0%） | 满电被关机 |
+| 5 | 到上限停充后**拔插才重新武装**，显示值会停在 90，不会自己掉到 86 再充 | 以为充电坏了 |
+| 6 | 充电使能位跨复位保持（`0x18 bit1`），必须由 `hwPowerInit()` 显式 `enableCellbatteryCharge()` | 重启后永远不充 |
+| 7 | 上限 100% 不能写 `pct >= limit`：满电会触发停充、AXP 到不了 DONE。`chargeGovernorStep()` 里 `limitPct >= 100` 直接清 latch | 设了 100% 反而充不满 |
+| 8 | 首帧 `rawPct`：CV/DONE 阶段也要算 OCV 表值，否则开机 `rawPct=0`，满电包从 0 按 1%/s 爬 | 刷完机显示 10% |
+| 9 | `battPct` 变化触发的全屏重绘有限流（5% 桶或 15s），别删 | 充电时整屏一直在推 |
+| 10 | **AOD 期间任何 `nvaSetState` 都要跳过** | 宠物被状态机改成 WAITING/IDLE，第一次上真机就是站着睡 |
+| 11 | 电池熄屏与 AOD 的边界在 `aod::shouldScreenOff()`：只要 `canUseAod()` 成立就不熄屏（交 AOD），否则按 `batSleepSec`；插电永不熄屏 | 改一头就把表盘熄掉，或把电耗干 |
+| 12 | 退场机不许跳过：到阈值先等当前动作播完（DRAINING ≤15s）→ 哈欠（≤10.5s）→ 进 AOD。验收 `{"cmd":"aodidle","sec":30}` 后静置 40 秒 | 硬切把动作掐一半 |
+| 13 | **进入 AOD 只看端侧输入闲置**，宿主 `run/wait` 不参与（那是「有没有任务」不是「有没有人」）；5 小时长任务会让屏亮一整天 | 屏在没人时亮一整天 |
+
+### 6.4 音频 / TTS / ASR
+
+| # | 规则 | 违反的后果 |
+|---|---|---|
+| 1 | TTS 单条上限 `98304B` ≈ 12.3 秒 ≈ 43–55 汉字，超了 `applyTtsChunk` 直接丢弃**且无提示** → 所有播报文本先 `clipForTts(≤40 显示宽)` | 表现为「没声音」，且日志里什么都没有 |
+| 2 | `force:true` 跳过 4 秒节流，必须配 `ttsDedupHit`（30s 窗口） | 连续异常语音串成一片 |
+| 3 | ASR 两端超时是配套的：宿主 15s、设备等 20s（`NOVA_REC_ASR_TIMEOUT_MS`） | 只改一头，设备先报「识别超时」 |
+| 4 | 短音听不见（`44d66ad`）：功放建立时间固定 150ms，点击音闸门要跟**实际音效长度**走。现场调 `{"cmd":"sfxdiag","pa":1}` / `{"cmd":"tone","f0":1000,"ms":60}` | 第一声总是被切掉 |
+| 5 | 点击/唤醒语音只认 `/audio/<variant>_0\|1.adp`；缺文件回退旧 `tap0-2`（所以换资产没重刷 LittleFS 也不会哑） | 改了文件名 → 永远播旧音 |
+
+### 6.5 配网
+
+| # | 规则 | 违反的后果 |
+|---|---|---|
+| 1 | 「重新配网」要先 `s_wm->disconnect()` 再开 portal；**错误修法**：`WiFi.disconnect(true,false)` + `WIFI_AP_STA` | 主循环有 `if (wifiUp && s_portalActive) stopConfigPortal();`，portal 起来下一轮自己关掉（「点了没反应」）/ 真机 panic |
+| 2 | 二维码静区要自己留 4 模块（ISO 18004）；`max_qrcode_version` 只影响 calloc 大小，不影响实际版本 | 组件自带 `print_console` 只留 border=2，扫不出 |
+
+### 6.6 宠物与资产
+
+| # | 规则 | 违反的后果 |
+|---|---|---|
+| 1 | 资产根目录只经 `app::resolveActivePetRoot()`：TF > LittleFS > 回落 nova | 换宠物后读不到资产 → 黑屏 / 掉回光球；Clawd 丢卡时不能崩 |
+| 2 | TF 卡串口写必须分片（USB-Serial/JTAG 接收队列只有 256B，一行超了命令静默消失）。用 `tools/stage_tf_pet.py`；**任何一块失败要整文件重来**，否则 `FILE_APPEND` 追加重复片段、`parsePack` 判非法 | 写进去的是坏文件，而且不报错 |
+| 3 | 动作枚举六处同序、`0..8` 不许改序、新动作只追加 | 资产名 / 协议名 / 导演白名单三者错位，播出错动作 |
+| 4 | 镜像白名单按宠物分别配置（`pet_profile.h:mirrorMask`，Nova 14 个 / Clawd 5 个），带文字 / 道具的动作不镜像 | 文字左右翻转 |
+
+### 6.7 宿主插件（`host-plugin/`）
+
+| # | 规则 | 违反的后果 |
+|---|---|---|
+| 1 | 监听必须带 `{ global: true }`（`session/event` / `session/disposed` / `approval/request` 按 agent scope 路由，profile 根作用域的监听会被 cordis 过滤掉）；审批 `prepend` | 事件永远不到 |
+| 2 | `ctx.tokenMeter` 要在派发路径外求值：`export const inject = ['tokenMeter']` + apply 里取一次存变量 | 回调里直接访问抛 `cannot get property "tokenMeter" without inject`，被吞成一条 warn：表现为「事件到了但桥接没执行」 |
+| 3 | 改完必须 **⌘Q 完全退出 DSH** 再启动 | ESM 模块缓存不因改文件失效，你会以为改没生效 |
+| 4 | 换宠物要清按宠物的缓存（`choreoPayload` / `recentAnims` / `recentMood` / `chatHistories`）并立即重编剧本；新增任何「跟着宠物走」的缓存都要挂进这个清理口 | 拿诺瓦的剧本和人设套给克码 |
+| 5 | `ai.js:petBounds` 的走动宽度必须跟 `pet_profile.h` 对齐 | choreo 的 x 越界，宠物走出舞台 |
+
+### 6.8 设置页
+
+| # | 规则 | 违反的后果 |
+|---|---|---|
+| 1 | **两张表一起改**：`model/settings_menu.h:kRows`（分组 / 顺序 / 行名 / 控件 / 选项集）决定界面，`model/settings.h:kSettings` 决定 NVS 键、默认值、取值域、是否随 `prefs` 上报 | 只改一边 = 「读不到」或「没入口」 |
+| 2 | 亮度 / 音量是滑块：拖动只改 `settingsMut()` 内存，**松手才发一次 `UiAction`** 落 NVS 并播 `SETTING_OK`；副作用（`pwr.bright.invalidate()`、`netPublishPrefs()`）在 `app/action_dispatch.cpp` 的 `handleAction` 里 | 每个 pointermove 都 `settingsSave()`，一秒几十次写会磨 flash；绕过 `handleAction` 会漏掉背光缓存失效和 `prefs` 上报 |
+| 3 | 亮度存储换过格式：NVS `brt` 从 0–4 档改成 20–100 百分比，迁移只在 `settingsLoad()`，写路径一律写新格式 | 老设备读成 4% 亮度 |
+| 4 | AOD 封顶也换了单位：`aod::brightnessPct(userPct, nightCap, night)`，`kCap1Pct=39 / kCap2Pct=59` | 封顶失效，夜里刺眼 |
+| 5 | 列表会压 header：主题实现里**先画列表、最后画 header**（`drawList()` 后 `drawHeader()`），顺序别倒；局部推屏只推 `pageSettingsListRect()` | 滚到中间时最上面一行画进顶栏 |
+| 6 | 设置页**不吃垂直 swipe**（`nav.onSwipe` 对 SETTINGS 返回空动作），垂直手势归列表滚动，返回走左上箭头 / Key1 | 想滚列表结果切页 |
+| 7 | 串口 `tap` / `page` 都算一次交互（`g_pendingInteract`）：不刷新 `lastInteractMs` 的话，切到设置页几十秒后就被 AOD 接管 | 串口调试一直看到表盘 |
+| 8 | `{"cmd":"page","page":"settings_*"}` 的 4 个参数是**跳转点**（滚到对应组，不是 tab） | 以为 tab 坏了 |
+
+### 6.9 工程与资源红线
+
+| # | 规则 | 违反的后果 |
+|---|---|---|
+| 1 | 排他资源：I2C 只 `task_bus`（含麦克风增益寄存器）；canvas 只 `task_ui`；MQTT 句柄只 `task_net`；解码缓冲只 `task_decode`；TF 卡只在 `sd_fmt` 期间 | 总线冲突 / 帧撕裂 / 句柄竞态 |
+| 2 | 分层：`model/` 禁引 hw/ui/net/app/Arduino；`hw/` 禁引 ui/net/app；`ui/` 不直调 hw 写接口 | 主机单测编不过 / 依赖反向 / `check_all.sh` 门禁失败 |
+| 3 | `src/app/` 单文件 ≤500 行 | `check_all.sh` 门禁失败（渲染 / 动作逻辑请拆回页面或纯策略） |
+| 4 | 16MB 分区只覆盖 1.8 env，`spiffs` label 不可改名；TF 卡只有 1.8 有（`BOARD_HAS_SDMMC`） | 其他板 8MB 装不下 24 包；改名后 `LittleFS.begin()` 挂载失败；编译出空实现 |
+| 5 | 主题差异只能落在 `ThemeOps` / palette / `ThemeSpec`；老主题（OCEAN/TIDE）的渲染分支不许为新主题改动 | 像素基线里 51 个老主题 case 全红，等于重做一遍视觉 |
+| 6 | 新增主题 / 宠物 / 设置项一律走结构表注册，禁止在页面或业务里加 `isClaudeTheme()` / `isTideTheme()` / `petKind ==` 特判 | 每加一套就要改 N 个页面，回归面无边界 |
+| 7 | **中文字形只有 GB2312 一级常用字**（`tools/fonts/gen_aafonts.py` 的 0xB0–0xD7 区 + `PUNCT_AND_EXTRA`）。缺字是**静默不画** | 屏上出现空行 / 半句话，且没有任何报错；Emoji 一定不画 |
+| 8 | 凭据不进仓库：key / token / cookie / 账号密码 / 个人联系方式；`~/.dsh/nova-buddy/*.key`、`*.cookie` 只在本地 | 泄露即轮换。内网 IP / deviceId / broker 地址不算红线，别为此改默认值 |
 
 ## 7. 施工影响地图
 
@@ -748,7 +846,7 @@ flowchart TD
 | `pages.h` 新增 `UiAction` | `app/action_dispatch.cpp` 的 switch 必须补齐 | 中 | 新交互 + 现有交互回归 |
 | `settings.h` 新字段 | NVS 键 + 默认值 + prefs + `settings_menu.h` 行 | 中 | `bash tools/test_settings.sh` + 断电重启仍生效 |
 | `hw/audio.cpp` 录音 / 增益 / 功放延时 | 录音电平、mic 上传、短音可闻性 | 中 | `node tools/rec_receiver.mjs` + 真机点一下听 |
-| `hw/sdcard.cpp` / `stage_tf_pet.py` | Clawd 资产通道、格式化 | 中高 | 串口 `{"cmd":"sd"}` `{"cmd":"pet":1}` + 完整重写一遍 |
+| `hw/sdcard.cpp` / `stage_tf_pet.py` | Clawd 资产通道、格式化 | 中高 | 串口 `{"cmd":"sd"}`、`{"cmd":"pet","pet":"clawd"}` + 完整重写一遍 |
 | `sfx_table.json` / `gen_sfx_cues.py` | 电子音效 | 低 | `python3 tools/assets/gen_sfx_cues.py --check` + `--play` 试听 |
 | `convert_pet.py` / `convert_clawd.py` / 分区表 | 资产体积与分区 | 高 | 重转 → `bash tools/prep_data.sh` → 全量烧录并确认 LittleFS 挂载 |
 | `src/boards/*.h` | 全部页面几何与推屏路径 | 高 | 目标板 `test_display_geom.sh` + 真机截图 |
@@ -766,7 +864,7 @@ flowchart TD
 | `ui/page_*.cpp` | `ui/themes/*` | 页面外壳调 `ThemeOps`，把几何与状态传下去 | ⚠️ QUOTA/DETAIL/APPROVAL 还是内联分支，边界尚未收口 |
 | `model/*` | 硬件/UI | 纯逻辑，零 Arduino 依赖 | 主机单测直接编译；新策略优先放这里 |
 | `task_net` | `settings` | 读 broker 配置；配网回调写 + `settingsSave` | ⚠️ 回调在 net 任务写 NVS，与 UI 的 `settingsMut()` 无锁 —— 实际只在 portal 期间 |
-| `bridge.js` | DSH 事件 / `ctx.tokenMeter` | `global:true` + waterfall `prepend`；tokenMeter 派发外求值 | ⚠️ 见 §6-4 |
+| `bridge.js` | DSH 事件 / `ctx.tokenMeter` | `global:true` + waterfall `prepend`；tokenMeter 派发外求值 | ⚠️ 见 §6.7-1 / §6.7-2 |
 | `bridge.js` | `sessionController` | `list` 校验 + `follow` / `prompt` 投递 | 失败必须回 `chat{fail}`，不能静默 |
 | `ai.js` | 外部 LLM / TTS / ASR | 主备两路、15–25s 超时；按宠物分支人设 | 失败返回 null，不阻塞桥接 |
 | `power.js` | `stat` / `pwr` 上行 | 有界日志 + CSV/MD 报告 | 只写 `~/.dsh/nova-buddy/` |
@@ -775,34 +873,20 @@ flowchart TD
 
 ## 9. 改完怎么验
 
-| 目的 | 命令 |
-|---|---|
-| **总回归**（改代码后必跑） | `bash tools/check_all.sh` —— 14 个 run_step（battery / aod / proto / settings / display geom / motion easing / runtime policies / state payload / rec 自检 / trace 自检 / 宿主 `node --test` / sfx 表 / sim / motion probe）+ 4 个门禁（烧屏 lint 警告、裸 368、分层依赖、`app/` 500 行），共 18 项 |
-| 只跑像素基线 | `bash tools/sim/check.sh`（100 项 = 51 个 OCEAN/TIDE 老主题 case + 49 个值班簿/浅色 case）；有意改画面才 `--update` |
-| 出全部页面 PNG | `bash tools/sim/run.sh` → `tools/sim/out/`（`--no-png` / `--only <前缀>` 加速） |
-| 参考图比对 | `python3 tools/sim/ref_diff.py`（设计稿 vs 出图差异率 + 行列热点） |
-| 动效时间轴 | `bash tools/sim/motion_probe.sh`；报告 `python3 tools/sim/render_motion_report.py` |
-| 协议载荷 | `node tools/verify_state_payload.mjs` |
-| 宿主单测 | `cd host-plugin && npm test`（或 `node --test`） |
-| 纯策略单测 | `bash tools/test_aod.sh` / `test_settings.sh` / `test_runtime_policies.sh` / `test_display_geom.sh` / `test_motion_easing.sh` |
-| 真机截图 | `python3 tools/usb_shot.py`（USB CDC，NVSH 帧） |
-| 真机指标 | 串口 `{"cmd":"stat"}`；采样 `node tools/power_probe.mjs --id <ID> --minutes 30`；`{"cmd":"trace","on":1}` 抓 Flight Recorder |
-| 录音链路 | `node tools/rec_receiver.mjs`（收片存 WAV + 回 `mic_ack`）；识别对拍 `node tools/asr_probe.mjs` |
-| 机内语音条 | `node tools/assets/gen_voice.mjs [key…]`（本机 Qwen3-TTS + `host-plugin/assets/voice-ref.wav`）→ `assets/audio/*.adp`，再 `bash tools/prep_data.sh` |
-| 电子音效 | 改 `tools/assets/sfx_table.json` → `python3 tools/assets/gen_sfx_cues.py` → `src/audio/sfx_table.inc`；本地试听 `python3 tools/assets/audio_preview.py --play` |
-| Clawd 上 TF 卡 | `python3 tools/stage_tf_pet.py`（USB 串口分片写 `/sdcard/pets/clawd/`）→ 串口 `{"cmd":"pet","kind":1}` |
-| 烧录 | `bash tools/pio.sh run -e waveshare-esp32s3-touch-amoled-1-8` |
-| 本文图 | 抽出 mermaid 后 `mmdc -p /tmp/pptr.json -i x.mmd -o x.png -w 1500 -b white`（`pptr` 配置 `{"args":["--no-sandbox"]}`）；验语法也要给个 `.png` 输出路径——新版 mmdc 不认 `-o /dev/null`，会报「Output file must end with ".png"」 |
+> 日常命令（`check_all` / `sim` / `pio` / `prep_data` …）在 [AGENTS.md](../AGENTS.md)「常用命令」里，本文件不重抄。这里只放**验收口径**和那几张表以外的工具。
 
-### 9.1 文档地图（与本文件的关系）
+| 改了什么 | 跑什么 | 看什么数 |
+|---|---|---|
+| 任何代码 | `bash tools/check_all.sh` | 末行必须是 `PASS 19/19`：15 个 run_step（含文档断链巡检）＋ 4 个门禁（烧屏 lint 只警告不失败、裸 368、分层依赖、`app/` 500 行），后面挂着各步计数 `proto 322 · battery 1082 · aod 529 · settings 17 · geom 16407 · easing 59 · policy 52 · motion 9 · junit 68 · baseline 100/100` |
+| 只调某一域的单测 | `bash tools/test_{battery,aod,proto,settings,display_geom,motion_easing,runtime_policies}.sh` | 单项最快；全绿不等于整体绿，提交前仍要跑总回归 |
+| 视觉 / 主题 / 页面 | `bash tools/sim/check.sh`（100 项 = 51 个 OCEAN/TIDE 老主题 case + 49 个值班簿/浅色 case） | 只改 CLAUDE 时，老主题那 51 行必须逐字节不变；有意改画面才 `--update` 并在提交正文说明 |
+| MQTT 字段 / 载荷 | `node tools/verify_state_payload.mjs` + 真机 `{"cmd":"stat"}` | 下行 12 主题的字段契约 |
+| 动效曲线 / 时长 | `bash tools/sim/motion_probe.sh`；报告 `python3 tools/sim/render_motion_report.py` | 逐帧采样缓动，比肉眼靠谱；已计入门禁 |
+| 设计稿对位 | `python3 tools/sim/ref_diff.py` | 差异率 + 行列热点（定位是哪一块偏了） |
+| 推屏几何 / 小板 | `bash tools/test_display_geom.sh`；真机截图 `python3 tools/usb_shot.py` | letterbox 黑边、越界、丢列 |
+| Flight Recorder | 串口 `{"cmd":"trace","ms":1500}`（`ms<=0` 停止并 dump） | 环形帧记录：查「这一帧为什么播了这个动作 / 为什么这么省电」 |
+| 录音链路 | `node tools/rec_receiver.mjs`（收片存 WAV + 回 `mic_ack`）；识别对拍 `node tools/asr_probe.mjs` | 不接 DSH 也能验设备侧录音 |
+| 电子音效 | `python3 tools/assets/gen_sfx_cues.py --check`；试听 `python3 tools/assets/audio_preview.py --play` | 表必须是 `sfx_table.json` 的忠实投影 |
+| 本文的图 | 抽出 mermaid 后 `mmdc -p /tmp/pptr.json -i x.mmd -o x.png -w 1500 -b white`（`pptr` 配置 `{"args":["--no-sandbox"]}`） | 新版 mmdc 不认 `-o /dev/null`，验语法也要给个 `.png` 路径 |
 
-| 文档 | 什么时候读 |
-|---|---|
-| [../AGENTS.md](../AGENTS.md) | 文档地图、常用命令、提交约定、硬规则速查 |
-| [../HANDOFF.md](../HANDOFF.md) | 最近实测数字、已知未修问题、真机调试手法 |
-| [NOVA-BUDDY-PLAN.md](NOVA-BUDDY-PLAN.md) | 为什么这么设计、需求与协议沿革 |
-| [MOTION-CONTEXT.md](MOTION-CONTEXT.md) · [动效细腻化任务书.md](动效细腻化任务书.md) | 改动效曲线 / 时长 |
-| [pet-expressiveness-plan.md](pet-expressiveness-plan.md) | 24 动作语义、镜像白名单、四端对齐表 |
-| [CLAWD-HANDOFF.md](CLAWD-HANDOFF.md) | Clawd 素材盘点、44 套 → 24 槽位映射、TF 容量约束 |
-| [design/值班簿-落地交接.md](design/值班簿-落地交接.md) | 值班簿 v2.1 的落地过程与踩坑记录（**架构事实以本文件为准**，那份收敛得更早） |
-| [VOICE-AUDIO.md](VOICE-AUDIO.md) | 换 / 加机内语音条、响度、打包烧录 |
+**验收口径只有两条**：运行时闭环 + 真实数据（延迟、对比度、溢出、`pushUs`、`phys_footprint`）。不看代码行数，也不接受「应该没问题」。
