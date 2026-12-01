@@ -53,6 +53,8 @@ static void busTaskFn(void*) {
   s_snap.az        = az;
   taskEXIT_CRITICAL(&s_snapMux);
 
+  uint32_t lastRtcMs = millis();
+  uint32_t lastBatMs = lastRtcMs;
   for (;;) {
     uint32_t now = millis();
 
@@ -108,7 +110,8 @@ static void busTaskFn(void*) {
     // 3. RTC every ~200 ms (10 ticks), Battery every ~1000 ms (50 ticks).
     // hwRtcRead() 失败时不更新 tm（保留上一份有效时间），并累计错误；
     // 连续 10 次（约 2 s）才重初始化 I2C，避免一次抖动就重置总线。
-    if ((tickCount % 10) == 0) {
+    if ((uint32_t)(now - lastRtcMs) >= 200u) {
+      lastRtcMs = now;
       HwTime nextTm = {};
       if (hwRtcRead(&nextTm)) {
         tm = nextTm;
@@ -122,7 +125,8 @@ static void busTaskFn(void*) {
         Wire.setTimeOut(50);
       }
     }
-    if ((tickCount % 50) == 0) {
+    if ((uint32_t)(now - lastBatMs) >= 1000u) {
+      lastBatMs = now;
       hwPowerTick(now);
       bat = hwBattery();
     }
@@ -143,8 +147,9 @@ static void busTaskFn(void*) {
     s_snap.key1Down  = k1.isPressed;
     taskEXIT_CRITICAL(&s_snapMux);
 
-    // 20 ms period split into 4 ms slices so touch-down IRQ breaks early.
-    for (int i = 0; i < 5; i++) {
+    // 闲时 20 ms（5×4ms，触摸中断提前唤醒）；手指按下期间提频到 8 ms（~125Hz）提升拖拽跟手度。
+    const int slices = tp.down ? 2 : 5;
+    for (int i = 0; i < slices; i++) {
       vTaskDelay(pdMS_TO_TICKS(4));
       if (hwTouchIrqPending()) break;
     }

@@ -182,6 +182,7 @@ struct UiPageOps {
 const UiPageOps* uiPageOps(UiPage p);
 
 int uiPageRingIndex(UiPage p);
+UiPage uiPageFromRingIndex(int idx);
 
 ui::Rect pageRankListRect();
 ui::Rect pageTokensStageRect();

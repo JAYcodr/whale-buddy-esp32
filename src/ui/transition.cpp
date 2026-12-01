@@ -137,9 +137,21 @@ bool transBuffers(uint16_t** from, uint16_t** to) {
   return true;
 }
 
+int16_t transSlidePushY(TransKind kind, const TransPillOpts* pills) {
+  if (kind != TransKind::SLIDE_LEFT && kind != TransKind::SLIDE_RIGHT) return 0;
+  const ui::ThemeSpec& ts = ui::activeThemeSpec();
+  const bool usePillFollow = (ts.pillFollowSlide && pills && pills->fromDot >= 0 && pills->toDot >= 0 &&
+                              pills->totalDots > 0);
+  if (ts.pillFollowSlide) {
+    // 圆点带在 46..59 行，启用圆点跟随时必须从 46 行开始推屏，仅跳过 0..45 的固定时钟/状态栏。
+    return usePillFollow ? kSlideSplitY : kSlideSplitY;
+  }
+  return ts.slideSplitY;
+}
+
 void transComposeFrame(Arduino_Canvas& canvas, const uint16_t* from, const uint16_t* to,
                        TransKind kind, float u, const TransPillOpts* pills,
-                       bool copyFixedBand) {
+                       bool copyFixedBand, bool linearProgress) {
   uint16_t* fb = canvas.getFramebuffer();
   const size_t pxCount = (size_t)UI_W * UI_H;
   const size_t fbBytes = pxCount * sizeof(uint16_t);
@@ -175,7 +187,9 @@ void transComposeFrame(Arduino_Canvas& canvas, const uint16_t* from, const uint1
 #else
   const bool useQuart = (kind == TransKind::POP_IN);
 #endif
-  const float ease = useQuart ? ease::outQuart(u) : ease::outCubic(u);
+  const float ease = linearProgress
+                       ? u
+                       : (useQuart ? ease::outQuart(u) : ease::outCubic(u));
 
   switch (kind) {
     case TransKind::SLIDE_LEFT:

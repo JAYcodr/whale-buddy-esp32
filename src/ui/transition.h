@@ -28,9 +28,12 @@ struct TransPillOpts {
 
 bool transBuffers(uint16_t** from, uint16_t** to);
 // 合成单个归一化进度 u∈[0,1] 的转场帧到 canvas；真机循环与主机模拟器共用。
+// linearProgress=true 时跳过时间缓动曲线，直接按线性 u 合成（供交互式跟手拖拽与弹簧物理使用）。
 void transComposeFrame(Arduino_Canvas& canvas, const uint16_t* from, const uint16_t* to,
                        TransKind kind, float u, const TransPillOpts* pills = nullptr,
-                       bool copyFixedBand = true);
+                       bool copyFixedBand = true, bool linearProgress = false);
+// 返回水平滑屏时需要推送到屏幕的起始 Y 坐标（跳过固定不动的顶栏，保留圆点跟随带）。
+int16_t transSlidePushY(TransKind kind, const TransPillOpts* pills = nullptr);
 // 返回本次转场真的推了多少帧：转场是同步循环一口气推完，逐帧时间拿不到，
 // 但「帧数 + 总耗时」可测——性能记录就靠这两个数算转场期间的实际帧率。
 uint32_t transRun(Arduino_Canvas& canvas, const uint16_t* from, const uint16_t* to,

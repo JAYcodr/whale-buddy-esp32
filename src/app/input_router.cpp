@@ -1,5 +1,7 @@
 #include "app/input_router.h"
 
+#include <esp_timer.h>
+
 #include "app/action_dispatch.h"
 #include "app/pet_runtime.h"
 #include "app/power_fsm.h"
@@ -75,6 +77,7 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
   }
 
   if (g_pendingTap) {
+    swipe.cancel(rl);
     const int16_t tx = g_pendingTapX;
     const int16_t ty = g_pendingTapY;
     g_pendingTap = false;
@@ -89,6 +92,7 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
   }
 
   if (g_pendingTransPage >= 0) {
+    swipe.cancel(rl);
     const UiPage targetP = (UiPage)g_pendingTransPage;
     const int slideDir = (int)g_pendingTransDir;
     g_pendingTransPage = -1;
@@ -115,6 +119,16 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
         pwr.swallowTap = true;
       }
       wakeScreen(pwr, rl, nowMs, lastInteractMs);
+      if (!st.approvalActive && swipe.onTouchDown(ev.x, (uint64_t)esp_timer_get_time())) {
+        tpActive = true;
+        tpDraggedV = false;
+        settingsGrab = false;
+        tpStartX = ev.x;
+        tpStartY = ev.y;
+        tpLastY = ev.y;
+        rl.cancelPress();
+        continue;
+      }
       tpActive = true;
       tpDraggedV = false;
       settingsGrab = false;
@@ -181,6 +195,12 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
       if ((rl.pressPhase == PressPhase::FADE_IN || rl.pressPhase == PressPhase::HELD) &&
           (adx >= 12 || ady >= 12)) {
         rl.startPressOut(nowMs);
+      }
+      if (!tpDraggedV && !settingsGrab &&
+          swipe.onTouchMove(ctx, canvas, ev.x, ev.y, tpStartX, tpStartY,
+                            (uint64_t)esp_timer_get_time())) {
+        tpLastY = ev.y;
+        continue;
       }
       if (!st.approvalActive && nav.currentPage() == UiPage::RANK) {
         if (!tpDraggedV && ady >= 12 && ady > adx) {
@@ -291,6 +311,10 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
       if (!st.approvalActive && nav.currentPage() == UiPage::SETTINGS) pageSettingsScrollCancel();
       if (!st.approvalActive && nav.currentPage() == UiPage::CHAT) pageChatScrollCancel();
 
+      if (swipe.onTouchUp((uint64_t)esp_timer_get_time())) {
+        continue;
+      }
+
       const int16_t dx = ev.x - tpStartX;
       const int16_t dy = ev.y - tpStartY;
       const int16_t adx = dx < 0 ? -dx : dx;
@@ -325,6 +349,7 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
       key1LongFired = false;
     } else if (ev.type == InputEvtType::KEY1_UP) {
       if (!key1LongFired && key1DownAt != 0) {
+        swipe.cancel(rl);
         const UiPage prev = nav.currentPage();
         nav.goHome(cfg.homePage, nowMs);
         const UiPage next = nav.currentPage();
@@ -359,6 +384,7 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
 
   if (snap.key1Down && key1DownAt != 0 && !key1LongFired && (nowMs - key1DownAt >= kKey1LongMs)) {
     key1LongFired = true;
+    swipe.cancel(rl);
     if (nav.currentPage() != UiPage::SETTINGS) {
       const UiPage prev = nav.currentPage();
       nav.switchPage(UiPage::SETTINGS, nowMs);

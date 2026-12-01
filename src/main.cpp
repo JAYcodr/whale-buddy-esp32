@@ -405,6 +405,7 @@ void uiTaskFn(void*) {
     if (st.apGen != lastApGen) {
       lastApGen = st.apGen;
       rl.cancelPress();
+      input.swipe.cancel(rl);
       if (input.settingsGrab) {
         input.settingsGrab = false;
         pageSettingsCancelDrag();
@@ -458,6 +459,13 @@ void uiTaskFn(void*) {
 
     pwr.stepBacklightAndSleep(nowMs, cfg, st, snap.battery.usbPresent, snap.faceDown,
                               lastInteractMs, rl.needFull);
+    if (pwr.screenOff || pwr.dimmedForNap || pwr.aodActive) {
+      input.swipe.cancel(rl);
+    }
+    if (input.swipe.isActive()) {
+      applyCpuMhz(240);
+      input.swipe.tickAndRender(actCtx, canvas, (uint64_t)esp_timer_get_time());
+    }
 
     // Detect task completion to celebrate cleanly or show error expression.
     if (lastRunCount > 0 && st.run == 0 && !st.approvalActive && !pwr.aodActive) {
@@ -619,12 +627,16 @@ void uiTaskFn(void*) {
     }
 
     rl.tickPress(nowMs, pwr);
-    const bool interactive = input.tpActive || app::g_gestureInj.active() || pageRankIsFlinging() ||
-                             pageSettingsIsAnimating() || pageChatIsFlinging() ||
-                             rl.pressAnimating() || pwr.isFading() || uiAnimating;
-    rl.stepAndYield(canvas, nav, st, cfg, pwr, aodAnimate, interactive,
-                    snap.battery.usbPresent, nowMs, curCpuMhz,
-                    choreo.lastAnimReason, choreo.decBusyUs);
+    if (input.swipe.isActive()) {
+      vTaskDelay(pdMS_TO_TICKS(1));
+    } else {
+      const bool interactive = input.tpActive || app::g_gestureInj.active() || pageRankIsFlinging() ||
+                               pageSettingsIsAnimating() || pageChatIsFlinging() ||
+                               rl.pressAnimating() || pwr.isFading() || uiAnimating;
+      rl.stepAndYield(canvas, nav, st, cfg, pwr, aodAnimate, interactive,
+                      snap.battery.usbPresent, nowMs, curCpuMhz,
+                      choreo.lastAnimReason, choreo.decBusyUs);
+    }
     // 性能记录模式：推进跑单 / 开窗关窗 / 落卡。未启用时是一次 mode 判断。
     app::perfrec::step(nowMs, nav, st, cfg, rl.needFull);
   }

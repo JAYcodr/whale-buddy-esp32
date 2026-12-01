@@ -6,6 +6,7 @@
 #include "model/flight_recorder.h"
 #include "model/frame_policy.h"
 #include "model/gesture_injector.h"
+#include "model/swipe_pager.h"
 
 #include <cstdio>
 
@@ -304,6 +305,72 @@ void testGestureInjector() {
         "hold finishes with TOUCH_UP at cancel target");
 }
 
+void testSwipePager() {
+  using namespace swipe_pager;
+  Config cfg{};
+  cfg.pageW = 368;
+
+  // 1. 死区内不启动；越过横向死区后 1:1 跟手
+  Pager p;
+  uint64_t t = 1000000ull;
+  check(!p.onMove(205, 200, 200, 200, 1, t, cfg), "below threshold stays IDLE");
+  check(!p.isActive(), "pager remains IDLE");
+  t += 10000ull;
+  check(p.onMove(185, 202, 200, 200, 1, t, cfg), "crosses horizontal threshold");
+  check(p.isDragging() && p.targetDir() == -1 && p.targetRingIdx(6) == 2,
+        "left swipe targets next ring page");
+  check(p.offsetPx() == -15.0f, "initial offset equals dx");
+
+  // 2. 慢拖不过半并在原地停住松手 -> 回弹原页
+  t += 20000ull;
+  p.onMove(100, 202, 200, 200, 1, t, cfg);  // offset = -100 (< 184)
+  t += 120000ull;                            // 停顿 > velStaleUs
+  p.onUp(t, cfg);
+  check(p.isSettling() && p.goalPx() == 0.0f, "slow drag <50% reverts to origin");
+  SettleResult res = SettleResult::MOVING;
+  for (int i = 0; i < 60 && res == SettleResult::MOVING; i++) {
+    t += 16000ull;
+    res = p.stepSettle(t, cfg);
+  }
+  check(res == SettleResult::REVERT_ORIGIN && !p.isActive() && p.offsetPx() == 0.0f,
+        "spring settles back to origin cleanly");
+
+  // 3. 慢拖过半松手 -> 吸附到下一页；且在收尾中途可再次按下“接住”
+  p.reset();
+  t = 2000000ull;
+  p.onMove(185, 200, 200, 200, 5, t, cfg);  // originIdx = 5 (CHAT)
+  t += 20000ull;
+  p.onMove(0, 200, 200, 200, 5, t, cfg);    // offset = -200 (> 184)
+  t += 120000ull;
+  p.onUp(t, cfg);
+  check(p.isSettling() && p.targetRingIdx(6) == 0, "ring wraps 5 -> 0 on left swipe");
+  t += 16000ull;
+  check(p.stepSettle(t, cfg) == SettleResult::MOVING, "settling moves toward goal");
+  const float midOff = p.offsetPx();
+  // 中途按下接住
+  check(p.onDown(150, t) && p.isDragging() && fabsf(p.offsetPx() - midOff) < 0.01f,
+        "touch down catches settling page without jump");
+  // 再松手（过半）完成切页
+  t += 120000ull;
+  p.onUp(t, cfg);
+  res = SettleResult::MOVING;
+  for (int i = 0; i < 60 && res == SettleResult::MOVING; i++) {
+    t += 16000ull;
+    res = p.stepSettle(t, cfg);
+  }
+  check(res == SettleResult::COMMIT_TARGET && !p.isActive(), "settle commits target page");
+
+  // 4. 轻甩（小位移高速度）-> 切页；右滑从 0 环绕到 5
+  p.reset();
+  t = 3000000ull;
+  p.onMove(112, 200, 100, 200, 0, t, cfg);  // +12px 右滑
+  t += 16000ull;
+  p.onMove(140, 200, 100, 200, 0, t, cfg);  // +28px in 16ms -> ~1750 px/s
+  p.onUp(t, cfg);
+  check(p.isSettling() && p.goalPx() == 368.0f && p.targetRingIdx(6) == 5,
+        "fling commits right swipe and wraps 0 -> 5");
+}
+
 }  // namespace
 
 int main() {
@@ -312,6 +379,7 @@ int main() {
   testAnimArbiterPriorities();
   testFlightRecorder();
   testGestureInjector();
+  testSwipePager();
   std::printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed == 0 ? 0 : 1;
 }

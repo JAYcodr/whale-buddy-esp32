@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 
+#include "app/swipe_ctrl.h"
 #include "hw/bus.h"
 #include "ui/canvas.h"
 
@@ -26,6 +27,7 @@ struct InputRouter {
   bool     chatHoldActive = false;
   uint32_t key1DownAt     = 0;
   bool     key1LongFired  = false;
+  SwipeCtrl swipe{};
 
   void poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot& snap,
             uint32_t& lastInteractMs);

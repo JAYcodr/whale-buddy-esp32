@@ -46,6 +46,12 @@ int uiPageRingIndex(UiPage p) {
   return 6;
 }
 
+UiPage uiPageFromRingIndex(int idx) {
+  int m = idx % 6;
+  if (m < 0) m += 6;
+  return kPageRing[m];
+}
+
 void UiNav::init(HomePageKind home, uint32_t nowMs) {
   m_page = homeToPage(home);
   const UiPageOps* ops = uiPageOps(m_page);
