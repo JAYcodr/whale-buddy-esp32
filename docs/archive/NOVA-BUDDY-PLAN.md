@@ -1,5 +1,9 @@
 # 诺瓦副屏（Nova Buddy）设计与需求书
 
+> **[已归档] 2026-12-01 迁入。** 一次性任务书 / 历史交接，停在当时的提交：v0.3 早期规划（8MB Flash、9 个 `.nva`、旧工作目录）。
+> 里面的行号、数字与架构描述都已过时（`main.cpp` 已拆到 `src/app/`、主题已拆进 `src/ui/themes/`、像素基线 51 → 100）。
+> **现行代码与契约以 [docs/ARCHITECTURE.md](../ARCHITECTURE.md) 为准**；本文只作历史背景与决策依据参考，不要按它改代码。作决策档案读：能查到「为什么这么设计」，但里面的容量、分区、页面数都已不是现状。
+
 > 硬件：Waveshare ESP32-S3-Touch-AMOLED-1.8（SH8601 + FT3168）
 > 基线代码：`claude-desktop-buddy-esp32`（anthropics/claude-desktop-buddy 的 AMOLED 移植）
 > 目标：把它从「Claude Code 外设」改造成「DSH 桌面副屏伙伴」

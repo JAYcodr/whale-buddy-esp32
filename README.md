@@ -103,7 +103,7 @@ Agent 突然想执行 `rm -rf` 或者敏感工具时，无论你当前停在哪�
 ## 给折腾党：底子有多硬核
 
 - **满血 60fps 局部脏矩形 + 双缓存滑屏**：自研 `NVA2` 帧动画（24 动作槽位、XOR 帧间差分 + zlib 压缩），PSRAM 解码配合内部 SRAM 分带 DMA 局部刷新，稳定跑满 **60 fps**；页面左右滑动采用 `180ms` PSRAM 双缓存 `easeOutCubic` 合成，全套缓动体系收在 `src/ui/easing.h`。
-- **双角色统一档案与零依赖单测**：角色尺寸边界、镜像白名单、台词开关与资产路径收敛在 [`src/model/pet_profile.h`](src/model/pet_profile.h)，配合主机端纯逻辑单测与 51 项像素基线回归（`tools/check_all.sh`）。
+- **双角色统一档案与零依赖单测**：角色尺寸边界、镜像白名单、台词开关与资产路径收敛在 [`src/model/pet_profile.h`](src/model/pet_profile.h)，配合主机端纯逻辑单测与 100 项像素基线回归（`tools/check_all.sh`）。
 - **专门定制的 `4-bpp` 抗锯齿字体**：内嵌 `PingFang SC`（覆盖 ASCII + GB2312 一级 3,755 常用字及宠萌符号，共 3,902 字形）和 `DIN Alternate Bold` 仪表大数字，配合亚像素抗锯齿圆角与图元。
 - **省电不装死**：插电活跃时 UI 忙率 ~52%（240MHz），进入 AOD 熄屏时钟后直降到每分钟仅 5 次刷新、UI 忙率 **~2%**（80MHz），带防烧屏周期微漂移。
 - **认真的电量估算与热保护充电**：补齐 AXP2101 针对 600mAh 小电池的充电参数与动态限流（PMU 到 49°C / 53°C / 59°C 自动降流/停充）；结合 **OCV 曲线 + 充电阶段机 + 满空锚点 + 单调平滑** 计算百分比。
@@ -142,11 +142,12 @@ Agent 突然想执行 `rm -rf` 或者敏感工具时，无论你当前停在哪�
 ├── AGENTS.md              # AI / 新接手者入口（文档地图 + 命令 + 硬规则）
 ├── HANDOFF.md             # 交接备忘：实测数字与未修问题
 └── docs/
+    ├── ARCHITECTURE.md    # 唯一技术真源：代码地图 / MQTT 契约 / 坑与影响面（AI 先读这份）
+    ├── VOICE-AUDIO.md     # 机内语音条：生成 / 替换 / 响度 / 打包烧录
     ├── design/            # 语音交互原型（voice-bridge-final.html）与设计稿
     ├── previews/          # 模拟器与真机截图存档
-    ├── ARCHITECTURE.md    # 改动入口：代码地图 / MQTT 契约 / 坑（AI 先读这份）
-    ├── CLAWD-HANDOFF.md   # Clawd 角色接入与转码规范
-    ├── NOVA-BUDDY-PLAN.md # 需求与方案取舍、协议沿革
+    ├── diagrams/          # 架构图的 mermaid PNG 导出
+    ├── archive/           # 已完工的任务书与旧交接（历史背景，不当规范读）
     └── upstream/          # fork 前基线文档（已废弃）
 ```
 
@@ -160,14 +161,11 @@ Agent 突然想执行 `rm -rf` 或者敏感工具时，无论你当前停在哪�
 
 | 文档 | 用途 |
 |---|---|
-| [`AGENTS.md`](AGENTS.md) | 给 AI / 新接手者的入口：文档地图、常用命令、硬规则 |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | **改动入口**：代码地图、MQTT 契约、任务与资源归属、坑与影响面 |
-| [`docs/CLAWD-HANDOFF.md`](docs/CLAWD-HANDOFF.md) | Clawd 角色素材映射、像素缩放与电子音接入规范 |
-| [`docs/NOVA-BUDDY-PLAN.md`](docs/NOVA-BUDDY-PLAN.md) | 需求与方案取舍、协议沿革 |
-| [`HANDOFF.md`](HANDOFF.md) | 最近实测数字、已知未修问题、验收路径 |
-| [`docs/MOTION-CONTEXT.md`](docs/MOTION-CONTEXT.md) | 动效曲线与参数；`docs/动效细腻化任务书.md` 是专项验收标准 |
-| [`docs/pet-expressiveness-plan.md`](docs/pet-expressiveness-plan.md) | 24 动作 / 16MB 分区的任务书：动作语义、镜像白名单、四端对齐表 |
+| [`AGENTS.md`](AGENTS.md) | 给 AI / 新接手者的入口：文档地图、常用命令、硬红线 |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | **唯一技术真源**：代码地图、MQTT 契约、任务与资源归属、不变量与坑、影响地图 |
+| [`HANDOFF.md`](HANDOFF.md) | 活的交接单：当前环境、最近实测数字、已知未修、真机调试命令 |
 | [`docs/VOICE-AUDIO.md`](docs/VOICE-AUDIO.md) | 换 / 加机内语音条：本地 TTS 生成、参考音切换、响度与烧录 |
+| [`docs/archive/`](docs/archive/) | 已完工的任务书与旧交接（动效、宠物扩容、Clawd 接入、v0.3 规划…）：只作历史背景 |
 
 ### 1. 没买开发板？先在电脑上跑一遍看看
 
@@ -177,7 +175,7 @@ Mac 上内置了一个零硬件的 Clang UI 模拟器，能把所有界面、主
 # 一键把所有页面渲染成 PNG 到 tools/sim/out/
 ./tools/sim/run.sh
 
-# 一条命令跑完所有回归（含电量/AOD/设置/宿主单测 + 51 项像素基线）
+# 一条命令跑完所有回归（含电量/AOD/设置/宿主单测 + 100 项像素基线）
 bash tools/check_all.sh
 
 # 设备在线且 broker 可达时，采样实机功耗与帧率

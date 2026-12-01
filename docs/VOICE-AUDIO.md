@@ -53,13 +53,13 @@ node tools/assets/gen_voice.mjs wake_0          # 只重生成一条
 ### 加一条新台词（同变体、第 2 条以后）
 
 1. `tools/assets/gen_voice.mjs` 的 `CLIPS` 加一行 `['click_shy_2', '……']`；
-2. 当前代码只认 `<variant>_0|1`：`page_home.cpp` 的 `s_quoteIdx % 2` 与 `main.cpp` 的 `act.aux & 1` 需要改成 `% N`，文件名跟着排；
+2. 当前代码只认 `<variant>_0|1`：`src/ui/page_home.cpp` 的 `hs.quoteIdx % 2` 与 `src/app/action_dispatch.cpp` 的 `act.aux & 1` 需要改成 `% N`，文件名跟着排；
 3. 生成、打包、烧录。
 
 ### 加一个新变体（比如"吃饭"动作配语音）
 
 1. `assets/audio/<variant>_0.adp` / `_1.adp` 落地；
-2. `main.cpp` 的 `voiceBase` switch 加分支；
+2. `src/app/action_dispatch.cpp` 的 `voiceBase` switch 加分支（`TapSfx` 分支里那张 `NvaAnimKey` → 文件名表）；
 3. `page_home.cpp` 对应动作返回 `UiAction{ PET_TAP, 0, (int)anim, quoteIdx }`；
 4. 版本兼容：**保留旧 `tap0-2` 作回退**，老 LittleFS 没刷时不会哑。
 

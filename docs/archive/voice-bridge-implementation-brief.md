@@ -1,5 +1,9 @@
 # 实施交接：设备语音端点接入 DSH 会话
 
+> **[已归档] 2026-12-01 迁入。** 一次性任务书 / 历史交接，停在当时的提交：重做 `page_chat.cpp` 之前。
+> 里面的行号、数字与架构描述都已过时（`main.cpp` 已拆到 `src/app/`、主题已拆进 `src/ui/themes/`、像素基线 51 → 100）。
+> **现行代码与契约以 [docs/ARCHITECTURE.md](../ARCHITECTURE.md) 为准**；本文只作历史背景与决策依据参考，不要按它改代码。语音看板已按此规格落地（`asr.js` + `chat` 链路），现役契约见 ARCHITECTURE §3.5。
+
 > 给执行模型的自包含规格。读这一份就够，不需要回溯任何讨论记录。
 > 视觉基准：`docs/design/voice-bridge-final.html`（可交互）、`voice-bridge-final-states.png`（六态截图）。
 > 规格里凡是标「已定」的都是拍过板的，不要重新设计；标「待验证」的是假设，实现时要给出数据。

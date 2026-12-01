@@ -1,5 +1,9 @@
 # Nova Buddy 宠物表现力升级任务书（v0.6.0 · 24 动作扩容）
 
+> **[已归档] 2026-12-01 迁入。** 一次性任务书 / 历史交接，停在当时的提交：`5ed1917`（含切 `feature/v060-*` 分支、47 张基线的派活单）。
+> 里面的行号、数字与架构描述都已过时（`main.cpp` 已拆到 `src/app/`、主题已拆进 `src/ui/themes/`、像素基线 51 → 100）。
+> **现行代码与契约以 [docs/ARCHITECTURE.md](../ARCHITECTURE.md) 为准**；本文只作历史背景与决策依据参考，不要按它改代码。24 动作已全部落地；**逐条动作语义与镜像白名单的现役真源是 `src/model/pet_profile.h`**，§1 表只作对照。
+
 > **定位**：架构契约 + 分模型执行任务单（配合《模型分工速查 2026-11-25 版》使用）
 > **基线**：仓库 `/Volumes/hamelin-ssd/gemini工作区/nova-buddy` · 分支 `main`（HEAD `5ed1917`）
 > **素材源**：`/Volumes/hamelin-ssd/gemini工作区/dsh-pet/dsh-pet/assets/webm/`（`CC BY-NC-SA 4.0`，已在 `README.md` 署名）

@@ -1,5 +1,9 @@
 # 克码人生 · Clawd 新角色接入交接文档
 
+> **[已归档] 2026-12-01 迁入。** 一次性任务书 / 历史交接，停在当时的提交：`0239e5f`（当时 Clawd 还是「待接入」，还按 12MB LittleFS 算容量）。
+> 里面的行号、数字与架构描述都已过时（`main.cpp` 已拆到 `src/app/`、主题已拆进 `src/ui/themes/`、像素基线 51 → 100）。
+> **现行代码与契约以 [docs/ARCHITECTURE.md](../ARCHITECTURE.md) 为准**；本文只作历史背景与决策依据参考，不要按它改代码。双宠物 + TF 通道已由 `6dac765` 落地，现役真源是 `src/model/pet_profile.h`。文内相对链接按当时的仓库根写，迁移后大多失效，按路径在仓库根找。
+
 > **用途**：承接上一轮（`0239e5f` 收口后）开启的新对话，继续将 **Clawd（`cc-clawd`）** 作为新角色接入 nova-buddy。
 > **前置交接**：系统架构、协议与此前踩坑记录见 [HANDOFF.md](HANDOFF.md)、[ARCHITECTURE.md](docs/ARCHITECTURE.md) 与 [VOICE-AUDIO.md](docs/VOICE-AUDIO.md)。
 

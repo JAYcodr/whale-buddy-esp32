@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 for f in "$ROOT"/src/ui/page_*.cpp; do
   if ! grep -q "burnOffset" "$f"; then
-    echo "⚠️  ${f#"$ROOT"/} 未跟随防烧屏偏移（HANDOFF.md §9 防烧屏：所有页面都要跟）"
+    echo "⚠️  ${f#"$ROOT"/} 未跟随防烧屏偏移（docs/ARCHITECTURE.md §6.2-4：绘制与命中必须共用含 burnOffset 的矩形函数）"
   fi
 done
 exit 0

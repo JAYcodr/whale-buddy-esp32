@@ -26,3 +26,6 @@ recordings/
 
 # 性能记录的原始日志与报告（本地采集产物，不进仓）
 tools/perf/out/
+
+# Agent 工作区（workbuddy 记忆与草稿，不进仓库）
+.workbuddy/
