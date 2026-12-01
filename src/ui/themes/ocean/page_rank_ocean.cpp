@@ -24,7 +24,8 @@ int16_t maxScrollFor(uint8_t nRows) {
   return (totalH > viewH) ? (totalH - viewH) : 0;
 }
 
-bool drawRankRowsAndScrollbar(NovaCanvas& c, const NovaState& st, float scrollY, uint8_t viewMode) {
+bool drawRankRowsAndScrollbar(NovaCanvas& c, const NovaState& st, float scrollY, uint8_t viewMode,
+                              int8_t topLiftPx) {
   c.fillRect(0, LIST_TOP - 2, UI_W, LIST_BOTTOM - (LIST_TOP - 2), ui::COL_BG);
 
   int16_t scrollPx = (int16_t)lroundf(scrollY);
@@ -33,7 +34,8 @@ bool drawRankRowsAndScrollbar(NovaCanvas& c, const NovaState& st, float scrollY,
   for (int i = 0; i < st.nRows && i < MAX_RANK_ROWS; i++) {
     const RankRow& row = st.rows[i];
     const int16_t rx = 18;
-    const int16_t ry = LIST_TOP + i * ROW_PITCH - scrollPx;
+    const int16_t lift = (i == 0 && row.r == 1) ? topLiftPx : 0;
+    const int16_t ry = LIST_TOP + i * ROW_PITCH - scrollPx + lift;
     const int16_t rw = 326;
     const int16_t rh = ROW_H;
 
@@ -227,13 +229,15 @@ void drawRankHeaderAndFooter(NovaCanvas& c, const NovaState& st, bool drawTopBar
   }
 }
 
-void drawListOcean(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScrolled, uint8_t viewMode) {
+void drawListOcean(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScrolled, uint8_t viewMode,
+                   int8_t topLiftPx) {
   if (st.nRows == 0) return;
-  bool topTouched = drawRankRowsAndScrollbar(c, st, scrollY, viewMode);
+  bool topTouched = drawRankRowsAndScrollbar(c, st, scrollY, viewMode, topLiftPx);
   drawRankHeaderAndFooter(c, st, topTouched, scrollY, hasScrolled, viewMode);
 }
 
-void drawOcean(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScrolled, uint8_t viewMode) {
+void drawOcean(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScrolled, uint8_t viewMode,
+               int8_t topLiftPx) {
   c.fillScreen(ui::COL_BG);
   if (st.nRows == 0) {
     ui::drawTopBar(c, st, 3);
@@ -243,7 +247,7 @@ void drawOcean(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScroll
     ui::drawTextCentered(c, ui::fontCjk14(), UI_W / 2, 218, "等待 DSH 同步 ModelDial", ui::COL_DIM, ui::COL_CARD);
     return;
   }
-  drawRankRowsAndScrollbar(c, st, scrollY, viewMode);
+  drawRankRowsAndScrollbar(c, st, scrollY, viewMode, topLiftPx);
   drawRankHeaderAndFooter(c, st, true, scrollY, hasScrolled, viewMode);
 }
 

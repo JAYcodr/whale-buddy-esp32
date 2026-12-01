@@ -57,7 +57,7 @@ RkView rkViewFor(const NovaState& st, uint8_t mode) {
   return v;
 }
 
-void rkDrawRow(NovaCanvas& c, const RkView& v, uint8_t i, int16_t ox, int16_t oy) {
+void rkDrawRow(NovaCanvas& c, const RkView& v, uint8_t i, int16_t ox, int16_t oy, int8_t liftPx = 0) {
   const cl::Palette& T = cl::T();
   const RankRow& r = *v.rows[i].row;
   const uint8_t rk = v.rows[i].rank;
@@ -65,7 +65,7 @@ void rkDrawRow(NovaCanvas& c, const RkView& v, uint8_t i, int16_t ox, int16_t oy
   const bool isSel = (s_rkSel == (int8_t)i);
   const int16_t x0 = (int16_t)(cl::X0 + ox);
   const int16_t x1 = (int16_t)(cl::X1 + ox);
-  const int16_t y = (int16_t)(cl::rkFirstY + oy + (int16_t)i * cl::rkRowH);
+  const int16_t y = (int16_t)(cl::rkFirstY + oy + (int16_t)i * cl::rkRowH + liftPx);
 
   // 第一名实心星、选中行 ❯、其余空心星（稿子三态）。
   if (isSel) {
@@ -136,7 +136,7 @@ void rkDrawRow(NovaCanvas& c, const RkView& v, uint8_t i, int16_t ox, int16_t oy
   cl::textRight(c, ui::fontAscii14(), x1, (int16_t)(barY + 6), valBuf, T.muted, T.bg);
 }
 
-void drawRankClaude(NovaCanvas& c, const NovaState& st) {
+void drawRankClaude(NovaCanvas& c, const NovaState& st, int8_t topLiftPx) {
   const cl::Palette& T = cl::T();
   const int16_t ox = ui::burnOffsetX(st.burnInStep);
   const int16_t oy = ui::burnOffsetY(st.burnInStep);
@@ -159,7 +159,7 @@ void drawRankClaude(NovaCanvas& c, const NovaState& st) {
     return;
   }
 
-  for (uint8_t i = 0; i < v.n; i++) rkDrawRow(c, v, i, ox, oy);
+  for (uint8_t i = 0; i < v.n; i++) rkDrawRow(c, v, i, ox, oy, (i == 0) ? topLiftPx : 0);
 
   cl::hline(c, x0, (int16_t)(cl::rkRuleBot + oy), (int16_t)(cl::X1 - cl::X0), T.line);
   cl::elbow(c, x0, (int16_t)(cl::rkFootBase - 10 + oy), 9, T.muted);
@@ -186,11 +186,22 @@ void drawRankClaude(NovaCanvas& c, const NovaState& st) {
 }
 
 
-void drawClaude(NovaCanvas& c, const NovaState& st, float, bool, uint8_t) {
-  drawRankClaude(c, st);
+void drawClaude(NovaCanvas& c, const NovaState& st, float, bool, uint8_t, int8_t topLiftPx) {
+  drawRankClaude(c, st, topLiftPx);
 }
 
-void drawListClaude(NovaCanvas&, const NovaState&, float, bool, uint8_t) {}
+void drawListClaude(NovaCanvas& c, const NovaState& st, float, bool, uint8_t, int8_t topLiftPx) {
+  const RkView v = rkViewFor(st, s_rkMode);
+  if (v.n == 0) return;
+  const cl::Palette& T = cl::T();
+  const int16_t ox = ui::burnOffsetX(st.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.burnInStep);
+  const ui::Rect rr = pageRankListRect();
+  c.fillRect(rr.x, rr.y, rr.w, rr.h, T.bg);
+  for (uint8_t i = 0; i < v.n; i++) {
+    rkDrawRow(c, v, i, ox, oy, (i == 0) ? topLiftPx : 0);
+  }
+}
 
 UiAction tapClaude(int16_t x, int16_t y, uint8_t&) {
   if (y >= 46 && y <= 80 && x >= cl::rkNoteHitX) {

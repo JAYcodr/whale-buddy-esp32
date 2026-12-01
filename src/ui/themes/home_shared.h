@@ -1,6 +1,7 @@
 #pragma once
 
 #include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -67,6 +68,13 @@ inline HomeState& homeState() {
 
 inline int16_t petMinX(uint8_t kind) { return pet::minX(kind, UI_W); }
 inline int16_t petMaxX(uint8_t kind) { return pet::maxX(kind, UI_W); }
+
+// 等待回复且未在行走时，做 1200ms 周期 0..2px 轻柔浮动，避免定格像死机。
+inline int16_t waitBobPx(const NovaState& st, bool walking) {
+  if (walking || st.wait == 0 || st.approvalActive) return 0;
+  const float phase = (float)(st.nowMs % 1200u) * (6.2831853f / 1200.0f);
+  return (int16_t)lroundf(1.0f - cosf(phase));
+}
 
 inline ui::Rect dockRect(const NovaState& st) {
   const bool hasDetail = (st.sessTitle[0] || st.lastTool[0]);

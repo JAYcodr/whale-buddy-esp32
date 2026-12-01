@@ -59,7 +59,9 @@ inline const char* tideEyebrow(const NovaState& st) {
     snprintf(s_demoEyebrow, sizeof(s_demoEyebrow), "DEMO · %s", demoTagLabel(hs.demoAnim));
     return s_demoEyebrow;
   }
-  if (st.approvalActive || st.turnError || st.wait > 0) return "ALERT · 异常";
+  if (st.approvalActive) return "APPROVAL · 待审批";
+  if (st.turnError) return "ALERT · 异常";
+  if (st.wait > 0) return "WAIT · 等待确认";
   if (st.run > 0) return "ACTIVE · 运行中";
   return "STANDBY · 摸鱼中";
 }
@@ -230,7 +232,9 @@ uint16_t* ensureTideBgBuf() {
 }
 
 inline uint8_t tideStateKind(const NovaState& st) {
-  if (st.approvalActive || st.turnError || st.wait > 0) return 2;
+  if (st.approvalActive) return 4;
+  if (st.turnError) return 2;
+  if (st.wait > 0) return 5;
   if (st.run > 0) return 1;
   // 3 = 夜间摸鱼。timeValid 也进这个键：RTC 从「未对时」跳到「已对时」时，
   // 凌晨同样的 hour 会从白天蓝切到藏青，缓存必须跟着失效。
@@ -305,7 +309,8 @@ void drawStageContentTide(NovaCanvas& c, const NovaState& st, const NovaSettings
   float diff = hs.targetX - hs.petX;
   const bool walking = (diff < -1.2f || diff > 1.2f);
   const int16_t hop = walking ? (int16_t)(fabsf(sinf(frame * 0.28f)) * 2.0f) : 0;
-  const int16_t bottomY = (int16_t)(TIDE_PET_BASE_Y + oy - hop);
+  const int16_t bob = waitBobPx(st, walking);
+  const int16_t bottomY = (int16_t)(TIDE_PET_BASE_Y + oy - hop - bob);
 
   const int16_t sprW = nvaFrameWidth();
   const int16_t sprH = nvaFrameHeight();

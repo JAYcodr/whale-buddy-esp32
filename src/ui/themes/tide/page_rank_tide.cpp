@@ -19,7 +19,8 @@ int16_t maxScrollFor(uint8_t nRows) {
   return (totalH > viewH) ? (totalH - viewH) : 0;
 }
 
-bool drawRankRowsAndScrollbarTide(NovaCanvas& c, const NovaState& st, float scrollY, uint8_t viewMode) {
+bool drawRankRowsAndScrollbarTide(NovaCanvas& c, const NovaState& st, float scrollY, uint8_t viewMode,
+                                  int8_t topLiftPx) {
   c.fillRect(0, LIST_TOP - 2, UI_W, LIST_BOTTOM - (LIST_TOP - 2), ui::tide::BG_COBALT);
 
   int16_t scrollPx = (int16_t)lroundf(scrollY);
@@ -27,7 +28,8 @@ bool drawRankRowsAndScrollbarTide(NovaCanvas& c, const NovaState& st, float scro
 
   for (int i = 0; i < st.nRows && i < MAX_RANK_ROWS; i++) {
     const RankRow& row = st.rows[i];
-    const int16_t ry = (int16_t)(LIST_TOP + i * ROW_PITCH - scrollPx);
+    const int16_t lift = (i == 0 && row.r == 1) ? topLiftPx : 0;
+    const int16_t ry = (int16_t)(LIST_TOP + i * ROW_PITCH - scrollPx + lift);
     if (ry + ROW_H <= LIST_TOP - 2 || ry >= LIST_BOTTOM) continue;
     if (ry < 60) topTouched = true;
 
@@ -204,7 +206,8 @@ void drawRankHeaderAndFooterTide(NovaCanvas& c, const NovaState& st, bool drawTo
   }
 }
 
-void drawRankTide(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScrolled, uint8_t viewMode) {
+void drawRankTide(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScrolled, uint8_t viewMode,
+                  int8_t topLiftPx) {
   c.fillScreen(ui::tide::BG_COBALT);
 
   if (st.nRows == 0) {
@@ -218,18 +221,20 @@ void drawRankTide(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScr
     return;
   }
 
-  drawRankRowsAndScrollbarTide(c, st, scrollY, viewMode);
+  drawRankRowsAndScrollbarTide(c, st, scrollY, viewMode, topLiftPx);
   drawRankHeaderAndFooterTide(c, st, true, scrollY, hasScrolled, viewMode);
 }
 
-void drawListTide(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScrolled, uint8_t viewMode) {
+void drawListTide(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScrolled, uint8_t viewMode,
+                  int8_t topLiftPx) {
   if (st.nRows == 0) return;
-  bool topTouched = drawRankRowsAndScrollbarTide(c, st, scrollY, viewMode);
+  bool topTouched = drawRankRowsAndScrollbarTide(c, st, scrollY, viewMode, topLiftPx);
   drawRankHeaderAndFooterTide(c, st, topTouched, scrollY, hasScrolled, viewMode);
 }
 
-void drawTide(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScrolled, uint8_t viewMode) {
-  drawRankTide(c, st, scrollY, hasScrolled, viewMode);
+void drawTide(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScrolled, uint8_t viewMode,
+              int8_t topLiftPx) {
+  drawRankTide(c, st, scrollY, hasScrolled, viewMode, topLiftPx);
 }
 
 UiAction tapTide(int16_t x, int16_t y, uint8_t& viewMode) {

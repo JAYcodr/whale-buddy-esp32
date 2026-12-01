@@ -229,7 +229,8 @@ void hcDrawStage(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, ui
   if (s_hcWasWalking && !walking) hcSpawnDust((float)(hs.petX + 0.5f), (float)groundY, st.nowMs);
   s_hcWasWalking = walking;
   const int16_t hop = walking ? (int16_t)(fabsf(sinf(frame * 0.28f)) * 2.0f) : 0;
-  const int16_t bottomY = (int16_t)(groundY - hop);
+  const int16_t bob = waitBobPx(st, walking);
+  const int16_t bottomY = (int16_t)(groundY - hop - bob);
 
   const int16_t sprW = nvaFrameWidth();
   const int16_t sprH = nvaFrameHeight();

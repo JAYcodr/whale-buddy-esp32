@@ -111,7 +111,7 @@ void pageRankResetScroll();
 void pageRankTouchDown(int16_t y, uint32_t ms);
 bool pageRankTouchMove(int16_t y, uint32_t ms, uint8_t nRows);
 void pageRankTouchUp(uint32_t ms, uint8_t nRows);
-bool pageRankTick(uint32_t nowMs);
+bool pageRankTick(uint32_t nowMs, bool allowIdleNudge = true);
 bool pageRankIsFlinging();
 void pageRankOnExit();
 

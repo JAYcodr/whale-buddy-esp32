@@ -2769,6 +2769,182 @@ int main(int argc, char** argv) {
     std::fprintf(manifest, "claude_settings_burn ok\n");
   }
 
+  // issue_37_home_wait：三主题等待态连拍 3 帧只见宠物块变化（零残影），且 Tide 等待/审批/异常三句文案不同。
+  {
+    const ui::UiTheme themes[3] = { ui::UiTheme::OCEAN, ui::UiTheme::TIDE, ui::UiTheme::CLAUDE };
+    uint16_t* fb = canvas.getFramebuffer();
+    const size_t fbPx = (size_t)UI_W * UI_H;
+
+    for (ui::UiTheme th : themes) {
+      ui::setActiveTheme(th);
+      NovaState st;
+      populateSample(st);
+      st.run = 0;
+      st.wait = 1;
+      st.turnError = false;
+      st.approvalActive = false;
+      st.burnInStep = 0;
+      st.nowMs = 10000u;
+      NovaSettings cfg;
+      cfg.uiTheme = (uint8_t)th;
+      nav.setPage(UiPage::HOME);
+      nvaSetState(NvaAnimKey::WAITING, false, true);
+      nvaTick(10000u);
+      nav.draw(canvas, st, cfg, 1, st.nowMs);
+
+      const std::vector<uint16_t> base(fb, fb + fbPx);
+      int16_t dx = 0, dy = 0, dw = 0, dh = 0;
+
+      // 第 2 帧（+600ms，bob=2px）：只允许宠物脏矩形内变化，矩形外零变化。
+      st.nowMs = 10600u;
+      pageHomeDrawStage(canvas, st, cfg, 2, &dx, &dy, &dw, &dh);
+      size_t inDiff = 0, outDiff = 0;
+      for (int y = 0; y < UI_H; y++) {
+        for (int x = 0; x < UI_W; x++) {
+          const size_t idx = (size_t)y * UI_W + x;
+          if (fb[idx] == base[idx]) continue;
+          if (x >= dx && x < dx + dw && y >= dy && y < dy + dh) inDiff++;
+          else outDiff++;
+        }
+      }
+      if (inDiff == 0 || outDiff != 0) {
+        std::printf("issue_37_home_wait: theme=%d frame2 in=%zu out=%zu\n",
+                    (int)th, inDiff, outDiff);
+        std::fclose(manifest);
+        return 1;
+      }
+
+      // 第 3 帧（+1200ms，bob 回到 0px）：矩形外仍零变化（不留 2px 残影）。
+      st.nowMs = 11200u;
+      pageHomeDrawStage(canvas, st, cfg, 3, &dx, &dy, &dw, &dh);
+      size_t outDiff3 = 0;
+      for (int y = 0; y < UI_H; y++) {
+        for (int x = 0; x < UI_W; x++) {
+          const size_t idx = (size_t)y * UI_W + x;
+          if (fb[idx] == base[idx]) continue;
+          if (!(x >= dx && x < dx + dw && y >= dy && y < dy + dh)) outDiff3++;
+        }
+      }
+      if (outDiff3 != 0) {
+        std::printf("issue_37_home_wait: theme=%d frame3 out=%zu\n", (int)th, outDiff3);
+        std::fclose(manifest);
+        return 1;
+      }
+    }
+
+    // Tide 首页横幅拆开 等待 / 审批 / 出错 三句文案
+    ui::setActiveTheme(ui::UiTheme::TIDE);
+    NovaSettings tcfg;
+    tcfg.uiTheme = (uint8_t)ui::UiTheme::TIDE;
+    nav.setPage(UiPage::HOME);
+    auto captureTideEyebrow = [&](bool wait, bool approval, bool err) {
+      NovaState st;
+      populateSample(st);
+      st.run = 0;
+      st.wait = wait ? 1 : 0;
+      st.approvalActive = approval;
+      st.turnError = err;
+      st.nowMs = 20000u;
+      nav.draw(canvas, st, tcfg, 1, st.nowMs);
+      std::vector<uint16_t> roi;
+      for (int y = 148; y < 178; y++) {
+        for (int x = 16; x < 200; x++) roi.push_back(fb[(size_t)y * UI_W + x]);
+      }
+      return roi;
+    };
+    const auto roiWait = captureTideEyebrow(true, false, false);
+    const auto roiErr  = captureTideEyebrow(false, false, true);
+    const auto roiApp  = captureTideEyebrow(false, true, false);
+    if (roiWait == roiErr || roiWait == roiApp || roiErr == roiApp) {
+      std::printf("issue_37_home_wait: Tide eyebrow texts did not differ across wait/err/approval\n");
+      std::fclose(manifest);
+      return 1;
+    }
+    ui::setActiveTheme(ui::UiTheme::OCEAN);
+  }
+
+  // issue_38_rank_nudge：page_claude_rank_light 连拍 3 帧只有第 1 名卡矩形变化，AOD 与省电档不触发。
+  {
+    NovaState st;
+    populateSample(st);
+    NovaSettings cfg;
+    mutateClaudeRankLight(st, cfg);
+    ui::setActiveTheme(ui::UiTheme::CLAUDE);
+    ui::claude::setLight(true);
+    settingsMut().powerProfile = PowerProfile::ADAPTIVE;
+    nav.setPage(UiPage::RANK);
+    pageRankResetScroll();
+    pageRankDraw(canvas, st);
+
+    uint16_t* fb = canvas.getFramebuffer();
+    const size_t fbPx = (size_t)UI_W * UI_H;
+    const std::vector<uint16_t> f0(fb, fb + fbPx);
+
+    // 5 秒内不触发（以 1000ms 为锚点，6000ms 前不触发）
+    if (pageRankTick(1000u, true) || pageRankTick(5999u, true)) {
+      std::printf("issue_38_rank_nudge: triggered before 5000ms\n");
+      std::fclose(manifest);
+      return 1;
+    }
+    // 6090ms 中段帧：第 1 名卡上顶 1px，仅第 1 名卡矩形内像素变化
+    if (!pageRankTick(6090u, true)) {
+      std::printf("issue_38_rank_nudge: did not trigger at 6090ms\n");
+      std::fclose(manifest);
+      return 1;
+    }
+    pageRankDrawList(canvas, st);
+    size_t row1Diff = 0, outsideDiff = 0;
+    const int16_t row1Top = ui::claude::rkRuleTop + 3;
+    const int16_t row1Bot = ui::claude::rkFirstY + ui::claude::rkRowH + 2;
+    for (int y = 0; y < UI_H; y++) {
+      for (int x = 0; x < UI_W; x++) {
+        const size_t idx = (size_t)y * UI_W + x;
+        if (fb[idx] == f0[idx]) continue;
+        if (y >= row1Top && y < row1Bot) row1Diff++;
+        else outsideDiff++;
+      }
+    }
+    if (row1Diff == 0 || outsideDiff != 0) {
+      std::printf("issue_38_rank_nudge: mid-frame row1Diff=%zu outsideDiff=%zu\n",
+                  row1Diff, outsideDiff);
+      std::fclose(manifest);
+      return 1;
+    }
+
+    // 6200ms 落回帧：逐像素还原
+    if (!pageRankTick(6200u, true)) {
+      std::printf("issue_38_rank_nudge: did not settle at 6200ms\n");
+      std::fclose(manifest);
+      return 1;
+    }
+    pageRankDrawList(canvas, st);
+    size_t backDiff = 0;
+    for (size_t i = 0; i < fbPx; i++) {
+      if (fb[i] != f0[i]) backDiff++;
+    }
+    if (backDiff != 0) {
+      std::printf("issue_38_rank_nudge: settle frame backDiff=%zu\n", backDiff);
+      std::fclose(manifest);
+      return 1;
+    }
+
+    // AOD（allowIdleNudge=false）与省电档（LONG_BATT）不触发
+    if (pageRankTick(11090u, false)) {
+      std::printf("issue_38_rank_nudge: triggered during AOD\n");
+      std::fclose(manifest);
+      return 1;
+    }
+    settingsMut().powerProfile = PowerProfile::LONG_BATT;
+    if (pageRankTick(16090u, true)) {
+      std::printf("issue_38_rank_nudge: triggered during LONG_BATT\n");
+      std::fclose(manifest);
+      return 1;
+    }
+    settingsMut().powerProfile = PowerProfile::ADAPTIVE;
+    ui::claude::setLight(false);
+    ui::setActiveTheme(ui::UiTheme::OCEAN);
+  }
+
   std::fclose(manifest);
   return 0;
 }

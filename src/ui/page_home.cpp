@@ -278,7 +278,7 @@ void updateRoam(const NovaState& st, const NovaSettings& cfg, uint32_t frame) {
   }
 
   // Built-in local fallback patrol when no LLM script is active.
-  if (hs.petX == hs.targetX && (int32_t)(st.nowMs - hs.nextRoamMs) >= 0 && st.wait == 0 && !st.approvalActive) {
+  if (hs.petX == hs.targetX && (int32_t)(st.nowMs - hs.nextRoamMs) >= 0 && !st.approvalActive) {
     if (resting || hs.drainHold) {
       hs.nextRoamMs = st.nowMs + 12000u;
       return;

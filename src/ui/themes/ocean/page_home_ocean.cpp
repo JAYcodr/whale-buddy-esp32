@@ -23,7 +23,8 @@ void drawStageContent(NovaCanvas& c, const NovaState& st, const NovaSettings& cf
   float diff = hs.targetX - hs.petX;
   bool walking = (diff < -1.2f || diff > 1.2f);
   int16_t hop = walking ? (int16_t)(fabsf(sinf(frame * 0.28f)) * 2.0f) : 0;
-  const int16_t bottomY = PET_BASE_Y + oy - hop;
+  const int16_t bob = waitBobPx(st, walking);
+  const int16_t bottomY = PET_BASE_Y + oy - hop - bob;
 
   const int16_t sprW = nvaFrameWidth();
   const int16_t sprH = nvaFrameHeight();

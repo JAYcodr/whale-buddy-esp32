@@ -585,7 +585,9 @@ void uiTaskFn(void*) {
                                         rl.frame, s_rtcBgPoolCursor);
 
     if (!st.approvalActive && nav.currentPage() == UiPage::RANK) {
-      if (pageRankTick(nowMs)) {
+      const bool allowRankNudge = !pwr.aodActive &&
+                                  ((uint8_t)cfg.powerProfile != frame_policy::PWR_LONG_BATT);
+      if (pageRankTick(nowMs, allowRankNudge)) {
         rl.needRankList = true;
       }
       bool curFlinging = pageRankIsFlinging();

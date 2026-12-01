@@ -1,4 +1,7 @@
 #include "ui/pages.h"
+#include "model/frame_policy.h"
+#include "model/settings.h"
+#include "ui/claude_layout.h"
 #include "ui/easing.h"
 #include "ui/theme.h"
 #include "ui/themes/theme_ops.h"
@@ -40,6 +43,37 @@ float    s_bounceFrom    = 0.0f;
 float    s_bounceTo      = 0.0f;
 uint32_t s_bounceStartMs = 0;
 
+constexpr uint32_t IDLE_NUDGE_PERIOD_MS = 5000;
+constexpr uint32_t IDLE_NUDGE_DUR_MS    = 180;
+uint32_t s_idleAnchorMs = 0;
+int8_t   s_idleLiftPx   = 0;
+
+bool updateIdleNudge(uint32_t nowMs, bool allowIdleNudge) {
+  const bool blocked = !allowIdleNudge ||
+                       (uint8_t)settingsGet().powerProfile == frame_policy::PWR_LONG_BATT ||
+                       s_touchActive || s_flinging || s_bouncing || s_lastNRows == 0;
+  if (blocked) {
+    s_idleAnchorMs = nowMs;
+    if (s_idleLiftPx != 0) {
+      s_idleLiftPx = 0;
+      return true;
+    }
+    return false;
+  }
+  if (s_idleAnchorMs == 0) s_idleAnchorMs = nowMs;
+  const uint32_t elapsed = nowMs - s_idleAnchorMs;
+  const uint32_t phase = elapsed % IDLE_NUDGE_PERIOD_MS;
+  int8_t nextLift = 0;
+  if (elapsed >= IDLE_NUDGE_PERIOD_MS && phase < IDLE_NUDGE_DUR_MS) {
+    nextLift = (int8_t)(-lroundf(sinf((float)phase * 3.14159265f / (float)IDLE_NUDGE_DUR_MS)));
+  }
+  if (nextLift != s_idleLiftPx) {
+    s_idleLiftPx = nextLift;
+    return true;
+  }
+  return false;
+}
+
 int16_t maxScrollFor(uint8_t nRows) {
   int16_t viewH = LIST_BOTTOM - LIST_TOP;
   int16_t totalH = (int16_t)nRows * ROW_PITCH - 5;
@@ -66,6 +100,8 @@ void pageRankResetScroll() {
   s_flingVel = 0.0f;
   s_sampleCount = 0;
   s_touchActive = false;
+  s_idleAnchorMs = 0;
+  s_idleLiftPx = 0;
 }
 
 bool pageRankScrollPx(int16_t deltaY, uint8_t nRows) {
@@ -88,6 +124,8 @@ void pageRankTouchDown(int16_t y, uint32_t ms) {
   s_bouncing = false;
   s_flingVel = 0.0f;
   s_touchActive = true;
+  s_idleAnchorMs = ms;
+  s_idleLiftPx = 0;
   s_lastTouchY = y;
   s_sampleCount = 1;
   s_samples[0] = { y, ms };
@@ -212,19 +250,21 @@ void pageRankTouchUp(uint32_t ms, uint8_t nRows) {
   s_sampleCount = 0;
 }
 
-bool pageRankTick(uint32_t nowMs) {
-  if (ui::isClaudeTheme()) {   // 值班簿一屏 8 行、不滚动：别让老主题的惯性状态推列表脏框
+bool pageRankTick(uint32_t nowMs, bool allowIdleNudge) {
+  if (ui::isClaudeTheme()) {   // 值班簿一屏 8 行、不滚动：只运行闲置微动效，不走惯性滚动
     s_touchActive = false;
     s_flinging = false;
     s_bouncing = false;
     s_flingVel = 0.0f;
-    return false;
+    return updateIdleNudge(nowMs, allowIdleNudge);
   }
-  if (s_touchActive || s_lastNRows == 0) return false;
+  if (s_touchActive || s_lastNRows == 0) return updateIdleNudge(nowMs, allowIdleNudge);
 
   float maxS = (float)maxScrollFor(s_lastNRows);
 
   if (s_bouncing) {
+    s_idleAnchorMs = nowMs;
+    s_idleLiftPx = 0;
     int32_t elapsed = (int32_t)(nowMs - s_bounceStartMs);
     if (elapsed < 0) elapsed = 0;
     if ((uint32_t)elapsed >= BOUNCE_MS) {
@@ -238,7 +278,9 @@ bool pageRankTick(uint32_t nowMs) {
     return true;
   }
 
-  if (!s_flinging) return false;
+  if (!s_flinging) return updateIdleNudge(nowMs, allowIdleNudge);
+  s_idleAnchorMs = nowMs;
+  s_idleLiftPx = 0;
 
   int32_t rawDt = (int32_t)(nowMs - s_lastTickMs);
   s_lastTickMs = nowMs;
@@ -295,7 +337,7 @@ bool pageRankIsFlinging() {
 
 void pageRankDrawList(NovaCanvas& c, const NovaState& st) {
   s_lastNRows = st.nRows;
-  ui::themes::rankOps(ui::activeTheme()).drawList(c, st, s_scrollY, s_hasScrolled, s_viewMode);
+  ui::themes::rankOps(ui::activeTheme()).drawList(c, st, s_scrollY, s_hasScrolled, s_viewMode, s_idleLiftPx);
 }
 
 void pageRankDraw(NovaCanvas& c, const NovaState& st) {
@@ -305,7 +347,7 @@ void pageRankDraw(NovaCanvas& c, const NovaState& st) {
     if (s_scrollY > (float)maxS) s_scrollY = (float)maxS;
     if (s_scrollY < 0.0f) s_scrollY = 0.0f;
   }
-  ui::themes::rankOps(ui::activeTheme()).draw(c, st, s_scrollY, s_hasScrolled, s_viewMode);
+  ui::themes::rankOps(ui::activeTheme()).draw(c, st, s_scrollY, s_hasScrolled, s_viewMode, s_idleLiftPx);
 }
 
 UiAction pageRankTap(int16_t x, int16_t y) {
@@ -318,6 +360,11 @@ bool pageRankHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSettin
 }
 
 ui::Rect pageRankListRect() {
+  if (ui::isClaudeTheme()) {
+    // 避开 rkRuleTop(78+oy) 与 rkRuleBot(398+oy)，完整覆盖 8 行与第 1 名 1px 上顶微动。
+    return { 0, ui::claude::rkRuleTop + 3, UI_W,
+             ui::claude::rkRuleBot - 3 - (ui::claude::rkRuleTop + 3) };
+  }
   // 推送从 LIST_TOP 上方的清底色带起 2px（96）：98 是滚动裁切线，
   // 这 2px 差值是有意的，别对齐成 98。
   return { 0, LIST_TOP - 2, UI_W, LIST_BOTTOM - (LIST_TOP - 2) };
@@ -331,4 +378,6 @@ void pageRankOnExit() {
   s_bouncing = false;
   s_flingVel = 0.0f;
   s_sampleCount = 0;
+  s_idleAnchorMs = 0;
+  s_idleLiftPx = 0;
 }
