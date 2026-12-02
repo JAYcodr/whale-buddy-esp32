@@ -67,52 +67,63 @@ inline ui::Rect barRectActive() {
                            : ui::Rect{ kBarX, kBarY, kBarW, kBarH };
 }
 
-// 潮汐版整页绘制（Carbon 终审打磨版）
+// 潮汐版整页绘制（Carbon 终审打磨版）；逻辑坐标 + burnOffset（§6.2-4）。
 void drawApprovalTide(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
   using namespace ui::tide;
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   c.fillScreen(BG_CRIMSON);
   pageApprovalDrawBar(c, st, nowMs);
 
   // 顶行提示（避开 AMOLED 硬件圆角）
-  ui::drawText(c, ui::fontAscii14(), 18, 36, "STOP // INTERCEPT", WHITE, BG_CRIMSON);
-  ui::drawTextRight(c, ui::fontCjk14(), UI_W - 18, 36, "超时自动拒", dimOn(BG_CRIMSON), BG_CRIMSON);
+  ui::drawText(c, ui::fontAscii14(), (int16_t)(18 + ox), (int16_t)(36 + oy),
+               "STOP // INTERCEPT", WHITE, BG_CRIMSON);
+  ui::drawTextRight(c, ui::fontCjk14(), (int16_t)(UI_W - 18 + ox), (int16_t)(36 + oy),
+                    "超时自动拒", dimOn(BG_CRIMSON), BG_CRIMSON);
 
   // 超大倒计时数字（fontNum92 压迫感）+ 右侧工具名与提示
   ApprovalTiming t = computeTiming(st, nowMs);
   char secNum[12];
   snprintf(secNum, sizeof(secNum), "%u", (unsigned)((t.rem + 999) / 1000));
-  ui::drawText(c, ui::fontNum92(), 18, 114, secNum, WHITE, BG_CRIMSON);
+  ui::drawText(c, ui::fontNum92(), (int16_t)(18 + ox), (int16_t)(114 + oy),
+               secNum, WHITE, BG_CRIMSON);
   {
     ui::TextMetrics sm = ui::measureText(c, ui::fontNum92(), secNum);
-    ui::drawText(c, ui::fontAscii18(), (int16_t)(18 + sm.w + 4), 112, "s",
+    ui::drawText(c, ui::fontAscii18(), (int16_t)(18 + ox + sm.w + 4), (int16_t)(112 + oy), "s",
                  dimOn(BG_CRIMSON), BG_CRIMSON);
   }
 
   char toolLine[40];
   snprintf(toolLine, sizeof(toolLine), "工具 · %s", st.approval.tool[0] ? st.approval.tool : "Tool");
-  ui::drawTextRight(c, ui::fontCjk16(), UI_W - 18, 80, toolLine, WHITE, BG_CRIMSON);
-  ui::drawTextRight(c, ui::fontCjk14(), UI_W - 18, 106, "危险操作待确认",
-                    dimOn(BG_CRIMSON), BG_CRIMSON);
+  ui::drawTextRight(c, ui::fontCjk16(), (int16_t)(UI_W - 18 + ox), (int16_t)(80 + oy),
+                    toolLine, WHITE, BG_CRIMSON);
+  ui::drawTextRight(c, ui::fontCjk14(), (int16_t)(UI_W - 18 + ox), (int16_t)(106 + oy),
+                    "危险操作待确认", dimOn(BG_CRIMSON), BG_CRIMSON);
 
   // 中部纯黑高对比命令盒（0px 圆角，左 4px 纯白竖标 + 内部分割线）
-  c.fillRect(18, 130, UI_W - 36, 176, SURF_DARK);
-  c.fillRect(18, 130, 4, 176, WHITE);
-  ui::drawText(c, ui::fontAscii14(), 34, 155, "TOOL // COMMAND", rgb565(255, 118, 132), SURF_DARK);
-  c.fillRect(34, 165, UI_W - 68, 1, rgb565(56, 26, 32));
+  c.fillRect((int16_t)(18 + ox), (int16_t)(130 + oy), UI_W - 36, 176, SURF_DARK);
+  c.fillRect((int16_t)(18 + ox), (int16_t)(130 + oy), 4, 176, WHITE);
+  ui::drawText(c, ui::fontAscii14(), (int16_t)(34 + ox), (int16_t)(155 + oy),
+               "TOOL // COMMAND", rgb565(255, 118, 132), SURF_DARK);
+  c.fillRect((int16_t)(34 + ox), (int16_t)(165 + oy), UI_W - 68, 1, rgb565(56, 26, 32));
   const char* reason = st.approval.reason[0] ? st.approval.reason : "DSH 请求执行该操作";
-  ui::drawWrappedUtf8(c, ui::fontCjk16(), 34, 194, UI_W - 68, 28, 4, reason, WHITE, SURF_DARK);
+  ui::drawWrappedUtf8(c, ui::fontCjk16(), (int16_t)(34 + ox), (int16_t)(194 + oy),
+                      UI_W - 68, 28, 4, reason, WHITE, SURF_DARK);
 
   // 次要操作：转电脑端处理（细白框）
-  const ui::Rect rPc = btnToPcRect();
+  const ui::Rect basePc = btnToPcRect();
+  const ui::Rect rPc{ (int16_t)(basePc.x + ox), (int16_t)(basePc.y + oy), basePc.w, basePc.h };
   c.drawRect(rPc.x, rPc.y, rPc.w, rPc.h, CRIM_LINE);
   ui::drawTextCenteredInRect(c, ui::fontCjk14(), rPc, "转电脑端处理", WHITE, BG_CRIMSON);
 
   // 主操作：左纯白实心「拒绝拦截」（面积更大最防误触），右 2px 白描边「批准执行」
-  const ui::Rect rDeny = btnDenyRect();
+  const ui::Rect baseDeny = btnDenyRect();
+  const ui::Rect rDeny{ (int16_t)(baseDeny.x + ox), (int16_t)(baseDeny.y + oy), baseDeny.w, baseDeny.h };
   c.fillRect(rDeny.x, rDeny.y, rDeny.w, rDeny.h, WHITE);
   ui::drawTextCenteredInRect(c, ui::fontCjk16(), rDeny, "拒绝拦截", BG_CRIMSON, WHITE);
 
-  const ui::Rect rAllow = btnAllowRect();
+  const ui::Rect baseAllow = btnAllowRect();
+  const ui::Rect rAllow{ (int16_t)(baseAllow.x + ox), (int16_t)(baseAllow.y + oy), baseAllow.w, baseAllow.h };
   c.drawRect(rAllow.x, rAllow.y, rAllow.w, rAllow.h, WHITE);
   c.drawRect(rAllow.x + 1, rAllow.y + 1, rAllow.w - 2, rAllow.h - 2, WHITE);
   ui::drawTextCenteredInRect(c, ui::fontCjk16(), rAllow, "批准执行", WHITE, BG_CRIMSON);
@@ -310,9 +321,12 @@ void pageApprovalDrawBar(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
     drawClaudeApprovalBar(c, st, nowMs);
     return;
   }
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   ApprovalTiming t = computeTiming(st, nowMs);
   if (ui::isTideTheme()) {
-    const ui::Rect br = barRectActive();
+    const ui::Rect base = barRectActive();
+    const ui::Rect br{ (int16_t)(base.x + ox), (int16_t)(base.y + oy), base.w, base.h };
     const uint16_t track = ui::blend565(ui::tide::BG_CRIMSON, ui::tide::WHITE, 64);
     c.fillRect(br.x, br.y, br.w, br.h, track);
     int16_t fw = (int16_t)(((uint64_t)br.w * t.rem + t.ttl / 2) / t.ttl);
@@ -320,16 +334,18 @@ void pageApprovalDrawBar(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
     return;
   }
 
-  // 原版 OCEAN 代码保持一字不改。
+  // OCEAN：逻辑坐标 + burnOffset。
+  const int16_t bx = (int16_t)(kBarX + ox);
+  const int16_t by = (int16_t)(kBarY + oy);
   // Reset bar rect to card background before AA track/fill to avoid corner alpha buildup.
-  c.fillRect(kBarX, kBarY, kBarW, kBarH, ui::COL_CARD);
-  ui::aaFillRoundRect(c, kBarX, kBarY, kBarW, kBarH, kBarRad, ui::COL_TRACK, ui::COL_TRACK);
+  c.fillRect(bx, by, kBarW, kBarH, ui::COL_CARD);
+  ui::aaFillRoundRect(c, bx, by, kBarW, kBarH, kBarRad, ui::COL_TRACK, ui::COL_TRACK);
 
   int16_t fw = (int16_t)(((uint64_t)kBarW * t.rem + t.ttl / 2) / t.ttl);
   if (fw > 0) {
     if (fw < kBarH) fw = kBarH;
     if (fw > kBarW) fw = kBarW;
-    ui::aaFillRoundRect(c, kBarX, kBarY, fw, kBarH, kBarRad, t.frameCol, t.frameCol);
+    ui::aaFillRoundRect(c, bx, by, fw, kBarH, kBarRad, t.frameCol, t.frameCol);
   }
 }
 
@@ -343,58 +359,64 @@ void pageApprovalDraw(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
     return;
   }
 
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   c.fillScreen(ui::COL_BG);
 
   ApprovalTiming t = computeTiming(st, nowMs);
 
-  ui::drawCard(c, 20, 32, 328, 394, ui::COL_CARD, t.frameCol, 22);
+  ui::drawCard(c, (int16_t)(20 + ox), (int16_t)(32 + oy), 328, 394, ui::COL_CARD, t.frameCol, 22);
 
   // Alert indicator & large numeric countdown
-  ui::aaFillCircle(c, 42, 62, 5, t.frameCol);
-  ui::drawText(c, ui::fontCjk16(), 56, 69, "请求工具确认", ui::COL_TEXT, ui::COL_CARD);
+  ui::aaFillCircle(c, (int16_t)(42 + ox), (int16_t)(62 + oy), 5, t.frameCol);
+  ui::drawText(c, ui::fontCjk16(), (int16_t)(56 + ox), (int16_t)(69 + oy),
+               "请求工具确认", ui::COL_TEXT, ui::COL_CARD);
 
   char secStr[16];
   snprintf(secStr, sizeof(secStr), "%us", (unsigned)((t.rem + 999) / 1000));
-  ui::drawTextRight(c, ui::fontNum24(), 330, 74, secStr, t.frameCol, ui::COL_CARD);
+  ui::drawTextRight(c, ui::fontNum24(), (int16_t)(330 + ox), (int16_t)(74 + oy),
+                    secStr, t.frameCol, ui::COL_CARD);
 
   // Smooth countdown progress bar
   pageApprovalDrawBar(c, st, nowMs);
 
   // Tool header card
-  ui::drawCard(c, 36, 112, 296, 46, ui::COL_CARD_HI, ui::COL_BORDER, 12);
-  ui::aaFillRoundRect(c, 46, 122, 48, 26, 7, rgb565(18, 44, 68), rgb565(18, 44, 68));
-  ui::drawTextCenteredInRect(c, ui::fontCjk14(), { 46, 122, 48, 26 }, "工具", ui::COL_ACCENT, rgb565(18, 44, 68));
+  ui::drawCard(c, (int16_t)(36 + ox), (int16_t)(112 + oy), 296, 46, ui::COL_CARD_HI, ui::COL_BORDER, 12);
+  ui::aaFillRoundRect(c, (int16_t)(46 + ox), (int16_t)(122 + oy), 48, 26, 7,
+                      rgb565(18, 44, 68), rgb565(18, 44, 68));
+  ui::drawTextCenteredInRect(c, ui::fontCjk14(),
+                             { (int16_t)(46 + ox), (int16_t)(122 + oy), 48, 26 },
+                             "工具", ui::COL_ACCENT, rgb565(18, 44, 68));
 
   char toolBuf[48];
   ui::fitUtf8Line(c, ui::fontAscii18(), st.approval.tool[0] ? st.approval.tool : "Tool", 216, toolBuf, sizeof(toolBuf));
-  ui::drawText(c, ui::fontAscii18(), 104, 143, toolBuf, ui::COL_TEXT, ui::COL_CARD_HI);
+  ui::drawText(c, ui::fontAscii18(), (int16_t)(104 + ox), (int16_t)(143 + oy),
+               toolBuf, ui::COL_TEXT, ui::COL_CARD_HI);
 
   // Multi-line reason box (UTF-8 safe wrap)
-  ui::drawCard(c, 36, 168, 296, 122, rgb565(8, 12, 20), ui::COL_BORDER, 12);
+  ui::drawCard(c, (int16_t)(36 + ox), (int16_t)(168 + oy), 296, 122, rgb565(8, 12, 20), ui::COL_BORDER, 12);
   const char* reason = st.approval.reason[0] ? st.approval.reason : "DSH 请求执行该操作";
-  ui::drawWrappedUtf8(c, ui::fontCjk14(), 48, 195, 272, 24, 4, reason, ui::COL_TEXT, rgb565(8, 12, 20));
+  ui::drawWrappedUtf8(c, ui::fontCjk14(), (int16_t)(48 + ox), (int16_t)(195 + oy),
+                      272, 24, 4, reason, ui::COL_TEXT, rgb565(8, 12, 20));
 
   // Deny / Allow primary buttons
   const uint16_t denyBg = rgb565(46, 14, 22);
-  ui::aaFillRoundRect(c, BTN_DENY.x, BTN_DENY.y, BTN_DENY.w, BTN_DENY.h, 14, denyBg, ui::COL_RED);
-  ui::drawTextCenteredInRect(c, ui::fontCjk16(), BTN_DENY, "拒绝", ui::COL_RED, denyBg);
+  const ui::Rect rDeny{ (int16_t)(BTN_DENY.x + ox), (int16_t)(BTN_DENY.y + oy), BTN_DENY.w, BTN_DENY.h };
+  const ui::Rect rAllow{ (int16_t)(BTN_ALLOW.x + ox), (int16_t)(BTN_ALLOW.y + oy), BTN_ALLOW.w, BTN_ALLOW.h };
+  const ui::Rect rPc{ (int16_t)(BTN_TO_PC.x + ox), (int16_t)(BTN_TO_PC.y + oy), BTN_TO_PC.w, BTN_TO_PC.h };
+  ui::aaFillRoundRect(c, rDeny.x, rDeny.y, rDeny.w, rDeny.h, 14, denyBg, ui::COL_RED);
+  ui::drawTextCenteredInRect(c, ui::fontCjk16(), rDeny, "拒绝", ui::COL_RED, denyBg);
 
-  ui::drawButton(c, BTN_ALLOW, "批准执行", true, ui::COL_MINT, ui::fontCjk16());
+  ui::drawButton(c, rAllow, "批准执行", true, ui::COL_MINT, ui::fontCjk16());
 
   // Secondary action: handle on desktop
-  ui::drawButton(c, BTN_TO_PC, "转电脑端处理", false, ui::COL_DIM, ui::fontCjk14());
+  ui::drawButton(c, rPc, "转电脑端处理", false, ui::COL_DIM, ui::fontCjk14());
 }
 
-// Claude 绘制叠了 burnOffset，命中必须回到同一坐标系（§6.2-4）。
-// OCEAN/TIDE 审批绘制暂未跟偏移，ox/oy 保持 0，避免点偏。
+// Draw / Tap / HitRect / BarRect 共用 burnOffset（§6.2-4）。
 static void approvalBurn(const NovaState& st, int16_t* ox, int16_t* oy) {
-  if (ui::isClaudeTheme()) {
-    *ox = ui::burnOffsetX(st.tel.burnInStep);
-    *oy = ui::burnOffsetY(st.tel.burnInStep);
-  } else {
-    *ox = 0;
-    *oy = 0;
-  }
+  *ox = ui::burnOffsetX(st.tel.burnInStep);
+  *oy = ui::burnOffsetY(st.tel.burnInStep);
 }
 
 static ui::Rect approvalShift(ui::Rect r, int16_t ox, int16_t oy) {
