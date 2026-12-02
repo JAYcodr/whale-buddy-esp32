@@ -52,9 +52,12 @@ void drawWhaleSchool(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg
 }
 
 void drawSelectionHud(NovaCanvas& c, const NovaState& st, bool clearFirst) {
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   if (clearFirst) {
-    c.fillRect(0, 62, UI_W, 92, ui::COL_BG);
-    c.fillRect(0, 414, UI_W, UI_H - 414, ui::COL_BG);
+    // 清带宽 ±2：偏移步进切换后不留旧像素。
+    c.fillRect(0, (int16_t)(62 + oy - 2), UI_W, 96, ui::COL_BG);
+    c.fillRect(0, (int16_t)(414 + oy - 2), UI_W, (int16_t)(UI_H - (414 + oy - 2)), ui::COL_BG);
   }
   if (st.tokens.nDays == 0) return;
 
@@ -74,7 +77,8 @@ void drawSelectionHud(NovaCanvas& c, const NovaState& st, bool clearFirst) {
   } else {
     snprintf(eyebrow, sizeof(eyebrow), "今日消耗");
   }
-  ui::drawTextCentered(c, ui::fontCjk14(), UI_W / 2, 82, eyebrow, eyeCol, ui::COL_BG);
+  ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(UI_W / 2 + ox), (int16_t)(82 + oy),
+                       eyebrow, eyeCol, ui::COL_BG);
 
   char heroNum[24];
   const char* heroUnit = "";
@@ -84,12 +88,12 @@ void drawSelectionHud(NovaCanvas& c, const NovaState& st, bool clearFirst) {
                                    : ui::TextMetrics{ 0, 0, 0, 0 };
   const int16_t gap = heroUnit[0] ? 6 : 0;
   const int16_t totalW = (int16_t)nm.w + gap + (int16_t)um.w;
-  const int16_t startX = (int16_t)((UI_W - totalW) / 2 - nm.x1);
+  const int16_t startX = (int16_t)((UI_W - totalW) / 2 - nm.x1 + ox);
   const uint16_t heroCol = (ts.selIdx >= 0) ? ui::COL_ACCENT : ui::COL_TEXT;
-  ui::drawText(c, ui::fontNum46(), startX, 125, heroNum, heroCol, ui::COL_BG);
+  ui::drawText(c, ui::fontNum46(), startX, (int16_t)(125 + oy), heroNum, heroCol, ui::COL_BG);
   if (heroUnit[0]) {
-    ui::drawText(c, ui::fontCjk16(), (int16_t)(startX + (int16_t)nm.w + gap - um.x1), 123,
-                 heroUnit, ui::COL_DIM, ui::COL_BG);
+    ui::drawText(c, ui::fontCjk16(), (int16_t)(startX + (int16_t)nm.w + gap - um.x1),
+                 (int16_t)(123 + oy), heroUnit, ui::COL_DIM, ui::COL_BG);
   }
 
   char subBuf[64];
@@ -97,7 +101,8 @@ void drawSelectionHud(NovaCanvas& c, const NovaState& st, bool clearFirst) {
     char exactBuf[32];
     formatExactTokens(focusDay.tokens, exactBuf, sizeof(exactBuf));
     snprintf(subBuf, sizeof(subBuf), "精确用量 %s tokens", exactBuf);
-    ui::drawTextCentered(c, ui::fontCjk14(), UI_W / 2, 145, subBuf, ui::COL_DIM, ui::COL_BG);
+    ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(UI_W / 2 + ox), (int16_t)(145 + oy),
+                         subBuf, ui::COL_DIM, ui::COL_BG);
   } else {
     char totNum[24];
     const char* totUnit = "";
@@ -105,7 +110,8 @@ void drawSelectionHud(NovaCanvas& c, const NovaState& st, bool clearFirst) {
     uint16_t span = st.tokens.spanDays ? st.tokens.spanDays : n;
     snprintf(subBuf, sizeof(subBuf), "累计 %s %s · %u 天 · 一条鱼 = 一天",
              totNum, totUnit, (unsigned)span);
-    ui::drawTextCentered(c, ui::fontCjk14(), UI_W / 2, 145, subBuf, ui::COL_MUTED, ui::COL_BG);
+    ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(UI_W / 2 + ox), (int16_t)(145 + oy),
+                         subBuf, ui::COL_MUTED, ui::COL_BG);
   }
 
   char footBuf[64];
@@ -115,18 +121,22 @@ void drawSelectionHud(NovaCanvas& c, const NovaState& st, bool clearFirst) {
   } else {
     snprintf(footBuf, sizeof(footBuf), "%u 条鲸一起游 · 点鲸鱼看当日用量", (unsigned)n);
   }
-  ui::drawTextCentered(c, ui::fontCjk14(), UI_W / 2, 432, footBuf, ui::COL_MUTED, ui::COL_BG);
+  ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(UI_W / 2 + ox), (int16_t)(432 + oy),
+                       footBuf, ui::COL_MUTED, ui::COL_BG);
 }
 
 void drawTokensOcean(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   c.fillScreen(ui::COL_BG);
   ui::drawTopBar(c, st, 0);
 
   if (st.tokens.nDays == 0) {
-    ui::drawCard(c, 24, 128, 320, 140, ui::COL_CARD, ui::COL_BORDER, 18);
-    ui::drawTextCentered(c, ui::fontCjk16(), UI_W / 2, 188,
+    ui::drawCard(c, (int16_t)(24 + ox), (int16_t)(128 + oy), 320, 140,
+                 ui::COL_CARD, ui::COL_BORDER, 18);
+    ui::drawTextCentered(c, ui::fontCjk16(), (int16_t)(UI_W / 2 + ox), (int16_t)(188 + oy),
                          "暂未收到 Token 统计", ui::COL_TEXT, ui::COL_CARD);
-    ui::drawTextCentered(c, ui::fontCjk14(), UI_W / 2, 222,
+    ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(UI_W / 2 + ox), (int16_t)(222 + oy),
                          "等待宿主端推送每日鲸群用量", ui::COL_DIM, ui::COL_CARD);
     return;
   }
@@ -153,9 +163,12 @@ void drawTokensOcean(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
   formatTokenCompact(avgV, avgStr, sizeof(avgStr), &avgUnit);
   snprintf(cacheStr, sizeof(cacheStr), "%.1f", st.tokens.cachePct);
 
-  drawStatCell(c, { 20,  352, 104, 58 }, "最肥的一天", peakStr, peakUnit, ui::COL_TEXT);
-  drawStatCell(c, { 132, 352, 104, 58 }, "日均", avgStr, avgUnit, ui::COL_TEXT);
-  drawStatCell(c, { 244, 352, 104, 58 }, "缓存命中", cacheStr, "%", ui::COL_ACCENT);
+  drawStatCell(c, { (int16_t)(20 + ox),  (int16_t)(352 + oy), 104, 58 },
+               "最肥的一天", peakStr, peakUnit, ui::COL_TEXT);
+  drawStatCell(c, { (int16_t)(132 + ox), (int16_t)(352 + oy), 104, 58 },
+               "日均", avgStr, avgUnit, ui::COL_TEXT);
+  drawStatCell(c, { (int16_t)(244 + ox), (int16_t)(352 + oy), 104, 58 },
+               "缓存命中", cacheStr, "%", ui::COL_ACCENT);
 }
 
 void drawHudOcean(NovaCanvas& c, const NovaState& st) {

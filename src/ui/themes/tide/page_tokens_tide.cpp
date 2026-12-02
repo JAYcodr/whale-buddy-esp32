@@ -43,15 +43,17 @@ void drawWhaleSchoolTide(NovaCanvas& c, const NovaState& st, const NovaSettings&
 }
 
 void drawTokensHudTide(NovaCanvas& c, const NovaState& st) {
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   const uint16_t bg  = ui::tide::BG_TEAL;
   const uint16_t dim = ui::tide::dimOn(bg);
-  c.fillRect(0, 38, UI_W, TIDE_HUD_TOP_BOT - 38, bg);
+  c.fillRect(0, (int16_t)(38 + oy - 2), UI_W, (int16_t)(TIDE_HUD_TOP_BOT - 38 + 4), bg);
 
   if (st.tokens.nDays == 0) {
-    ui::drawTextCentered(c, ui::fontCjk16(), UI_W / 2, 92, "暂未收到 Token 统计",
-                         ui::tide::WHITE, bg);
-    ui::drawTextCentered(c, ui::fontCjk14(), UI_W / 2, 122, "等待宿主端推送每日鲸群用量",
-                         dim, bg);
+    ui::drawTextCentered(c, ui::fontCjk16(), (int16_t)(UI_W / 2 + ox), (int16_t)(92 + oy),
+                         "暂未收到 Token 统计", ui::tide::WHITE, bg);
+    ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(UI_W / 2 + ox), (int16_t)(122 + oy),
+                         "等待宿主端推送每日鲸群用量", dim, bg);
     return;
   }
 
@@ -66,7 +68,7 @@ void drawTokensHudTide(NovaCanvas& c, const NovaState& st) {
   snprintf(dateLbl, sizeof(dateLbl), "%s · %s",
            focusDay.date[0] ? focusDay.date : "--",
            (ts.selIdx >= 0) ? "选中用量" : "今日消耗");
-  ui::drawText(c, ui::fontCjk14(), UI_SAFE_L, 62, dateLbl, dim, bg);
+  ui::drawText(c, ui::fontCjk14(), (int16_t)(UI_SAFE_L + ox), (int16_t)(62 + oy), dateLbl, dim, bg);
 
   char tag[16];
   bool peakTag = (focusDay.tokens == maxV && maxV > 0);
@@ -75,27 +77,32 @@ void drawTokensHudTide(NovaCanvas& c, const NovaState& st) {
   else snprintf(tag, sizeof(tag), "TODAY");
   ui::TextMetrics tm = ui::measureText(c, ui::fontAscii14(), tag);
   const int16_t tagW = (int16_t)(tm.w + 18);
-  const int16_t tagX = (int16_t)(UI_SAFE_R - tagW);
-  c.fillRect(tagX, 46, tagW, 24, ui::tide::SURF_DARK);
-  ui::drawTextCenteredInRect(c, ui::fontAscii14(), { tagX, 46, tagW, 24 },
+  const int16_t tagX = (int16_t)(UI_SAFE_R - tagW + ox);
+  c.fillRect(tagX, (int16_t)(46 + oy), tagW, 24, ui::tide::SURF_DARK);
+  ui::drawTextCenteredInRect(c, ui::fontAscii14(),
+                             { tagX, (int16_t)(46 + oy), tagW, 24 },
                              tag, ui::tide::WHITE, ui::tide::SURF_DARK);
 
   char heroNum[24];
   const char* heroUnit = "";
   formatTokenCompact(focusDay.tokens, heroNum, sizeof(heroNum), &heroUnit);
-  ui::drawText(c, ui::fontNum92(), UI_SAFE_L, 144, heroNum, ui::tide::WHITE, bg);
+  ui::drawText(c, ui::fontNum92(), (int16_t)(UI_SAFE_L + ox), (int16_t)(144 + oy),
+               heroNum, ui::tide::WHITE, bg);
   if (heroUnit[0]) {
     ui::TextMetrics nm = ui::measureText(c, ui::fontNum92(), heroNum);
-    ui::drawText(c, ui::fontCjk16(), (int16_t)(UI_SAFE_L + nm.w + 8), 140,
+    ui::drawText(c, ui::fontCjk16(), (int16_t)(UI_SAFE_L + ox + nm.w + 8), (int16_t)(140 + oy),
                  heroUnit, dim, bg);
   }
 }
 
 void drawTokensFootTide(NovaCanvas& c, const NovaState& st) {
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
   const uint16_t bg  = ui::tide::BG_TEAL;
   const uint16_t dim = ui::tide::dimOn(bg);
-  c.fillRect(0, TIDE_FOOT_LINE_Y - 2, UI_W, UI_H - (TIDE_FOOT_LINE_Y - 2), bg);
-  c.fillRect(0, TIDE_FOOT_LINE_Y, UI_W, 2, ui::tide::TEAL_LINE);
+  c.fillRect(0, (int16_t)(TIDE_FOOT_LINE_Y - 2 + oy - 2), UI_W,
+             (int16_t)(UI_H - (TIDE_FOOT_LINE_Y - 2 + oy - 2)), bg);
+  c.fillRect(0, (int16_t)(TIDE_FOOT_LINE_Y + oy), UI_W, 2, ui::tide::TEAL_LINE);
 
   const uint8_t n = (st.tokens.nDays > MAX_TOKEN_DAYS) ? MAX_TOKEN_DAYS : st.tokens.nDays;
   uint64_t avgV = st.tokens.avgOverride;
@@ -114,8 +121,10 @@ void drawTokensFootTide(NovaCanvas& c, const NovaState& st) {
   char cacheLine[32];
   snprintf(cacheLine, sizeof(cacheLine), "缓存 %.1f%%", st.tokens.cachePct);
 
-  ui::drawText(c, ui::fontCjk16(), UI_SAFE_L, 396, avgLine, ui::tide::WHITE, bg);
-  ui::drawTextRight(c, ui::fontCjk16(), UI_SAFE_R, 396, cacheLine, ui::tide::WHITE, bg);
+  ui::drawText(c, ui::fontCjk16(), (int16_t)(UI_SAFE_L + ox), (int16_t)(396 + oy),
+               avgLine, ui::tide::WHITE, bg);
+  ui::drawTextRight(c, ui::fontCjk16(), (int16_t)(UI_SAFE_R + ox), (int16_t)(396 + oy),
+                    cacheLine, ui::tide::WHITE, bg);
 
   const TokensState& ts = tokensState();
   char hint[64];
@@ -125,7 +134,7 @@ void drawTokensFootTide(NovaCanvas& c, const NovaState& st) {
   } else {
     snprintf(hint, sizeof(hint), "%u 条鲸一起游 · 点鲸鱼看精确用量", (unsigned)n);
   }
-  ui::drawText(c, ui::fontCjk14(), UI_SAFE_L, 424, hint, dim, bg);
+  ui::drawText(c, ui::fontCjk14(), (int16_t)(UI_SAFE_L + ox), (int16_t)(424 + oy), hint, dim, bg);
 }
 
 void drawTokensTide(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
