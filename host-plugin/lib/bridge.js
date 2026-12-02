@@ -302,8 +302,11 @@ export function createNovaBridge(options = {}) {
 
   function publishTo(id, suffix, obj, { qos = 1, retain = false } = {}) {
     if (!client?.connected) {
-      if (obj && obj.t === 'delivery' && obj.id != null) {
-        deliveryOutbox.set(`${id}:${obj.id}`, {
+      // 离线可靠补发：chat delivery + 审批收口。设备弹窗不能只靠本机 TTL。
+      if (obj && obj.id != null && (obj.t === 'delivery' || obj.t === 'approval_end')) {
+        const key =
+          obj.t === 'delivery' ? `${id}:${obj.id}` : `approval_end:${id}:${obj.id}`;
+        deliveryOutbox.set(key, {
           id,
           suffix,
           obj,
@@ -311,7 +314,11 @@ export function createNovaBridge(options = {}) {
           retain,
           enqueuedAt: Date.now(),
         });
-        warn(`nova-buddy: mqtt 离线，暂存 delivery nova/${id}/${suffix} id=${obj.id} kind=${obj.kind}`);
+        warn(
+          obj.t === 'delivery'
+            ? `nova-buddy: mqtt 离线，暂存 delivery nova/${id}/${suffix} id=${obj.id} kind=${obj.kind}`
+            : `nova-buddy: mqtt 离线，暂存 approval_end nova/${id}/${suffix} id=${obj.id}`,
+        );
       }
       return;
     }
@@ -658,13 +665,16 @@ export function createNovaBridge(options = {}) {
   function handleUp(id, data) {
     if (data?.evt === 'decision' && data.id) {
       const apId = String(data.id);
+      const entry = pendingApprovals.get(apId);
+      // 只接受「本次审批曾推送过」的设备；匿名 broker 上窃听 approval id 不能越权放行。
+      if (!entry || !entry.deviceIds.includes(id)) return;
       if (data.toPc) {
-        settleApproval(apId, { kind: 'fallback' }, { notifyDeviceEnd: false });
+        settleApproval(apId, { kind: 'fallback' }, { notifyDeviceEnd: true });
       } else {
         settleApproval(
           apId,
           { kind: 'decided', outcome: data.accept ? 'allowed-once' : 'rejected' },
-          { notifyDeviceEnd: false },
+          { notifyDeviceEnd: true },
         );
       }
     } else if (data?.evt === 'stat') {
@@ -1155,7 +1165,13 @@ export function createNovaBridge(options = {}) {
     });
 
     client.on('error', (e) => warn(`nova-buddy: mqtt error ${e?.message || e}`));
-    client.on('offline', () => warn('nova-buddy: mqtt offline'));
+    client.on('offline', () => {
+      warn('nova-buddy: mqtt offline');
+      // 掉线即清场：approval_end 走离线队列，重连后补发；本地 pending 立刻 abort。
+      for (const apId of [...pendingApprovals.keys()]) {
+        settleApproval(apId, { kind: 'abort' }, { notifyDeviceEnd: true });
+      }
+    });
     client.on('reconnect', () => log('nova-buddy: mqtt reconnecting'));
 
     client.on('message', (topic, buf) => {
@@ -1363,10 +1379,16 @@ export function createNovaBridge(options = {}) {
     }
 
     const apId = `ap_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    const tool = String(request?.toolName || 'Tool');
-    const reason = String(
-      request?.displayReason?.zh || request?.displayReason?.en || request?.reason || '需要确认后继续',
-    ).slice(0, 140);
+    // tool/reason 与会话码头同一套一行化清洗，避免换行 / ANSI 上屏污染版式。
+    const tool = sanitizeOneLine(request?.toolName || 'Tool', 32) || 'Tool';
+    const reason =
+      sanitizeOneLine(
+        request?.displayReason?.zh ||
+          request?.displayReason?.en ||
+          request?.reason ||
+          '需要确认后继续',
+        140,
+      ) || '需要确认后继续';
 
     const payload = { t: 'approval', id: apId, tool, reason, ttl: fallbackMs };
     for (const id of ids) {

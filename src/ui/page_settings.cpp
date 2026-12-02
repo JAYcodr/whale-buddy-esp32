@@ -698,10 +698,9 @@ void pageSettingsDraw(NovaCanvas& c, const NovaState& st, const NovaSettings& cf
 UiAction pageSettingsTap(int16_t x, int16_t y, const NovaSettings& cfg) {
   s_scrollTouchActive = false;
   s_sampleCount = 0;
-  if (ui::isClaudeTheme()) {   // 命中在「未偏移」坐标系里做，绘制时再叠加
-    x = (int16_t)(x - s_viewOx);
-    y = (int16_t)(y - s_viewOy);
-  }
+  // 命中在「未偏移」坐标系里做；主题 draw 把偏移写进 s_viewOx/Oy。
+  x = (int16_t)(x - s_viewOx);
+  y = (int16_t)(y - s_viewOy);
 
   // header：左上返回（覆盖 < 与「设置」标题）
   if (y <= hdrH()) {
@@ -837,10 +836,8 @@ UiAction pageSettingsTap(int16_t x, int16_t y, const NovaSettings& cfg) {
 bool pageSettingsHitRect(int16_t x, int16_t y, const NovaState&, const NovaSettings&,
                          ui::Rect* out) {
   if (!out) return false;
-  if (ui::isClaudeTheme()) {
-    x = (int16_t)(x - s_viewOx);
-    y = (int16_t)(y - s_viewOy);
-  }
+  x = (int16_t)(x - s_viewOx);
+  y = (int16_t)(y - s_viewOy);
   if (y <= hdrH()) return false;
   const Hit h = hitTest(x, y);
   if (h.row < 0) return false;
@@ -864,12 +861,10 @@ bool pageSettingsHitRect(int16_t x, int16_t y, const NovaState&, const NovaSetti
   int16_t y1 = (int16_t)(r.y + r.h);
   if (y1 > UI_H) y1 = UI_H;
   if (y1 <= y0) return false;
-  if (ui::isClaudeTheme()) {
-    // 松手高亮用的是屏幕坐标：把偏移加回去
-    r.x = (int16_t)(r.x + s_viewOx);
-    y0 = (int16_t)(y0 + s_viewOy);
-    y1 = (int16_t)(y1 + s_viewOy);
-  }
+  // 松手高亮用的是屏幕坐标：把偏移加回去
+  r.x = (int16_t)(r.x + s_viewOx);
+  y0 = (int16_t)(y0 + s_viewOy);
+  y1 = (int16_t)(y1 + s_viewOy);
   *out = ui::Rect{ r.x, y0, r.w, (int16_t)(y1 - y0) };
   return true;
 }
@@ -895,10 +890,8 @@ bool pageSettingsTouchDown(int16_t x, int16_t y, uint32_t nowMs) {
   s_bouncing = false;
   s_flingVel = 0.0f;
   s_scrollTween = false;
-  if (ui::isClaudeTheme()) {
-    x = (int16_t)(x - s_viewOx);
-    y = (int16_t)(y - s_viewOy);
-  }
+  x = (int16_t)(x - s_viewOx);
+  y = (int16_t)(y - s_viewOy);
 
   const Hit h = hitTest(x, y);
   if (h.row >= 0 && h.zone == 2) {
@@ -928,7 +921,7 @@ bool pageSettingsTouchDown(int16_t x, int16_t y, uint32_t nowMs) {
 
 bool pageSettingsTouchMove(int16_t x, int16_t, uint32_t) {
   if (s_dragRow < 0) return false;
-  if (ui::isClaudeTheme()) x = (int16_t)(x - s_viewOx);
+  x = (int16_t)(x - s_viewOx);
   applySliderX(x);
   return true;
 }
@@ -946,7 +939,7 @@ UiAction pageSettingsTouchUp(uint32_t) {
 }
 
 bool pageSettingsScrollTouchMove(int16_t y, uint32_t nowMs) {
-  if (ui::isClaudeTheme()) y = (int16_t)(y - s_viewOy);
+  y = (int16_t)(y - s_viewOy);
   if (!s_scrollTouchActive) {
     s_scrollTouchActive = true;
     s_lastTouchY = y;

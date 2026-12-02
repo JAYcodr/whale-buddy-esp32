@@ -15,6 +15,19 @@
 #include <mbedtls/base64.h>
 #endif
 
+// hello 上报逻辑画布尺寸：设备构建有板宏时跟 BOARD_HW_*，host 单测无板宏时回落 1.8"。
+#if defined(BOARD_WAVESHARE_ESP32S3_TOUCH_AMOLED_1_8) || \
+    defined(BOARD_WAVESHARE_ESP32S3_TOUCH_AMOLED_1_75C) || \
+    defined(BOARD_WAVESHARE_ESP32C6_TOUCH_AMOLED_2_16) || \
+    defined(BOARD_WAVESHARE_ESP32S3_TOUCH_AMOLED_2_16)
+#include "hw/pins.h"
+#define NOVA_HELLO_W BOARD_HW_W
+#define NOVA_HELLO_H BOARD_HW_H
+#else
+#define NOVA_HELLO_W 368
+#define NOVA_HELLO_H 448
+#endif
+
 namespace {
 
 void safeStrCopy(char* dst, size_t cap, const char* src) {
@@ -682,8 +695,8 @@ size_t protoBuildHello(char* buf, size_t cap, const NovaState& st, const NovaSet
     JsonObject h = doc["hello"].to<JsonObject>();
     h["id"]  = st.net.deviceId;
     h["fw"]  = st.net.fwVer;
-    h["w"]   = 368;
-    h["h"]   = 448;
+    h["w"]   = NOVA_HELLO_W;
+    h["h"]   = NOVA_HELLO_H;
     h["fps"] = 60;
     h["ip"]  = st.net.ip;
     h["pwr"] = (uint8_t)cfg.powerProfile;   // v0.5.0：探针要知道现在跑哪档

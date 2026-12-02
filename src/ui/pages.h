@@ -105,7 +105,7 @@ void pageQuotaOnExit();
 
 void pageRankDraw(NovaCanvas& c, const NovaState& st);
 void pageRankDrawList(NovaCanvas& c, const NovaState& st);
-UiAction pageRankTap(int16_t x, int16_t y);
+UiAction pageRankTap(int16_t x, int16_t y, const NovaState& st);
 bool pageRankScrollPx(int16_t deltaY, uint8_t nRows);
 void pageRankResetScroll();
 void pageRankTouchDown(int16_t y, uint32_t ms);
@@ -145,7 +145,7 @@ void pageSettingsScrollCancel();
 
 void pageApprovalDraw(NovaCanvas& c, const NovaState& st, uint32_t nowMs);
 void pageApprovalDrawBar(NovaCanvas& c, const NovaState& st, uint32_t nowMs);
-UiAction pageApprovalTap(int16_t x, int16_t y);
+UiAction pageApprovalTap(int16_t x, int16_t y, const NovaState& st);
 
 void pageTokensDraw(NovaCanvas& c, const NovaState& st, uint32_t nowMs);
 void pageTokensDrawStage(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, uint32_t nowMs);
@@ -186,7 +186,7 @@ UiPage uiPageFromRingIndex(int idx);
 
 ui::Rect pageRankListRect();
 ui::Rect pageTokensStageRect();
-ui::Rect pageApprovalBarRect();
+ui::Rect pageApprovalBarRect(const NovaState& st);
 
 // 值班簿 Token 页的舞台增量矩形：返回这一帧真正变过的像素块个数。
 // -1 = 当前主题没有增量表（调用方按 pageTokensStageRect() 整块推）；

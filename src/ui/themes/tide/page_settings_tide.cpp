@@ -23,28 +23,28 @@ uint16_t firstGroupIndexPos(uint8_t idx) {
   return (uint16_t)n;
 }
 
-void drawHeaderTide(NovaCanvas& c) {
-  c.fillRect(0, 0, UI_W, T_HDR_H, ui::tide::BG_COBALT);
+void drawHeaderTide(NovaCanvas& c, int16_t oy) {
+  c.fillRect(0, 0, UI_W, (int16_t)(T_HDR_H + oy), ui::tide::BG_COBALT);
 
   // 返回箭头（纯白粗线，0px 圆角语法）
-  c.drawLine(30, 22, 22, 30, ui::tide::WHITE);
-  c.drawLine(22, 30, 30, 38, ui::tide::WHITE);
-  c.drawLine(31, 22, 23, 30, ui::tide::WHITE);
-  c.drawLine(23, 30, 31, 38, ui::tide::WHITE);
+  c.drawLine(30, (int16_t)(22 + oy), 22, (int16_t)(30 + oy), ui::tide::WHITE);
+  c.drawLine(22, (int16_t)(30 + oy), 30, (int16_t)(38 + oy), ui::tide::WHITE);
+  c.drawLine(31, (int16_t)(22 + oy), 23, (int16_t)(30 + oy), ui::tide::WHITE);
+  c.drawLine(23, (int16_t)(30 + oy), 31, (int16_t)(38 + oy), ui::tide::WHITE);
 
-  ui::drawText(c, ui::fontCjk16(), 44, 37, "设置", ui::tide::WHITE, ui::tide::BG_COBALT);
+  ui::drawText(c, ui::fontCjk16(), 44, (int16_t)(37 + oy), "设置", ui::tide::WHITE, ui::tide::BG_COBALT);
 
   // 右侧纯白反色小章「潮汐」
   const char* badge = "潮汐";
   ui::TextMetrics bm = ui::measureText(c, ui::fontCjk14(), badge);
   const int16_t bw = (int16_t)(bm.w + 16);
   const int16_t bx = (int16_t)(UI_SAFE_R - bw);
-  c.fillRect(bx, 16, bw, 24, ui::tide::WHITE);
-  ui::drawTextCenteredInRect(c, ui::fontCjk14(), { bx, 16, bw, 24 },
+  c.fillRect(bx, (int16_t)(16 + oy), bw, 24, ui::tide::WHITE);
+  ui::drawTextCenteredInRect(c, ui::fontCjk14(), { bx, (int16_t)(16 + oy), bw, 24 },
                              badge, ui::tide::BG_COBALT, ui::tide::WHITE);
 
   // 底 2px 纯白横线
-  c.fillRect(0, T_HDR_H - 2, UI_W, 2, ui::tide::WHITE);
+  c.fillRect(0, (int16_t)(T_HDR_H - 2 + oy), UI_W, 2, ui::tide::WHITE);
 }
 
 void drawGroupHeaderTide(NovaCanvas& c, int16_t labelTop, const char* label, uint8_t idx) {
@@ -256,9 +256,11 @@ void drawScrollbarTide(NovaCanvas& c, const ui::themes::SettingsDrawCtx& ctx) {
 }
 
 void drawListTide(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, const ui::themes::SettingsDrawCtx& ctx) {
-  c.fillRect(0, ui::themes::SET_LIST_TOP, UI_W, ui::themes::SET_VIEW_H, ui::tide::BG_COBALT);
+  const int16_t oy = ctx.viewOy ? *ctx.viewOy : 0;
+  const int16_t listTop = (int16_t)(ui::themes::SET_LIST_TOP + oy);
+  c.fillRect(0, listTop, UI_W, ui::themes::SET_VIEW_H, ui::tide::BG_COBALT);
   const int16_t scrollPx = (int16_t)lroundf(ctx.scrollY);
-  int16_t y = (int16_t)(ui::themes::SET_LIST_TOP - scrollPx);
+  int16_t y = (int16_t)(listTop - scrollPx);
 
   uint8_t i = 0;
   while (i < kRowCount) {
@@ -270,7 +272,7 @@ void drawListTide(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, c
 
     const int16_t gh = ctx.rowH(i);
     const int16_t labelTop = (i == 0) ? y : (int16_t)(y + ui::themes::SET_GRP_GAP);
-    if (y + gh > ui::themes::SET_LIST_TOP - 1 && y < UI_H) {
+    if (y + gh > listTop - 1 && y < UI_H) {
       drawGroupHeaderTide(c, labelTop, kRows[i].label, i);
     }
     y = (int16_t)(y + gh);
@@ -282,7 +284,7 @@ void drawListTide(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, c
     int16_t iy = y;
     for (uint8_t j = firstItem; j < endItem; j++) {
       const int16_t rh = ctx.rowH(j);
-      if (rh > 0 && iy + rh > ui::themes::SET_LIST_TOP - 1 && iy < UI_H) {
+      if (rh > 0 && iy + rh > listTop - 1 && iy < UI_H) {
         drawItemRowTide(c, iy, cfg, j, j + 1 == endItem, ctx);
       }
       iy = (int16_t)(iy + rh);
@@ -291,7 +293,7 @@ void drawListTide(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg, c
     i = endItem;
   }
 
-  if (y + ui::themes::SET_TAIL_H > ui::themes::SET_LIST_TOP && y < UI_H) {
+  if (y + ui::themes::SET_TAIL_H > listTop && y < UI_H) {
     char tail[48];
     snprintf(tail, sizeof(tail), "v%s · Nova-%s", NOVA_FW_VER, st.net.deviceId);
     ui::drawTextCentered(c, ui::fontCjk14(), UI_W / 2, (int16_t)(y + 30), tail,
@@ -312,11 +314,16 @@ namespace {
 void drawListTideWrap(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg,
                       const ui::themes::SettingsDrawCtx& ctx) {
   tide_draw::drawListTide(c, st, cfg, ctx);
-  tide_draw::drawHeaderTide(c);
+  const int16_t oy = ctx.viewOy ? *ctx.viewOy : 0;
+  tide_draw::drawHeaderTide(c, oy);
 }
 
 void drawTideWrap(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg,
                   const ui::themes::SettingsDrawCtx& ctx) {
+  // TIDE 设置页先跟纵向防烧屏（与 OCEAN 同口径）。
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
+  if (ctx.viewOx) *ctx.viewOx = 0;
+  if (ctx.viewOy) *ctx.viewOy = oy;
   c.fillScreen(ui::tide::BG_COBALT);
   drawListTideWrap(c, st, cfg, ctx);
 }

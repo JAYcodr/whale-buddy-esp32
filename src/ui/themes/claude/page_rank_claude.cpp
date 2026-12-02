@@ -184,7 +184,12 @@ void drawListClaude(NovaCanvas& c, const NovaState& st, float scrollY, bool, uin
   rkDrawClippedRows(c, v, ox, oy, scrollPx, topLiftPx);
 }
 
-UiAction tapClaude(int16_t x, int16_t y, uint8_t&, float scrollY) {
+UiAction tapClaude(int16_t x, int16_t y, uint8_t&, float scrollY, const NovaState& st) {
+  // 与 hitRectClaude / 绘制共用 burnOffset（§6.2-4）。
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
+  x = (int16_t)(x - ox);
+  y = (int16_t)(y - oy);
   if (y >= 46 && y <= 80 && x >= cl::rkNoteHitX) {
     s_rkMode = (uint8_t)((s_rkMode + 1) % 2);
     s_rkSel = -1;
@@ -205,7 +210,8 @@ bool hitRectClaude(int16_t x, int16_t y, const NovaState& st, float scrollY, ui:
   if (!out || st.rank.nRows == 0) return false;
   const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
   const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
-  if (y >= 46 && y <= 80 && x >= cl::rkNoteHitX) {
+  // tip 区与 tapClaude 同一套「先减偏移」语义：命中框仍返回屏幕坐标。
+  if (y >= (int16_t)(46 + oy) && y <= (int16_t)(80 + oy) && x >= (int16_t)(cl::rkNoteHitX + ox)) {
     *out = ui::Rect{ (int16_t)(cl::rkNoteHitX + ox), (int16_t)(46 + oy), 150, 34 };
     return true;
   }

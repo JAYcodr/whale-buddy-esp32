@@ -27,7 +27,11 @@ int16_t maxScrollFor(uint8_t nRows) {
 
 bool drawRankRowsAndScrollbar(NovaCanvas& c, const NovaState& st, float scrollY, uint8_t viewMode,
                               int8_t topLiftPx) {
-  c.fillRect(0, LIST_TOP - 2, UI_W, LIST_BOTTOM - (LIST_TOP - 2), ui::COL_BG);
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
+  const int16_t listTop = (int16_t)(LIST_TOP + oy);
+  const int16_t listBot = (int16_t)(LIST_BOTTOM + oy);
+  c.fillRect(0, (int16_t)(listTop - 2), UI_W, (int16_t)(listBot - (listTop - 2)), ui::COL_BG);
 
   const rank_model::RankListView v = rank_model::buildRankListView(st, viewMode, false);
   int16_t scrollPx = (int16_t)lroundf(scrollY);
@@ -36,12 +40,12 @@ bool drawRankRowsAndScrollbar(NovaCanvas& c, const NovaState& st, float scrollY,
   for (uint8_t i = 0; i < v.count; i++) {
     const rank_model::RankItem& item = v.items[i];
     const RankRow& row = *item.row;
-    const int16_t rx = 18;
+    const int16_t rx = (int16_t)(18 + ox);
     const int16_t lift = (i == 0 && item.rank == 1) ? topLiftPx : 0;
-    const int16_t ry = LIST_TOP + i * ROW_PITCH - scrollPx + lift;
+    const int16_t ry = (int16_t)(listTop + i * ROW_PITCH - scrollPx + lift);
 
-    if (ry + ROW_H <= LIST_TOP - 2 || ry >= LIST_BOTTOM) continue;
-    if (ry < 60) topTouched = true;
+    if (ry + ROW_H <= listTop - 2 || ry >= listBot) continue;
+    if (ry < (int16_t)(60 + oy)) topTouched = true;
 
     const bool active = item.isActive;
     uint16_t rowBg = active ? rgb565(12, 34, 34) : ui::COL_CARD;
@@ -160,9 +164,9 @@ bool drawRankRowsAndScrollbar(NovaCanvas& c, const NovaState& st, float scrollY,
 
   int16_t maxS = maxScrollFor(st.rank.nRows);
   if (maxS > 0) {
-    const int16_t sbX = 351;
-    const int16_t sbY = LIST_TOP;
-    const int16_t sbH = LIST_BOTTOM - LIST_TOP - 6;
+    const int16_t sbX = (int16_t)(351 + ox);
+    const int16_t sbY = listTop;
+    const int16_t sbH = (int16_t)(LIST_BOTTOM - LIST_TOP - 6);
     ui::aaFillRoundRect(c, sbX, sbY, 4, sbH, 2, ui::COL_TRACK, ui::COL_TRACK);
     int16_t thumbH = (int16_t)((int32_t)sbH * (LIST_BOTTOM - LIST_TOP) /
                                (st.rank.nRows * ROW_PITCH));
@@ -178,13 +182,17 @@ bool drawRankRowsAndScrollbar(NovaCanvas& c, const NovaState& st, float scrollY,
 }
 
 void drawRankHeaderAndFooter(NovaCanvas& c, const NovaState& st, bool drawTopBar, float scrollY, bool hasScrolled, uint8_t viewMode) {
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
+  const int16_t listTop = (int16_t)(LIST_TOP + oy);
+  const int16_t listBot = (int16_t)(LIST_BOTTOM + oy);
   if (drawTopBar) {
-    c.fillRect(0, 0, UI_W, LIST_TOP - 2, ui::COL_BG);
+    c.fillRect(0, 0, UI_W, (int16_t)(listTop - 2), ui::COL_BG);
     ui::drawTopBar(c, st, 3);
   } else {
-    c.fillRect(0, 60, UI_W, LIST_TOP - 2 - 60, ui::COL_BG);
+    c.fillRect(0, (int16_t)(60 + oy), UI_W, (int16_t)(listTop - 2 - 60), ui::COL_BG);
   }
-  c.fillRect(0, LIST_BOTTOM, UI_W, UI_H - LIST_BOTTOM, ui::COL_BG);
+  c.fillRect(0, listBot, UI_W, (int16_t)(UI_H - listBot), ui::COL_BG);
 
   int16_t maxS = maxScrollFor(st.rank.nRows);
   int16_t clampedScroll = (int16_t)lroundf(scrollY);
@@ -199,12 +207,14 @@ void drawRankHeaderAndFooter(NovaCanvas& c, const NovaState& st, bool drawTopBar
 
   char titleBuf[40];
   snprintf(titleBuf, sizeof(titleBuf), "编程榜 %d-%d/%u", firstVis, lastVis, (unsigned)st.rank.nRows);
-  ui::drawText(c, ui::fontCjk16(), 20, 84, titleBuf, ui::COL_TEXT, ui::COL_BG);
+  ui::drawText(c, ui::fontCjk16(), (int16_t)(20 + ox), (int16_t)(84 + oy), titleBuf, ui::COL_TEXT, ui::COL_BG);
 
   const char* modeLbl = (viewMode == 0) ? "B·F·K 维度" : "审美 · 耗时";
-  ui::aaFillRoundRect(c, BTN_MODE.x, BTN_MODE.y, BTN_MODE.w, BTN_MODE.h, 13,
+  const ui::Rect modeBtn{ (int16_t)(BTN_MODE.x + ox), (int16_t)(BTN_MODE.y + oy),
+                          BTN_MODE.w, BTN_MODE.h };
+  ui::aaFillRoundRect(c, modeBtn.x, modeBtn.y, modeBtn.w, modeBtn.h, 13,
                       ui::COL_CARD_HI, ui::COL_BORDER);
-  ui::drawTextCenteredInRect(c, ui::fontCjk14(), BTN_MODE, modeLbl,
+  ui::drawTextCenteredInRect(c, ui::fontCjk14(), modeBtn, modeLbl,
                              ui::COL_ACCENT, ui::COL_CARD_HI);
 
   if (hasScrolled) {
@@ -221,9 +231,10 @@ void drawRankHeaderAndFooter(NovaCanvas& c, const NovaState& st, bool drawTopBar
     const char* src = st.rank.src[0] ? st.rank.src : "ModelDial";
     const char* lic = st.rank.lic[0] ? st.rank.lic : "CC BY 4.0";
     snprintf(footBuf, sizeof(footBuf), "%s · %s · 更新于 %s", src, lic, ageBuf);
-    ui::drawTextCentered(c, ui::fontCjk14(), UI_W / 2, 424, footBuf, ui::COL_MUTED, ui::COL_BG);
+    ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(UI_W / 2 + ox), (int16_t)(424 + oy),
+                         footBuf, ui::COL_MUTED, ui::COL_BG);
   } else {
-    ui::drawTextCentered(c, ui::fontCjk14(), UI_W / 2, 424,
+    ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(UI_W / 2 + ox), (int16_t)(424 + oy),
                          "上下滑动翻榜 · ModelDial CC BY 4.0", ui::COL_MUTED, ui::COL_BG);
   }
 }
@@ -239,19 +250,28 @@ void drawOcean(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScroll
                int8_t topLiftPx) {
   c.fillScreen(ui::COL_BG);
   if (st.rank.nRows == 0) {
+    const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+    const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
     ui::drawTopBar(c, st, 3);
-    ui::drawText(c, ui::fontCjk16(), 22, 85, "ModelDial 编程榜", ui::COL_TEXT, ui::COL_BG);
-    ui::drawCard(c, 22, 120, 324, 144, ui::COL_CARD, ui::COL_BORDER, 18);
-    ui::drawTextCentered(c, ui::fontCjk16(), UI_W / 2, 182, "暂无榜单数据", ui::COL_TEXT, ui::COL_CARD);
-    ui::drawTextCentered(c, ui::fontCjk14(), UI_W / 2, 218, "等待 DSH 同步 ModelDial", ui::COL_DIM, ui::COL_CARD);
+    ui::drawText(c, ui::fontCjk16(), (int16_t)(22 + ox), (int16_t)(85 + oy),
+                 "ModelDial 编程榜", ui::COL_TEXT, ui::COL_BG);
+    ui::drawCard(c, (int16_t)(22 + ox), (int16_t)(120 + oy), 324, 144, ui::COL_CARD, ui::COL_BORDER, 18);
+    ui::drawTextCentered(c, ui::fontCjk16(), (int16_t)(UI_W / 2 + ox), (int16_t)(182 + oy),
+                         "暂无榜单数据", ui::COL_TEXT, ui::COL_CARD);
+    ui::drawTextCentered(c, ui::fontCjk14(), (int16_t)(UI_W / 2 + ox), (int16_t)(218 + oy),
+                         "等待 DSH 同步 ModelDial", ui::COL_DIM, ui::COL_CARD);
     return;
   }
   drawRankRowsAndScrollbar(c, st, scrollY, viewMode, topLiftPx);
   drawRankHeaderAndFooter(c, st, true, scrollY, hasScrolled, viewMode);
 }
 
-UiAction tapOcean(int16_t x, int16_t y, uint8_t& viewMode, float) {
-  if (BTN_MODE.contains(x, y)) {
+UiAction tapOcean(int16_t x, int16_t y, uint8_t& viewMode, float, const NovaState& st) {
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
+  const ui::Rect mode = { (int16_t)(BTN_MODE.x + ox), (int16_t)(BTN_MODE.y + oy),
+                          BTN_MODE.w, BTN_MODE.h };
+  if (mode.contains(x, y)) {
     viewMode = (viewMode + 1) % 2;
     return UiAction{ UiAction::RANK_REDRAW, 0 };
   }
@@ -260,7 +280,11 @@ UiAction tapOcean(int16_t x, int16_t y, uint8_t& viewMode, float) {
 
 bool hitRectOcean(int16_t x, int16_t y, const NovaState& st, float, ui::Rect* out) {
   if (!out || st.rank.nRows == 0) return false;
-  if (BTN_MODE.contains(x, y)) { *out = BTN_MODE; return true; }
+  const int16_t ox = ui::burnOffsetX(st.tel.burnInStep);
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
+  const ui::Rect mode = { (int16_t)(BTN_MODE.x + ox), (int16_t)(BTN_MODE.y + oy),
+                          BTN_MODE.w, BTN_MODE.h };
+  if (mode.contains(x, y)) { *out = mode; return true; }
   return false;
 }
 
