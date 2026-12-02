@@ -784,13 +784,13 @@ static void mutateClaudeDetailOffline(NovaState& st, NovaSettings& cfg) {
 // 审美维度：按 a 重排（稿子点右上角的第二种形态）。
 static void mutateClaudeRankAes(NovaState& st, NovaSettings& cfg) {
   mutateClaudeRank(st, cfg);
-  pageRankTap(300, 64);
+  pageRankTap(300, 64, st);
 }
 
 // 选中第二行：页脚切成「模型 · 时长」+ 价格。
 static void mutateClaudeRankSel(NovaState& st, NovaSettings& cfg) {
   mutateClaudeRank(st, cfg);
-  pageRankTap(180, 80 + 37 + 10);
+  pageRankTap(180, 80 + 37 + 10, st);
 }
 
 // 扫光中段（点卡后 320ms，扫到第 11 格）：只用来验证增量表，不参与参考图比对。
@@ -2073,7 +2073,7 @@ int main(int argc, char** argv) {
     bool ok = true;
     for (uint32_t t = 6566; t <= 8100 && ok; t += 66) {
       pageApprovalDrawBar(canvas, st, t);
-      const ui::Rect r = pageApprovalBarRect();
+      const ui::Rect r = pageApprovalBarRect(st);
       for (int y = 0; y < UI_H && ok; y++) {
         for (int x = 0; x < UI_W; x++) {
           const size_t idx = (size_t)y * UI_W + x;
@@ -2553,7 +2553,7 @@ int main(int argc, char** argv) {
       std::vector<uint16_t> base(fb, fb + fbPx);
 
       // 点第 2 行：页脚带（398..448）必须变。
-      UiAction act = pageRankTap(180, 80 + ui::claude::rkRowH + 10);
+      UiAction act = pageRankTap(180, 80 + ui::claude::rkRowH + 10, st);
       if (act.kind != UiAction::RANK_REDRAW) {
         std::printf("claude_rank_geom: row tap did not request redraw\n");
         ok = false;
@@ -2574,7 +2574,7 @@ int main(int argc, char** argv) {
 
       // 再点同一行：取消选中，页脚回到「点右上切维度」。
       const std::vector<uint16_t> selFrame(fb, fb + fbPx);
-      pageRankTap(180, 80 + ui::claude::rkRowH + 10);
+      pageRankTap(180, 80 + ui::claude::rkRowH + 10, st);
       pageRankDraw(canvas, st);
       size_t backChanged = 0;
       for (size_t i = 0; i < fbPx; i++) {
@@ -2587,7 +2587,7 @@ int main(int argc, char** argv) {
 
       // 切到审美维度：列表带（88..390）必须重排。
       const std::vector<uint16_t> bfkFrame(fb, fb + fbPx);
-      UiAction mact = pageRankTap(300, 64);
+      UiAction mact = pageRankTap(300, 64, st);
       if (mact.kind != UiAction::RANK_REDRAW) {
         std::printf("claude_rank_geom: mode tap did not request redraw\n");
         ok = false;
@@ -2993,7 +2993,7 @@ int main(int argc, char** argv) {
       std::fclose(manifest);
       return 1;
     }
-    const UiAction act = pageRankTap(180, ui::claude::rkFirstY + 6);
+    const UiAction act = pageRankTap(180, ui::claude::rkFirstY + 6, st);
     if (act.kind != UiAction::RANK_REDRAW) {
       std::printf("claude_rank_scroll_24: tap after scroll did not request redraw\n");
       std::fclose(manifest);

@@ -352,8 +352,8 @@ void pageRankDraw(NovaCanvas& c, const NovaState& st) {
   ui::themes::rankOps(ui::activeTheme()).draw(c, st, s_scrollY, s_hasScrolled, s_viewMode, s_idleLiftPx);
 }
 
-UiAction pageRankTap(int16_t x, int16_t y) {
-  return ui::themes::rankOps(ui::activeTheme()).tap(x, y, s_viewMode, s_scrollY);
+UiAction pageRankTap(int16_t x, int16_t y, const NovaState& st) {
+  return ui::themes::rankOps(ui::activeTheme()).tap(x, y, s_viewMode, s_scrollY, st);
 }
 
 bool pageRankHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSettings&,

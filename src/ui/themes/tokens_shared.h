@@ -169,6 +169,9 @@ inline WhaleGeom computeWhaleGeom(const NovaState& st, uint8_t i, uint64_t maxV,
     cy += sinf(bobPhase) * 2.6f * bobScale;
   }
 
+  // 与绘制/命中共用 burnOffset（§6.2-4）；OCEAN/TIDE Token 舞台走这里。
+  cx += (float)ui::burnOffsetX(st.tel.burnInStep);
+  cy += (float)ui::burnOffsetY(st.tel.burnInStep);
   return WhaleGeom{ cx, cy, w, h, alpha };
 }
 
@@ -355,7 +358,11 @@ inline float computeBobScale(const NovaState& st, const NovaSettings& cfg, uint3
 }
 
 inline int hitTestWhale(int16_t x, int16_t y, const NovaState& st, uint32_t nowMs) {
-  if (st.tokens.nDays == 0 || y < kStageTop || y >= kStageTop + kStageH) return -1;
+  const int16_t oy = ui::burnOffsetY(st.tel.burnInStep);
+  if (st.tokens.nDays == 0 || y < (int16_t)(kStageTop + oy) ||
+      y >= (int16_t)(kStageTop + kStageH + oy)) {
+    return -1;
+  }
   const uint64_t maxV = findMaxDayTokens(st);
   const uint8_t n = (st.tokens.nDays > MAX_TOKEN_DAYS) ? MAX_TOKEN_DAYS : st.tokens.nDays;
   int best = -1;
@@ -397,7 +404,9 @@ inline bool whaleIsAnimating(const NovaState& st, const NovaSettings& cfg, uint3
 
 inline UiAction whaleTap(int16_t x, int16_t y, const NovaState& st, uint32_t nowMs) {
   TokensState& ts = tokensState();
-  if (st.tokens.nDays == 0 || y < 60) return UiAction{};
+  if (st.tokens.nDays == 0 || y < (int16_t)(60 + ui::burnOffsetY(st.tel.burnInStep))) {
+    return UiAction{};
+  }
   int hit = hitTestWhale(x, y, st, nowMs);
   int nextSel = (hit >= 0) ? ((ts.selIdx == hit) ? -1 : hit) : -1;
   if (hit < 0 && ts.selIdx < 0) return UiAction{};

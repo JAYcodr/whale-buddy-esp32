@@ -385,7 +385,27 @@ void pageApprovalDraw(NovaCanvas& c, const NovaState& st, uint32_t nowMs) {
   ui::drawButton(c, BTN_TO_PC, "转电脑端处理", false, ui::COL_DIM, ui::fontCjk14());
 }
 
-UiAction pageApprovalTap(int16_t x, int16_t y) {
+// Claude 绘制叠了 burnOffset，命中必须回到同一坐标系（§6.2-4）。
+// OCEAN/TIDE 审批绘制暂未跟偏移，ox/oy 保持 0，避免点偏。
+static void approvalBurn(const NovaState& st, int16_t* ox, int16_t* oy) {
+  if (ui::isClaudeTheme()) {
+    *ox = ui::burnOffsetX(st.tel.burnInStep);
+    *oy = ui::burnOffsetY(st.tel.burnInStep);
+  } else {
+    *ox = 0;
+    *oy = 0;
+  }
+}
+
+static ui::Rect approvalShift(ui::Rect r, int16_t ox, int16_t oy) {
+  return { (int16_t)(r.x + ox), (int16_t)(r.y + oy), r.w, r.h };
+}
+
+UiAction pageApprovalTap(int16_t x, int16_t y, const NovaState& st) {
+  int16_t ox = 0, oy = 0;
+  approvalBurn(st, &ox, &oy);
+  x = (int16_t)(x - ox);
+  y = (int16_t)(y - oy);
   const ui::Rect rAllow = btnAllowRect();
   const ui::Rect rDeny  = btnDenyRect();
   const ui::Rect rPc    = btnToPcRect();
@@ -395,17 +415,23 @@ UiAction pageApprovalTap(int16_t x, int16_t y) {
   return UiAction{};
 }
 
-bool pageApprovalHitRect(int16_t x, int16_t y, const NovaState&, const NovaSettings&, ui::Rect* out) {
+bool pageApprovalHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSettings&, ui::Rect* out) {
   if (!out) return false;
+  int16_t ox = 0, oy = 0;
+  approvalBurn(st, &ox, &oy);
+  const int16_t lx = (int16_t)(x - ox);
+  const int16_t ly = (int16_t)(y - oy);
   const ui::Rect rAllow = btnAllowRect();
   const ui::Rect rDeny  = btnDenyRect();
   const ui::Rect rPc    = btnToPcRect();
-  if (rAllow.contains(x, y)) { *out = rAllow; return true; }
-  if (rDeny.contains(x, y))  { *out = rDeny;  return true; }
-  if (rPc.contains(x, y))    { *out = rPc;    return true; }
+  if (rAllow.contains(lx, ly)) { *out = approvalShift(rAllow, ox, oy); return true; }
+  if (rDeny.contains(lx, ly))  { *out = approvalShift(rDeny, ox, oy);  return true; }
+  if (rPc.contains(lx, ly))    { *out = approvalShift(rPc, ox, oy);    return true; }
   return false;
 }
 
-ui::Rect pageApprovalBarRect() {
-  return barRectActive();
+ui::Rect pageApprovalBarRect(const NovaState& st) {
+  int16_t ox = 0, oy = 0;
+  approvalBurn(st, &ox, &oy);
+  return approvalShift(barRectActive(), ox, oy);
 }

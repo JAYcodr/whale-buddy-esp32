@@ -347,7 +347,7 @@ void RenderLoop::stepAndYield(Arduino_Canvas* canvas, UiNav& nav, const NovaStat
     } else if (st.approval.active) {
       const int64_t t0 = esp_timer_get_time();
       pageApprovalDrawBar(*canvas, st, nowMs);
-      const ui::Rect ar = pageApprovalBarRect();
+      const ui::Rect ar = pageApprovalBarRect(st);
       syncPressAfterDraw(canvas, ar);
       hwDisplayPushRect(ar.x, ar.y, ar.w, ar.h);
       lastPushUs = (uint32_t)(esp_timer_get_time() - t0);

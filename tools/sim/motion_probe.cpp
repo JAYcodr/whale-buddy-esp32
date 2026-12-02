@@ -678,7 +678,7 @@ ScenarioResult runApprovalBar(const ProbeOpts& opts) {
     const uint32_t dt = (uint32_t)(s + 1) * 700u;
     const uint32_t at = 6500u + dt;
     pageApprovalDrawBar(canvas, st, at);
-    const std::vector<ui::Rect> rects = { pageApprovalBarRect() };
+    const std::vector<ui::Rect> rects = { pageApprovalBarRect(st) };
     const bool key = (s == 0 || s == 4 || s == 8 || s == 12 || s == 16 || s == 18 || s == totalSteps - 1);
     const auto& fm = rec.record(s, dt, true, canvas.getFramebuffer(), rects, key);
     if (fm.outsideDmgPx > 0) {

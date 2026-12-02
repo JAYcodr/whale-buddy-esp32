@@ -15,7 +15,7 @@ struct SettingsDrawCtx;
 struct RankOps {
   void     (*draw)(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScrolled, uint8_t viewMode, int8_t topLiftPx);
   void     (*drawList)(NovaCanvas& c, const NovaState& st, float scrollY, bool hasScrolled, uint8_t viewMode, int8_t topLiftPx);
-  UiAction (*tap)(int16_t x, int16_t y, uint8_t& viewMode, float scrollY);
+  UiAction (*tap)(int16_t x, int16_t y, uint8_t& viewMode, float scrollY, const NovaState& st);
   bool     (*hitRect)(int16_t x, int16_t y, const NovaState& st, float scrollY, ui::Rect* out);
   void     (*onExit)();
 };

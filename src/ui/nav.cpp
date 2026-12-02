@@ -108,12 +108,12 @@ UiAction UiNav::onSwipe(int16_t dx, int16_t dy) {
 
 UiAction UiNav::onTap(int16_t x, int16_t y, const NovaState& st, const NovaSettings& cfg) {
   if (st.approval.active) {
-    return pageApprovalTap(x, y);
+    return pageApprovalTap(x, y, st);
   }
   switch (m_page) {
     case UiPage::HOME:     return pageHomeTap(x, y, st);
     case UiPage::QUOTA:    return pageQuotaTap(x, y, st);
-    case UiPage::RANK:     return pageRankTap(x, y);
+    case UiPage::RANK:     return pageRankTap(x, y, st);
     case UiPage::DETAIL:   return pageDetailTap(x, y);
     case UiPage::SETTINGS: return pageSettingsTap(x, y, cfg);
     case UiPage::TOKENS:   return pageTokensTap(x, y, st, st.tel.nowMs);
