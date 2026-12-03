@@ -144,12 +144,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
 
-      - name: Cache PlatformIO core & libdeps
+      - name: Cache PlatformIO core, pip & libdeps
         uses: actions/cache@v4
         with:
           path: |
+            ~/.cache/pip
             ~/.platformio
             .pio/libdeps
           key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini', 'no_ota_16mb.csv') }}
