@@ -23,7 +23,9 @@ find_arduinojson() {
   return 1
 }
 
-if ! AJ_SRC="$(find_arduinojson "$ROOT")"; then
+if [ -n "${ARDUINOJSON_DIR:-}" ] && [ -d "${ARDUINOJSON_DIR}" ]; then
+  AJ_SRC="${ARDUINOJSON_DIR}"
+elif ! AJ_SRC="$(find_arduinojson "$ROOT")"; then
   # git worktree 下不会复制 .pio/libdeps，回退查找主仓库的依赖目录。
   COMMON_GIT="$(git -C "$ROOT" rev-parse --git-common-dir 2>/dev/null || true)"
   if [ -n "$COMMON_GIT" ]; then
@@ -35,7 +37,7 @@ if ! AJ_SRC="$(find_arduinojson "$ROOT")"; then
   fi
 fi
 if [ -z "${AJ_SRC:-}" ] || [ ! -d "$AJ_SRC" ]; then
-  echo "未找到 ArduinoJson；请先跑 tools/pio.sh run 生成 .pio/libdeps" >&2
+  echo "未找到 ArduinoJson；请先跑 tools/pio.sh run 生成 .pio/libdeps，或设置 ARDUINOJSON_DIR" >&2
   exit 1
 fi
 

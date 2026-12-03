@@ -29,9 +29,8 @@
 | 项 | 内容 |
 |---|---|
 | 形态 | 桌面副屏 + 桌面宠物：Mac 侧算事实（凭据、会话、出网），ESP32 侧管感觉（像素、动画、声音） |
-| 主设备 | Waveshare ESP32-S3-Touch-AMOLED-1.8：368×448 SH8601 QSPI、FT3168 触摸、AXP2101 电源、PCF85063 RTC、QMI8658 IMU、ES8311 音频、TF 卡 |
-| 其他板型 | 1.75c / 2.16(S3) / 2.16(C6)：逻辑画布 **184×224**，放大后落在 466 / 480 圆屏上；无 TF、无扩展 IO（详见 §2.5） |
-| 固件 | Arduino / PlatformIO，`env:waveshare-esp32s3-touch-amoled-1-8`（仅这个 env 开 `-O2` 并 `unflags -Os`）；1.8 用 16MB 无 OTA（`no_ota_16mb.csv`，spiffs 12MB） |
+| 主设备 | Waveshare ESP32-S3-Touch-AMOLED-1.8（唯一维护目标）：368×448 SH8601 QSPI、FT3168 触摸、AXP2101 电源、PCF85063 RTC、QMI8658 IMU、ES8311 音频、TF 卡 |
+| 固件 | Arduino / PlatformIO，`env:waveshare-esp32s3-touch-amoled-1-8`（默认环境，开 `-O2` 并 `unflags -Os`）；16MB 无 OTA（`no_ota_16mb.csv`，LittleFS 12MB） |
 | 宿主 | DSH 插件 `host-plugin/`：`dsh-plugin-nova-buddy@0.3.0`，ESM，运行依赖只有 `mqtt` |
 | 链路 | WiFi + MQTT（局域网匿名 broker）；主题 `nova/<deviceId>/…`；QoS1；retain 按主题；LWT 发 `hello {online:false}` |
 | 七页 | HOME 宠物 / QUOTA 额度 / RANK 榜单 / DETAIL 心跳 / SETTINGS 设置 / TOKENS 鲸鱼 / CHAT 语音看板 |
@@ -260,12 +259,9 @@ flowchart TD
 
 | env | 物理屏 | 逻辑画布 | 放大方式 | 有 TF | 备注 |
 |---|---|---|---|---|---|
-| `…amoled-1-8`（**主目标**） | 368×448 | 368×448 | 1:1 | ✅ | 16MB 分区、8MB PSRAM、XCA9554 |
-| `…amoled-1-75c` | 466×466 | 184×224 | letterbox 276×336 居中 | ❌ | 1.5×，无扩展 IO |
-| `…amoled-2-16`（S3） | 480×480 | 184×224 | letterbox 368×448 | ❌ | 2× 整数放大，PSRAM 放整帧 |
-| `…c6-amoled-2-16` | 480×480 | 184×224 | 流式 2× 推送 | ❌ | 无 PSRAM，靠 `BOARD_DISPLAY_PUSH_STREAMED` |
+| `waveshare-esp32s3-touch-amoled-1-8`（**唯一维护目标**） | 368×448 | 368×448 | 1:1 | ✅ | 16MB 分区、8MB PSRAM、XCA9554 |
 
-页面代码只认 `UI_W/UI_H/UI_SAFE_*`（来自 `hw/display.h` → 板头），模拟器固定 368×448。**新页面先在 1.8 上按 368×448 设计，再确认 184×224 下不溢出。**
+页面代码只认 `UI_W/UI_H/UI_SAFE_*`（来自 `hw/display.h` → 板头），模拟器固定 368×448。历史 fork 遗留的 1.75c / 2.16(S3) / 2.16(C6) 板头与 env 已清理。
 
 ---
 
@@ -709,7 +705,6 @@ flowchart TD
 | 脏矩形口径 | 只推「内容真正活动的带」：鲸鱼只在 88px 里动，早期推 194px = 白搬 58%（27ms） |
 | CHAT 页 | OCEAN/TIDE：`recGen/chatGen/boardGen` 任一变化 → 全屏；录音中按 83ms 节流刷电平。CLAUDE：走增量矩形 |
 | HOME 舞台 | 上一帧框 ∪ 本帧框；spark / Zzz / 气泡都在并集内画，超出即丢（不留残影）；dock 展开时锁全屏 |
-| 小板 | 1.75c：276×336 letterbox；2.16：368×448（2×）；C6：流式 2× 单次 QSPI 事务。缩放路径在 `hw/display.cpp`，别在页面里补偿 |
 
 ---
 

@@ -1,0 +1,159 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.6.1). Leave empty to use current ref name."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  BOARD_ENV: waveshare-esp32s3-touch-amoled-1-8
+  ARDUINOJSON_TAG: v7.4.3
+
+jobs:
+  verify:
+    name: Pre-release Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: host-plugin/package-lock.json
+
+      - name: Install host C++ toolchain
+        run: |
+          if ! command -v clang++ >/dev/null 2>&1 || [ ! -f /usr/include/zlib.h ]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+          fi
+
+      - name: Install host-plugin dependencies
+        working-directory: host-plugin
+        run: npm ci
+
+      - name: Fetch ArduinoJson headers
+        run: |
+          git clone --depth 1 --branch "${ARDUINOJSON_TAG}" \
+            https://github.com/bblanchon/ArduinoJson.git /tmp/arduinojson
+
+      - name: Run full host regression
+        env:
+          ARDUINOJSON_DIR: /tmp/arduinojson/src
+        run: bash tools/check_all.sh
+
+  build-and-publish:
+    name: Build Firmware, LittleFS & Host Plugin
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        run: |
+          TAG="${{ github.event.inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: host-plugin/package-lock.json
+
+      - name: Cache PlatformIO core & libdeps
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            .pio/libdeps
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini', 'no_ota_16mb.csv') }}
+          restore-keys: |
+            pio-${{ runner.os }}-
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Build firmware & LittleFS
+        run: |
+          pio run -e "${BOARD_ENV}"
+          bash tools/prep_data.sh
+          pio run -e "${BOARD_ENV}" -t buildfs
+
+      - name: Assemble release artifacts
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          BUILD_DIR=".pio/build/${BOARD_ENV}"
+          DIST_DIR="dist"
+          mkdir -p "${DIST_DIR}"
+
+          cp "${BUILD_DIR}/firmware.bin" "${DIST_DIR}/nova-buddy-${RELEASE_TAG}-esp32s3-1.8-firmware.bin"
+          cp "${BUILD_DIR}/littlefs.bin" "${DIST_DIR}/nova-buddy-${RELEASE_TAG}-esp32s3-1.8-littlefs.bin"
+
+          # Merge bootloader + partitions + app + littlefs into one flashable image (offset 0x0)
+          ESPTOOL_PY="${HOME}/.platformio/packages/tool-esptoolpy/esptool.py"
+          if [ -f "${ESPTOOL_PY}" ]; then
+            ESPTOOL_CMD=(python3 "${ESPTOOL_PY}")
+          elif command -v esptool.py >/dev/null 2>&1; then
+            ESPTOOL_CMD=(esptool.py)
+          else
+            ESPTOOL_CMD=(python3 -m esptool)
+          fi
+
+          "${ESPTOOL_CMD[@]}" --chip esp32s3 merge_bin \
+            -o "${DIST_DIR}/nova-buddy-${RELEASE_TAG}-esp32s3-1.8-merged.bin" \
+            --flash_mode qio --flash_size 16MB \
+            0x0000   "${BUILD_DIR}/bootloader.bin" \
+            0x8000   "${BUILD_DIR}/partitions.bin" \
+            0x10000  "${BUILD_DIR}/firmware.bin" \
+            0x400000 "${BUILD_DIR}/littlefs.bin"
+
+          # Pack DSH host plugin tarball
+          (cd host-plugin && npm pack --pack-destination "../${DIST_DIR}")
+
+          # Checksums
+          (cd "${DIST_DIR}" && sha256sum * > SHA256SUMS.txt)
+          ls -lh "${DIST_DIR}"
+
+      - name: Upload release bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ steps.meta.outputs.tag }}
+          path: dist/
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" dist/* --clobber
+          else
+            gh release create "${RELEASE_TAG}" dist/* \
+              --title "Nova Buddy ${RELEASE_TAG}" \
+              --generate-notes
+          fi

@@ -1,0 +1,224 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  BOARD_ENV: waveshare-esp32s3-touch-amoled-1-8
+  ARDUINOJSON_TAG: v7.4.3
+
+jobs:
+  host-plugin:
+    name: Host Plugin (Node)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: host-plugin/package-lock.json
+
+      - name: Install dependencies
+        working-directory: host-plugin
+        run: npm ci
+
+      - name: Run host plugin unit tests
+        working-directory: host-plugin
+        run: node --test
+
+      - name: Run protocol & recorder self-tests
+        run: |
+          node tools/verify_state_payload.mjs
+          node tools/rec_receiver.mjs --self-test
+
+  host-regression:
+    name: Host Regression & Sim Baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: host-plugin/package-lock.json
+
+      - name: Install host C++ toolchain
+        run: |
+          if ! command -v clang++ >/dev/null 2>&1 || [ ! -f /usr/include/zlib.h ]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+          fi
+
+      - name: Install host-plugin dependencies
+        working-directory: host-plugin
+        run: npm ci
+
+      - name: Cache ArduinoJson headers (for test_proto)
+        id: cache-aj
+        uses: actions/cache@v4
+        with:
+          path: /tmp/arduinojson
+          key: arduinojson-${{ env.ARDUINOJSON_TAG }}
+
+      - name: Fetch ArduinoJson headers
+        if: steps.cache-aj.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "${ARDUINOJSON_TAG}" \
+            https://github.com/bblanchon/ArduinoJson.git /tmp/arduinojson
+
+      - name: Run full host regression (tools/check_all.sh)
+        env:
+          ARDUINOJSON_DIR: /tmp/arduinojson/src
+        run: bash tools/check_all.sh
+
+      - name: Summarize burn-in lint (non-blocking)
+        if: always()
+        run: |
+          {
+            echo "### Burn-in Offset Lint (advisory)"
+            echo '```'
+            bash tools/lint_burn_offset.sh || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Render simulator PNGs on baseline failure
+        if: failure()
+        run: |
+          mkdir -p /tmp/sim-fail-out
+          bash tools/sim/run.sh /tmp/sim-fail-out || true
+
+      - name: Upload simulator debug artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-failure-renders
+          path: /tmp/sim-fail-out
+          retention-days: 7
+          if-no-files-found: ignore
+
+  sanitizer:
+    name: Host Sanitizers (ASan + UBSan)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install host C++ toolchain
+        run: |
+          if ! command -v clang++ >/dev/null 2>&1 || [ ! -f /usr/include/zlib.h ]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+          fi
+
+      - name: Run simulator under ASan + UBSan
+        env:
+          NOVA_SIM_ASAN: "1"
+        run: |
+          mkdir -p /tmp/sim-asan /tmp/motion-asan
+          bash tools/sim/run.sh /tmp/sim-asan --no-png
+          bash tools/sim/motion_probe.sh --no-images --out /tmp/motion-asan
+
+  firmware-build:
+    name: Firmware & LittleFS (1.8" AMOLED)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Cache PlatformIO core & libdeps
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            .pio/libdeps
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini', 'no_ota_16mb.csv') }}
+          restore-keys: |
+            pio-${{ runner.os }}-
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Build ESP32-S3 firmware
+        run: |
+          set -o pipefail
+          pio run -e "${BOARD_ENV}" | tee /tmp/pio-build.log
+
+      - name: Stage assets and build LittleFS image
+        run: |
+          bash tools/prep_data.sh
+          pio run -e "${BOARD_ENV}" -t buildfs
+
+      - name: Report firmware & LittleFS footprint
+        run: |
+          BUILD_DIR=".pio/build/${BOARD_ENV}"
+          FS_BYTES=$(stat -c%s "${BUILD_DIR}/littlefs.bin")
+          FW_BYTES=$(stat -c%s "${BUILD_DIR}/firmware.bin")
+          {
+            echo "### Firmware & LittleFS Footprint (\`${BOARD_ENV}\`)"
+            echo ""
+            echo "- \`firmware.bin\`: ${FW_BYTES} bytes"
+            echo "- \`littlefs.bin\`: ${FS_BYTES} bytes (partition limit: 12,582,912 bytes / 12 MiB)"
+            echo ""
+            echo '```'
+            grep -E '^(RAM|Flash):' /tmp/pio-build.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload firmware & LittleFS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ env.BOARD_ENV }}
+          path: |
+            .pio/build/${{ env.BOARD_ENV }}/bootloader.bin
+            .pio/build/${{ env.BOARD_ENV }}/partitions.bin
+            .pio/build/${{ env.BOARD_ENV }}/firmware.bin
+            .pio/build/${{ env.BOARD_ENV }}/littlefs.bin
+          retention-days: 7
+
+  secret-scan:
+    name: Secret Hygiene Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check forbidden secret files and token patterns
+        run: |
+          set -euo pipefail
+          BAD_FILES=$(git ls-files | grep -E '(^|/)\.env($|\.)|\.key$|\.cookie$|secret' | grep -v '\.env\.example$' || true)
+          if [ -n "$BAD_FILES" ]; then
+            echo "::error::Forbidden secret-like files tracked in git:"
+            echo "$BAD_FILES"
+            exit 1
+          fi
+
+          # Scan tracked text files for common credential / private key markers.
+          # Intranet broker IPs (192.168.x.x) and device IDs are intentionally allowed.
+          HITS=$(git grep -nI -E '(-----BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{24,}|AIza[0-9A-Za-z_-]{35})' -- ':!.github/workflows/ci.yml' || true)
+          if [ -n "$HITS" ]; then
+            echo "::error::Potential secret token detected:"
+            echo "$HITS"
+            exit 1
+          fi
+          echo "Secret hygiene check OK"

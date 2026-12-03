@@ -18,9 +18,8 @@
 | 固件 | `0.6.0`（`src/model/settings.h:NOVA_FW_VER`） |
 | 插件 | `dsh-plugin-nova-buddy@0.3.0`；`~/.dsh/profiles/desktop/node_modules/dsh-plugin-nova-buddy` 是**指向 `host-plugin/` 的 symlink**，改完必须 ⌘Q 完全退出 DSH 再启动（ESM 模块缓存不失效） |
 | DSH / Node | `0.2.2-rc.5` / `v25.9.0` |
-| 设备 | Waveshare ESP32-S3 Touch AMOLED 1.8（SH8601 + FT3168），deviceId `D93468`，IP `192.168.31.219`（上次记录） |
+| 设备 | Waveshare ESP32-S3 Touch AMOLED 1.8（SH8601 + FT3168，唯一维护目标），deviceId `D93468`，IP `192.168.31.219`（上次记录） |
 | Broker | `mqtt://192.168.31.15:1883` |
-| 其他板型 | 仓库带 1.75c / 2.16(S3) / 2.16(C6) 三块板头（逻辑画布 184×224，放大到 466/480），但**没有任何真机验证记录**，别当成已验证 |
 
 ## 2. 本地验收现状（2026-12-01 复跑）
 
@@ -81,9 +80,8 @@ cd host-plugin && node --test    # 68 tests
 | 1 | 4 页没跟防烧屏偏移 | `check_all` 的 lint 警告（只警告不失败）：`page_chat` / `page_rank` / `page_settings` / `page_tokens` —— 这四个文件里 `burnOffset` 出现 0 次，其它页都有 | 把绘制坐标接上 `burnOffsetX/Y(st.burnInStep)`，浮层与 AP 页同样要接 |
 | 2 | 值班簿还有 3 页没拆 ThemeOps | `page_quota` / `page_detail` / `page_approval` 仍是页面内 `isClaudeTheme()` 分支 | 照 HOME/TOKENS 的拆法收口，拆之前改视觉就在页面文件里改 |
 | 3 | `main.cpp` 669 行 | `src/app/` 已拆出 6 个模块，但 `task_ui` 主循环还在一处 | 继续把循环体往 `app/` 拆；`check_all` 只拦 `app/` 单文件 >500 行 |
-| 4 | 另外三块板未真机验 | 仓库无验证记录 | 上板前先跑 `bash tools/test_display_geom.sh`，再看 letterbox 有没有黑边/越界 |
-| 5 | AOD 拔电头 30 分钟偶发掉回主屏 | 2026-11-23 观察，之后 1 小时稳态未复现，成因未定位（疑似拔电瞬间的 PEK/触摸伪事件） | 下次插电用 `{"cmd":"statrate","ms":5000}` 长时间观察 |
-| 6 | Clawd 主屏比诺瓦慢 8–11% | 同固件同页 A/B（12-01）：Clawd（TF 卡素材）52.5–58.5fps / 单帧 p95 15–16ms，诺瓦（片内 LittleFS）59.6–60.0fps / 13.2ms——TF 卡与日志共用 SDMMC 带宽，不是固件退化 | 要稳 60fps 就切回诺瓦，或把 Clawd 素材搬进 LittleFS（12MB 分区余量不够，需先算清） |
+| 4 | AOD 拔电头 30 分钟偶发掉回主屏 | 2026-11-23 观察，之后 1 小时稳态未复现，成因未定位（疑似拔电瞬间的 PEK/触摸伪事件） | 下次插电用 `{"cmd":"statrate","ms":5000}` 长时间观察 |
+| 5 | Clawd 主屏比诺瓦慢 8–11% | 同固件同页 A/B（12-01）：Clawd（TF 卡素材）52.5–58.5fps / 单帧 p95 15–16ms，诺瓦（片内 LittleFS）59.6–60.0fps / 13.2ms——TF 卡与日志共用 SDMMC 带宽，不是固件退化 | 要稳 60fps 就切回诺瓦，或把 Clawd 素材搬进 LittleFS（12MB 分区余量不够，需先算清） |
 
 **说清楚不做的**：旧主题（OCEAN / TIDE）不删——2026-11-30 用户明确否决（`97f409f` 已由 `afc9219` revert），它们是回滚路径。别再提案删它们。
 
