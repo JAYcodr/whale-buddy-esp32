@@ -429,4 +429,76 @@ describe('Nova Bridge mic ASR + chat_send + chat_tts', () => {
 
     await bridge.stop();
   });
+
+  it('routes mode=inject to cursor injector and keeps mode=chat unaffected', async () => {
+    const mockClient = createMockMqttClient();
+    const injected = [];
+    let asrRound = 0;
+    const bridge = createNovaBridge({
+      mqttConnect: () => mockClient,
+      fetchAllQuota: async () => ({ t: 'quota', cards: [] }),
+      fetchModelDialRank: async () => null,
+      tokensEnabled: false,
+      powerLogEnabled: false,
+      transcribeAudio: async () => {
+        asrRound++;
+        if (asrRound === 1) return { ok: true, text: '打开终端运行测试', ms: 120 };
+        if (asrRound === 2) return { ok: true, text: '权限测试句子', ms: 90 };
+        if (asrRound === 3) return { ok: false, err: '未识别到语音', ms: 50 };
+        return { ok: true, text: '这条走普通聊天草稿', ms: 70 };
+      },
+      injectText: async (text) => {
+        injected.push(text);
+        if (injected.length === 1) return { ok: true };
+        return { ok: false, err: '未授权辅助功能' };
+      },
+    });
+    bridge.start();
+    mockClient.emit('connect');
+
+    const pcm = Buffer.from([0x01, 0x02, 0x03, 0x04]);
+
+    // 1) mode=inject success
+    mockClient.emit('message', 'nova/D93468/mic/start', Buffer.from(JSON.stringify({ id: 101, chunks: 1, mode: 'inject' })));
+    mockClient.emit('message', 'nova/D93468/mic/chunk', makeMicChunkPacket(101, 0, 1, pcm));
+    mockClient.emit('message', 'nova/D93468/mic/end', Buffer.from(JSON.stringify({ id: 101, chunks: 1 })));
+    await flushMicrotasks();
+    const msg101 = mockClient.published.find((p) => p.topic === 'nova/D93468/chat' && p.payload.id === 101);
+    assert.equal(msg101.payload.t, 'inject');
+    assert.equal(msg101.payload.ok, true);
+    assert.equal(msg101.payload.text, '打开终端运行测试');
+    assert.equal(msg101.opts.retain, false);
+
+    // 2) mode=inject accessibility denied
+    mockClient.emit('message', 'nova/D93468/mic/start', Buffer.from(JSON.stringify({ id: 102, chunks: 1, mode: 'inject' })));
+    mockClient.emit('message', 'nova/D93468/mic/chunk', makeMicChunkPacket(102, 0, 1, pcm));
+    mockClient.emit('message', 'nova/D93468/mic/end', Buffer.from(JSON.stringify({ id: 102, chunks: 1 })));
+    await flushMicrotasks();
+    const msg102 = mockClient.published.find((p) => p.topic === 'nova/D93468/chat' && p.payload.id === 102);
+    assert.equal(msg102.payload.t, 'inject');
+    assert.equal(msg102.payload.ok, false);
+    assert.equal(msg102.payload.err, '未授权辅助功能');
+
+    // 3) mode=inject ASR failed -> does not call injectText
+    mockClient.emit('message', 'nova/D93468/mic/start', Buffer.from(JSON.stringify({ id: 103, chunks: 1, mode: 'inject' })));
+    mockClient.emit('message', 'nova/D93468/mic/chunk', makeMicChunkPacket(103, 0, 1, pcm));
+    mockClient.emit('message', 'nova/D93468/mic/end', Buffer.from(JSON.stringify({ id: 103, chunks: 1 })));
+    await flushMicrotasks();
+    const msg103 = mockClient.published.find((p) => p.topic === 'nova/D93468/chat' && p.payload.id === 103);
+    assert.equal(msg103.payload.t, 'inject');
+    assert.equal(msg103.payload.ok, false);
+    assert.equal(msg103.payload.err, '未识别到语音');
+    assert.equal(injected.length, 2);
+
+    // 4) mode=chat (default) -> emits t:'asr' and does not call injectText
+    mockClient.emit('message', 'nova/D93468/mic/start', Buffer.from(JSON.stringify({ id: 104, chunks: 1 })));
+    mockClient.emit('message', 'nova/D93468/mic/chunk', makeMicChunkPacket(104, 0, 1, pcm));
+    mockClient.emit('message', 'nova/D93468/mic/end', Buffer.from(JSON.stringify({ id: 104, chunks: 1 })));
+    await flushMicrotasks();
+    const msg104 = mockClient.published.find((p) => p.topic === 'nova/D93468/chat' && p.payload.id === 104);
+    assert.deepEqual(msg104.payload, { t: 'asr', id: 104, ok: true, text: '这条走普通聊天草稿', ms: 70 });
+    assert.equal(injected.length, 2);
+
+    await bridge.stop();
+  });
 });

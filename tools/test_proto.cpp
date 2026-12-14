@@ -905,6 +905,50 @@ int main() {
     CHECK(!protoApplyMessage("choreo", empty, std::strlen(empty), 9400));
   }
 
+  // ── 11. chat{t:"inject"}：语音听写上屏回执（成功 / 失败 / 过期丢弃） ─────
+  {
+    novaStateInit("testdev", "0.6.0");
+    novaStateWithLock([](NovaState& s) {
+      s.rec.clipId = 21;
+      s.rec.mode = 1;      // cursor injection
+      s.rec.state = 4;  // SAVED，等待 ASR/注入回执
+      s.rec.waitStartMs = 1000;
+    });
+
+    // 过期 id 必须丢弃
+    const char* stale = "{\"t\":\"inject\",\"id\":20,\"ok\":true,\"text\":\"旧句子\",\"ms\":100}";
+    CHECK(!protoApplyMessage("chat", stale, std::strlen(stale), 10100));
+
+    // 成功上屏
+    const char* injOk = "{\"t\":\"inject\",\"id\":21,\"ok\":true,\"text\":\"帮我打开终端\",\"ms\":345}";
+    CHECK(protoApplyMessage("chat", injOk, std::strlen(injOk), 10200));
+    NovaState st{};
+    novaStateRead(&st);
+    CHECK(st.rec.state == 0);
+    CHECK(st.rec.waitStartMs == 0);
+    CHECK(st.dictate.status == 1);
+    CHECK(st.dictate.lastId == 21);
+    CHECK(st.dictate.lastMs == 345);
+    CHECK(std::strcmp(st.dictate.text, "帮我打开终端") == 0);
+    CHECK(st.dictate.err[0] == '\0');
+
+    // 失败（未授权辅助功能）
+    novaStateWithLock([](NovaState& s) {
+      s.rec.clipId = 22;
+      s.rec.mode = 1;
+      s.rec.state = 3;  // SENT_WAIT_ACK / 等待回执
+      s.rec.waitStartMs = 2000;
+    });
+    const char* injFail = "{\"t\":\"inject\",\"id\":22,\"ok\":false,\"err\":\"未授权辅助功能\",\"ms\":180}";
+    CHECK(protoApplyMessage("chat", injFail, std::strlen(injFail), 10300));
+    novaStateRead(&st);
+    CHECK(st.rec.state == 5);
+    CHECK(st.dictate.status == 2);
+    CHECK(st.dictate.lastId == 22);
+    CHECK(std::strcmp(st.dictate.err, "未授权辅助功能") == 0);
+    CHECK(std::strcmp(st.rec.err, "未授权辅助功能") == 0);
+  }
+
   std::printf("%d checks, %d failed\n", g_checks, g_fail);
   return g_fail ? 1 : 0;
 }

@@ -170,6 +170,9 @@ void RenderLoop::stepAndYield(Arduino_Canvas* canvas, UiNav& nav, const NovaStat
     if (p4PageNow == UiPage::QUOTA) p4WantAnim = pageQuotaIsAnimating(st);
     else if (p4PageNow == UiPage::DETAIL) p4WantAnim = pageDetailIsAnimating(st);
     else if (p4PageNow == UiPage::CHAT) p4WantAnim = pageChatIsAnimating(st);
+    else if (p4PageNow == UiPage::DICTATE) p4WantAnim = pageDictateIsAnimating(st);
+  } else if (p4PageNow == UiPage::DICTATE) {
+    p4WantAnim = pageDictateIsAnimating(st);
   }
 
   frame_policy::FramePolicyInput fpIn{};
@@ -326,6 +329,7 @@ void RenderLoop::stepAndYield(Arduino_Canvas* canvas, UiNav& nav, const NovaStat
       if (p4PageNow == UiPage::QUOTA) nd = pageQuotaDamage(st, dmg, 8);
       else if (p4PageNow == UiPage::DETAIL) nd = pageDetailDamage(st, dmg, 8);
       else if (p4PageNow == UiPage::CHAT) nd = pageChatDamage(st, dmg, 8);
+      else if (p4PageNow == UiPage::DICTATE) nd = pageDictateDamage(st, dmg, 8);
       if (nd > 0) {
         for (int i = 0; i < nd; i++) {
           hwDisplayPushRect(dmg[i].x, dmg[i].y, dmg[i].w, dmg[i].h);

@@ -163,12 +163,13 @@ void handleSettingApplied(ActionCtx& ctx, const UiAction& act) {
 
 const TransPillOpts* makeSlidePillOpts(UiPage fromP, UiPage toP, uint8_t burnInStep,
                                        TransPillOpts* out) {
+  const int ringCount = uiPageRingCount();
   const int fromDot = uiPageRingIndex(fromP);
   const int toDot   = uiPageRingIndex(toP);
-  if (fromDot < 0 || fromDot >= 6 || toDot < 0 || toDot >= 6 || fromDot == toDot) {
+  if (fromDot < 0 || fromDot >= ringCount || toDot < 0 || toDot >= ringCount || fromDot == toDot) {
     return nullptr;
   }
-  *out = { (int8_t)fromDot, (int8_t)toDot, 6,
+  *out = { (int8_t)fromDot, (int8_t)toDot, (int8_t)ringCount,
            ui::burnOffsetX(burnInStep), ui::burnOffsetY(burnInStep) };
   return out;
 }

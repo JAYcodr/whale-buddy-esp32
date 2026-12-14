@@ -34,6 +34,10 @@ struct ChatOps {
   bool     (*hitRect)(int16_t x, int16_t y, const NovaState& st, ui::Rect* out);
 };
 
+struct DictateOps {
+  void (*draw)(NovaCanvas& c, const NovaState& st);
+};
+
 struct TokensOps {
   void     (*onEnter)(uint32_t nowMs);
   bool     (*isAnimating)(const NovaState& st, const NovaSettings& cfg, uint32_t nowMs);
@@ -71,6 +75,10 @@ const ChatOps& chatOpsOcean();
 const ChatOps& chatOpsTide();
 const ChatOps& chatOpsClaude();
 
+const DictateOps& dictateOpsOcean();
+const DictateOps& dictateOpsTide();
+const DictateOps& dictateOpsClaude();
+
 const TokensOps& tokensOpsOcean();
 const TokensOps& tokensOpsTide();
 const TokensOps& tokensOpsClaude();
@@ -100,6 +108,14 @@ inline const ChatOps& chatOps(UiTheme t) {
     case UiTheme::TIDE:   return chatOpsTide();
     case UiTheme::CLAUDE: return chatOpsClaude();
     default:              return chatOpsOcean();
+  }
+}
+
+inline const DictateOps& dictateOps(UiTheme t) {
+  switch (t) {
+    case UiTheme::TIDE: return dictateOpsTide();
+    case UiTheme::CLAUDE: return dictateOpsClaude();
+    default: return dictateOpsOcean();
   }
 }
 

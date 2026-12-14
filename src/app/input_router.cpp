@@ -142,27 +142,38 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
         settingsGrab = pageSettingsTouchDown(ev.x, ev.y, ev.tsMs);
         if (settingsGrab) rl.needSettingsList = true;
       }
-      if (!st.approval.active && nav.currentPage() == UiPage::CHAT &&
-          !pwr.swallowTap && pageChatIsHoldBtn(ev.x, ev.y, st)) {
+      const UiPage curPage = nav.currentPage();
+      const bool isHoldBtn = (curPage == UiPage::CHAT && pageChatIsHoldBtn(ev.x, ev.y, st)) ||
+                             (curPage == UiPage::DICTATE && pageDictateIsHoldBtn(ev.x, ev.y, st));
+      if (!st.approval.active && !pwr.swallowTap && isHoldBtn) {
         rl.cancelPress();
-        if (pageChatCanStartHold(st)) {
+        const bool canStart = (curPage == UiPage::DICTATE) ? pageDictateCanStartHold(st)
+                                                           : pageChatCanStartHold(st);
+        if (canStart) {
           const uint8_t g = settingsGet().micGainDb ? settingsGet().micGainDb : 24;
           if (hwAudioRecStart(g)) {
             chatHoldActive = true;
             const HwRecSnapshot startedRec = hwAudioRecSnapshot();
             novaStateWithLock([&](NovaState& s) {
               s.rec.state = 1;
+              s.rec.mode = (curPage == UiPage::DICTATE) ? 1 : 0;
               s.rec.clipId = startedRec.clipId;
               s.rec.waitStartMs = 0;
               s.rec.level = 0;
               s.rec.durMs = 0;
               s.rec.gainDb = g;
               s.rec.err[0] = '\0';
-              s.chat.draftActive = false;
-              s.chat.draftText[0] = '\0';
-              s.chat.draftTruncated = false;
+              if (curPage == UiPage::DICTATE) {
+                if (s.dictate.status == 2) s.dictate.status = 0;
+                s.dictate.err[0] = '\0';
+                s.dictate.gen++;
+              } else {
+                s.chat.draftActive = false;
+                s.chat.draftText[0] = '\0';
+                s.chat.draftTruncated = false;
+                s.chat.gen++;
+              }
               s.rec.gen++;
-              s.chat.gen++;
             });
             st.ui.holdCancel = false;
             novaStateSync(&st);
@@ -317,7 +328,9 @@ void InputRouter::poll(ActionCtx& ctx, Arduino_Canvas* canvas, const BusSnapshot
       const int16_t adx = dx < 0 ? -dx : dx;
       const int16_t ady = dy < 0 ? -dy : dy;
       const UiPage prevPage = nav.currentPage();
-      const bool blockSwipe = st.approval.active || (prevPage == UiPage::CHAT && st.rec.state == 1);
+      const bool blockSwipe =
+          st.approval.active ||
+          ((prevPage == UiPage::CHAT || prevPage == UiPage::DICTATE) && st.rec.state == 1);
       UiAction act = blockSwipe ? UiAction{} : nav.onSwipe(dx, dy);
       if (act.kind != UiAction::NONE) {
         const int slideDir = (prevPage == UiPage::SETTINGS && dy >= 60 && dy > adx)

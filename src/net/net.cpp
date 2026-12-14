@@ -51,6 +51,7 @@ struct MicUploadJob {
   float    peakDb;
   float    rmsDb;
   uint16_t clipPermille;
+  char     mode[12];
 };
 portMUX_TYPE     s_micUpMux = portMUX_INITIALIZER_UNLOCKED;
 MicUploadJob     s_micJob = {};
@@ -191,10 +192,13 @@ void runPendingMicUpload() {
   int mLen = snprintf(
       meta, sizeof(meta),
       "{\"id\":%u,\"sr\":16000,\"ch\":1,\"bits\":16,\"bytes\":%u,\"chunks\":%u,"
-      "\"gain\":%u,\"durMs\":%lu,\"peakDb\":%.1f,\"rmsDb\":%.1f,\"clip\":%u}",
+      "\"gain\":%u,\"durMs\":%lu,\"peakDb\":%.1f,\"rmsDb\":%.1f,\"clip\":%u%s%s%s}",
       (unsigned)job.clipId, (unsigned)totalBytes, (unsigned)totalChunks,
       (unsigned)job.gainDb, (unsigned long)job.durMs,
-      job.peakDb, job.rmsDb, (unsigned)job.clipPermille);
+      job.peakDb, job.rmsDb, (unsigned)job.clipPermille,
+      job.mode[0] ? ",\"mode\":\"" : "",
+      job.mode[0] ? job.mode : "",
+      job.mode[0] ? "\"" : "");
   if (mLen <= 0 || mLen >= (int)sizeof(meta) ||
       !s_mqtt.publish(topic, meta, mLen, false, 1)) {
     novaStateWithLock([](NovaState& st) {
@@ -612,7 +616,7 @@ void netPublishChatTts(const char* text) {
 
 bool netStartMicUpload(const int16_t* pcm, size_t sampleCount, uint16_t clipId,
                        uint8_t gainDb, uint32_t durMs, float peakDb,
-                       float rmsDb, uint16_t clipPermille) {
+                       float rmsDb, uint16_t clipPermille, const char* mode) {
   if (!pcm || sampleCount == 0) {
     novaStateWithLock([](NovaState& st) {
       st.rec.state = 5;
@@ -631,7 +635,10 @@ bool netStartMicUpload(const int16_t* pcm, size_t sampleCount, uint16_t clipId,
     return false;
   }
   taskENTER_CRITICAL(&s_micUpMux);
-  s_micJob = { pcm, sampleCount, clipId, gainDb, durMs, peakDb, rmsDb, clipPermille };
+  s_micJob = { pcm, sampleCount, clipId, gainDb, durMs, peakDb, rmsDb, clipPermille, {} };
+  if (mode && mode[0]) {
+    snprintf(s_micJob.mode, sizeof(s_micJob.mode), "%s", mode);
+  }
   s_micUploading = true;
   s_micUpPending = true;
   taskEXIT_CRITICAL(&s_micUpMux);

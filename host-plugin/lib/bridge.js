@@ -12,6 +12,7 @@ import {
   synthesizeSpeechAdpcm,
 } from './ai.js';
 import { createMicReassembler, loadMiMoApiKey, transcribeMiMoWav } from './asr.js';
+import { injectTextToCursor } from './inject.js';
 import { createTokenCollector } from './tokens.js';
 import { createPowerStore, stageNameOf } from './power.js';
 
@@ -177,6 +178,7 @@ export function createNovaBridge(options = {}) {
   const aiCfg = loadAiConfig(options);
   const ttsSynth = options.synthesizeSpeech || synthesizeSpeechAdpcm;
   const transcribeAudio = options.transcribeAudio || ((wav) => transcribeMiMoWav(wav, loadMiMoApiKey(aiCfg)));
+  const injectText = options.injectText || injectTextToCursor;
   const chatReplyGenerator = options.chatReplyGenerator || generateChatReply;
   const replySummarizer = options.replySummarizer || summarizeSessionReply;
   const hasCustomChatReply = typeof options.chatReplyGenerator === 'function';
@@ -1125,26 +1127,55 @@ export function createNovaBridge(options = {}) {
       return;
     }
     publishTo(id, 'mic_ack', { id: res.id, ok: true, file: 'mimo_asr', missing: 0 }, { qos: 1, retain: false });
+    const isInject = res.meta?.mode === 'inject';
     const startedAt = Date.now();
     Promise.resolve()
       .then(() => transcribeAudio(res.wav))
-      .then((asr) => {
-        const ms = Math.max(0, Math.round(asr?.ms ?? (Date.now() - startedAt)));
+      .then(async (asr) => {
+        const asrMs = Math.max(0, Math.round(asr?.ms ?? (Date.now() - startedAt)));
         const text = String(asr?.text || '').trim();
+        if (!isInject) {
+          if (asr?.ok && text) {
+            log(`asr id=${res.id} ok ms=${asrMs} chars=${text.length}`);
+            publishTo(id, 'chat', { t: 'asr', id: res.id, ok: true, text, ms: asrMs }, { qos: 1, retain: false });
+          } else {
+            const err = sanitizeOneLine(asr?.err || '未识别到语音', 60) || '未识别到语音';
+            log(`asr id=${res.id} fail ms=${asrMs} err=${err}`);
+            publishTo(id, 'chat', { t: 'asr', id: res.id, ok: false, err }, { qos: 1, retain: false });
+          }
+          return;
+        }
         if (asr?.ok && text) {
-          log(`asr id=${res.id} ok ms=${ms} chars=${text.length}`);
-          publishTo(id, 'chat', { t: 'asr', id: res.id, ok: true, text, ms }, { qos: 1, retain: false });
+          let inj;
+          try {
+            inj = await injectText(text);
+          } catch (e) {
+            inj = { ok: false, err: e?.message || '注入失败' };
+          }
+          const totalMs = Math.max(asrMs, Date.now() - startedAt);
+          if (inj?.ok) {
+            log(`inject id=${res.id} ok ms=${totalMs} chars=${text.length}`);
+            publishTo(id, 'chat', { t: 'inject', id: res.id, ok: true, text, ms: totalMs }, { qos: 1, retain: false });
+          } else {
+            const err = sanitizeOneLine(inj?.err || '注入失败', 60) || '注入失败';
+            log(`inject id=${res.id} fail ms=${totalMs} err=${err}`);
+            publishTo(id, 'chat', { t: 'inject', id: res.id, ok: false, err, ms: totalMs }, { qos: 1, retain: false });
+          }
         } else {
           const err = sanitizeOneLine(asr?.err || '未识别到语音', 60) || '未识别到语音';
-          log(`asr id=${res.id} fail ms=${ms} err=${err}`);
-          publishTo(id, 'chat', { t: 'asr', id: res.id, ok: false, err }, { qos: 1, retain: false });
+          log(`inject id=${res.id} fail ms=${asrMs} err=${err}`);
+          publishTo(id, 'chat', { t: 'inject', id: res.id, ok: false, err, ms: asrMs }, { qos: 1, retain: false });
         }
       })
       .catch((err) => {
         const ms = Math.max(0, Date.now() - startedAt);
         const msg = sanitizeOneLine(err?.message || '识别失败', 60) || '识别失败';
-        warn(`nova-buddy: asr id=${res.id} error ms=${ms}: ${msg}`);
-        publishTo(id, 'chat', { t: 'asr', id: res.id, ok: false, err: msg }, { qos: 1, retain: false });
+        warn(`nova-buddy: ${isInject ? 'inject' : 'asr'} id=${res.id} error ms=${ms}: ${msg}`);
+        if (isInject) {
+          publishTo(id, 'chat', { t: 'inject', id: res.id, ok: false, err: msg, ms }, { qos: 1, retain: false });
+        } else {
+          publishTo(id, 'chat', { t: 'asr', id: res.id, ok: false, err: msg }, { qos: 1, retain: false });
+        }
       });
   }
 

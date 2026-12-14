@@ -1,9 +1,11 @@
 #include "ui/nav.h"
 
 namespace {
-constexpr UiPage kPageRing[6] = {
+constexpr int kPageRingCount = 7;
+constexpr UiPage kPageRing[kPageRingCount] = {
   UiPage::TOKENS,
   UiPage::HOME,
+  UiPage::DICTATE,
   UiPage::QUOTA,
   UiPage::RANK,
   UiPage::DETAIL,
@@ -28,6 +30,7 @@ constexpr UiPageOps kPageRegistry[] = {
   { UiPage::SETTINGS, settingsEnterHook, pageSettingsOnExit, nullptr },
   { UiPage::TOKENS,   pageTokensOnEnter, pageTokensOnExit,   pageTokensOnThemeChange },
   { UiPage::CHAT,     nullptr,           pageChatOnExit,     nullptr },
+  { UiPage::DICTATE,  nullptr,           nullptr,            nullptr },
 };
 
 }  // namespace
@@ -39,16 +42,20 @@ const UiPageOps* uiPageOps(UiPage p) {
   return nullptr;
 }
 
+int uiPageRingCount() {
+  return kPageRingCount;
+}
+
 int uiPageRingIndex(UiPage p) {
-  for (int i = 0; i < 6; i++) {
+  for (int i = 0; i < kPageRingCount; i++) {
     if (kPageRing[i] == p) return i;
   }
-  return 6;
+  return kPageRingCount;
 }
 
 UiPage uiPageFromRingIndex(int idx) {
-  int m = idx % 6;
-  if (m < 0) m += 6;
+  int m = idx % kPageRingCount;
+  if (m < 0) m += kPageRingCount;
   return kPageRing[m];
 }
 
@@ -96,11 +103,11 @@ UiAction UiNav::onSwipe(int16_t dx, int16_t dy) {
   if (adx < 48 || adx <= ady) return UiAction{};
 
   int idx = uiPageRingIndex(m_page);
-  if (idx < 0 || idx > 5) idx = 1;
+  if (idx < 0 || idx >= kPageRingCount) idx = 1;
   if (dx < 0) {
-    idx = (idx + 1) % 6;
+    idx = (idx + 1) % kPageRingCount;
   } else {
-    idx = (idx + 5) % 6;
+    idx = (idx + kPageRingCount - 1) % kPageRingCount;
   }
   // 不在这里直接改 m_page，交给 switchPage() 触发 old.onExit -> new.onEnter。
   return UiAction{ UiAction::GO_PAGE, (int)kPageRing[idx] };
@@ -118,6 +125,7 @@ UiAction UiNav::onTap(int16_t x, int16_t y, const NovaState& st, const NovaSetti
     case UiPage::SETTINGS: return pageSettingsTap(x, y, cfg);
     case UiPage::TOKENS:   return pageTokensTap(x, y, st, st.tel.nowMs);
     case UiPage::CHAT:     return pageChatTap(x, y, st);
+    case UiPage::DICTATE:  return pageDictateTap(x, y, st);
     default:               return UiAction{};
   }
 }
@@ -136,6 +144,7 @@ bool UiNav::pressedRect(int16_t x, int16_t y, const NovaState& st, const NovaSet
     case UiPage::SETTINGS: return pageSettingsHitRect(x, y, st, cfg, out);
     case UiPage::TOKENS:   return pageTokensHitRect(x, y, st, cfg, out);
     case UiPage::CHAT:     return pageChatHitRect(x, y, st, cfg, out);
+    case UiPage::DICTATE:  return pageDictateHitRect(x, y, st, cfg, out);
     default:               return false;
   }
 }
@@ -154,5 +163,6 @@ void UiNav::draw(NovaCanvas& c, const NovaState& st, const NovaSettings& cfg,
     case UiPage::SETTINGS: pageSettingsDraw(c, st, cfg); break;
     case UiPage::TOKENS:   pageTokensDraw(c, st, nowMs); break;
     case UiPage::CHAT:     pageChatDraw(c, st); break;
+    case UiPage::DICTATE:  pageDictateDraw(c, st); break;
   }
 }

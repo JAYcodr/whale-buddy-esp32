@@ -415,6 +415,13 @@ bool applyMicAck(JsonDocument& doc, uint32_t nowMs) {
       st.rec.waitStartMs = 0;
       if (missing > 0) snprintf(st.rec.err, sizeof(st.rec.err), "丢包 %u 块", (unsigned)missing);
       else safeStrCopy(st.rec.err, sizeof(st.rec.err), doc["err"] | "保存失败");
+      if (st.rec.mode == 1) {
+        st.dictate.status = 2;
+        st.dictate.lastId = st.rec.clipId;
+        st.dictate.updatedMs = nowMs;
+        safeStrCopy(st.dictate.err, sizeof(st.dictate.err), st.rec.err);
+        st.dictate.gen++;
+      }
     }
     st.rec.gen++;
     st.net.lastMqttRxMs = nowMs;
@@ -511,7 +518,7 @@ bool applyChat(JsonDocument& doc, uint32_t nowMs) {
         NOVA_LOG(W, "proto", "drop stale asr id=%u cur=%u\n", (unsigned)id, (unsigned)st.rec.clipId);
         return;
       }
-      if (st.rec.state == 0 || st.rec.state == 1 || st.chat.draftActive) {
+      if (st.rec.mode != 0 || st.rec.state == 0 || st.rec.state == 1 || st.chat.draftActive) {
         NOVA_LOG(W, "proto", "drop unexpected asr id=%u state=%u draft=%u\n",
                  (unsigned)id, (unsigned)st.rec.state, st.chat.draftActive ? 1u : 0u);
         return;
@@ -549,6 +556,44 @@ bool applyChat(JsonDocument& doc, uint32_t nowMs) {
       st.rec.gen++;
       st.chat.gen++;
       st.board.gen++;
+      st.net.lastMqttRxMs = nowMs;
+    });
+    return applied;
+  }
+
+  if (strcmp(t, "inject") == 0) {
+    bool applied = false;
+    novaStateWithLock([&](NovaState& st) {
+      if (st.rec.clipId == 0 || id == 0 || id != st.rec.clipId) {
+        NOVA_LOG(W, "proto", "drop stale inject id=%u cur=%u\n", (unsigned)id, (unsigned)st.rec.clipId);
+        return;
+      }
+      if (st.rec.mode != 1 || st.rec.state == 0 || st.rec.state == 1) {
+        NOVA_LOG(W, "proto", "drop unexpected inject id=%u state=%u\n",
+                 (unsigned)id, (unsigned)st.rec.state);
+        return;
+      }
+
+      applied = true;
+      st.rec.waitStartMs = 0;
+      st.dictate.lastId = id;
+      st.dictate.lastMs = doc["ms"] | (uint32_t)0;
+      st.dictate.updatedMs = nowMs;
+      if (ok && hasNonWhitespace(text)) {
+        st.rec.state = 0;
+        st.rec.err[0] = '\0';
+        st.dictate.status = 1;
+        novaSafeUtf8Copy(st.dictate.text, sizeof(st.dictate.text), text);
+        st.dictate.err[0] = '\0';
+      } else {
+        const char* msg = (err && err[0]) ? err : "未识别到语音";
+        st.rec.state = 5;
+        st.dictate.status = 2;
+        safeStrCopy(st.rec.err, sizeof(st.rec.err), msg);
+        safeStrCopy(st.dictate.err, sizeof(st.dictate.err), msg);
+      }
+      st.rec.gen++;
+      st.dictate.gen++;
       st.net.lastMqttRxMs = nowMs;
     });
     return applied;

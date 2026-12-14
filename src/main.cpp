@@ -87,6 +87,7 @@ void uiTaskFn(void*) {
   uint32_t lastTokenGen = 0;
   uint32_t lastRecGen = 0;
   uint32_t lastChatGen = 0;
+  uint32_t lastDictateGen = 0;
   uint32_t lastBoardGen = 0;
   uint32_t lastRecMeterDrawMs = 0;
   uint32_t lastChatSecDrawMs = 0;
@@ -192,7 +193,7 @@ void uiTaskFn(void*) {
       st.rec.clipPermille = recSnap.clipPermille;
       const uint32_t durBucket = recSnap.durMs / 100u;
       if (!pwr.aodActive && !pwr.screenOff && !pwr.dimmedForNap && !st.approval.active &&
-          nav.currentPage() == UiPage::CHAT &&
+          (nav.currentPage() == UiPage::CHAT || nav.currentPage() == UiPage::DICTATE) &&
           (uint32_t)(nowMs - lastRecMeterDrawMs) >= 83u &&
           (recSnap.liveLevel != lastRecLiveLevel || durBucket != lastRecLiveDurBucket)) {
         lastRecMeterDrawMs = nowMs;
@@ -217,9 +218,10 @@ void uiTaskFn(void*) {
         s.rec.gen++;
       });
       novaStateSync(&st);
+      const char* recMode = (st.rec.mode == 1) ? "inject" : nullptr;
       if (!netStartMicUpload(recSnap.pcmData, recSnap.sampleCount, recSnap.clipId,
                              recSnap.gainDb, recSnap.durMs, recSnap.peakDb,
-                             recSnap.rmsDb, recSnap.clipPermille)) {
+                             recSnap.rmsDb, recSnap.clipPermille, recMode)) {
         novaStateSync(&st);
       }
       playPetSfx(SfxKind::NAV_CONFIRM, cfg.soundPct);
@@ -514,6 +516,8 @@ void uiTaskFn(void*) {
         st.choreo.gen != lastChoreoGen || st.tokens.gen != lastTokenGen ||
         (nav.currentPage() == UiPage::CHAT &&
          (st.rec.gen != lastRecGen || st.chat.gen != lastChatGen || st.board.gen != lastBoardGen)) ||
+        (nav.currentPage() == UiPage::DICTATE &&
+         (st.rec.gen != lastRecGen || st.dictate.gen != lastDictateGen)) ||
         st.net.wifiConnected != lastWifiUp || st.net.wifiApMode != lastApMode ||
         st.net.mqttConnected != lastMqttUp || st.tel.minute != lastMinute ||
         battChanged || powerStateChanged || detailPowerChanged ||
@@ -528,6 +532,7 @@ void uiTaskFn(void*) {
       lastTokenGen      = st.tokens.gen;
       lastRecGen        = st.rec.gen;
       lastChatGen       = st.chat.gen;
+      lastDictateGen    = st.dictate.gen;
       lastBoardGen      = st.board.gen;
       lastWifiUp        = st.net.wifiConnected;
       lastApMode        = st.net.wifiApMode;

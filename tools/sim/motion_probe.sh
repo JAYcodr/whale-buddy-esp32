@@ -59,6 +59,7 @@ clang++ -std=c++17 -O2 -funsigned-char ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} \
   "$ROOT/src/ui/page_approval.cpp" \
   "$ROOT/src/ui/page_tokens.cpp" \
   "$ROOT/src/ui/page_chat.cpp" \
+  "$ROOT/src/ui/page_dictate.cpp" \
   "$ROOT/src/ui/nav.cpp" \
   "$ROOT/src/ui/transition.cpp" \
   "$ROOT/src/ui/themes/"*/*.cpp \

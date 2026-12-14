@@ -14,6 +14,7 @@ enum class UiPage : uint8_t {
   SETTINGS = 4,
   TOKENS   = 5,
   CHAT     = 6,
+  DICTATE  = 7,
 };
 
 struct UiAction {
@@ -170,6 +171,15 @@ void pageChatScrollCancel();
 void pageChatOnExit();
 const char* pageChatQuickCmdText(int idx);
 
+void pageDictateDraw(NovaCanvas& c, const NovaState& st);
+void pageDictateDrawClaude(NovaCanvas& c, const NovaState& st);
+UiAction pageDictateTap(int16_t x, int16_t y, const NovaState& st);
+bool pageDictateHitRect(int16_t x, int16_t y, const NovaState& st, const NovaSettings& cfg, ui::Rect* out);
+bool pageDictateIsHoldBtn(int16_t x, int16_t y, const NovaState& st);
+bool pageDictateCanStartHold(const NovaState& st);
+bool pageDictateIsAnimating(const NovaState& st);
+int  pageDictateDamage(const NovaState& st, ui::Rect* out, int maxRects);
+
 // 统一页面生命周期表（仿 Mooncake onEnter/onExit 与主题失效钩子）：
 // UiNav::switchPage / applyTheme 经此表驱动，确保切页/切主题清理瞬态状态。
 struct UiPageOps {
@@ -181,6 +191,7 @@ struct UiPageOps {
 
 const UiPageOps* uiPageOps(UiPage p);
 
+int uiPageRingCount();
 int uiPageRingIndex(UiPage p);
 UiPage uiPageFromRingIndex(int idx);
 

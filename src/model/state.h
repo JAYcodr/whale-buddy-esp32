@@ -224,6 +224,7 @@ struct TokenState {
 
 struct VoiceRecState {
   uint8_t  state;         // 0=IDLE, 1=RECORDING, 2=UPLOADING, 3=SENT_WAIT_ACK, 4=SAVED, 5=ERR
+  uint8_t  mode;          // 0=chat, 1=inject
   uint8_t  gainDb;        // 18 / 24 / 30 / 36 / 42
   uint8_t  level;         // 0..100 live input meter
   uint8_t  uploadPct;     // 0..100 MQTT chunk progress
@@ -255,6 +256,16 @@ struct ChatState {
   ChatDelivery delivery;
 };
 
+struct DictateState {
+  uint8_t  status;        // 0=IDLE, 1=OK(已上屏), 2=ERR(失败)
+  uint16_t lastId;
+  uint32_t lastMs;
+  uint32_t updatedMs;
+  char     text[NOVA_CHAT_TEXT_MAX + 1];
+  char     err[64];
+  uint32_t gen;
+};
+
 struct BoardState {
   BoardSession sessions[MAX_BOARD_SESSIONS];
   uint8_t      nSessions;
@@ -284,6 +295,7 @@ struct NovaState {
   TokenState     tokens;
   VoiceRecState  rec;
   ChatState      chat;
+  DictateState   dictate;
   BoardState     board;
   UiLocalState   ui;
 };

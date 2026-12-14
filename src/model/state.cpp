@@ -67,6 +67,7 @@ void novaStateSync(NovaState* out) {
   if (first || out->choreo.gen   != s_state.choreo.gen)   out->choreo   = s_state.choreo;
   if (first || out->tokens.gen   != s_state.tokens.gen)   out->tokens   = s_state.tokens;
   if (first || out->chat.gen     != s_state.chat.gen)     out->chat     = s_state.chat;
+  if (first || out->dictate.gen  != s_state.dictate.gen)  out->dictate  = s_state.dictate;
   if (first || out->board.gen    != s_state.board.gen)    out->board    = s_state.board;
   novaStateUnlock();
   out->ui.synced = true;
@@ -103,6 +104,13 @@ bool novaRecCheckWaitTimeout(NovaState& st, uint32_t nowMs) {
   st.rec.state = 5;
   st.rec.waitStartMs = 0;
   snprintf(st.rec.err, sizeof(st.rec.err), "%s", waitAck ? "回执超时" : "识别超时");
+  if (st.rec.mode == 1) {
+    st.dictate.status = 2;
+    st.dictate.lastId = st.rec.clipId;
+    st.dictate.updatedMs = nowMs;
+    snprintf(st.dictate.err, sizeof(st.dictate.err), "%s", st.rec.err);
+    st.dictate.gen++;
+  }
   st.rec.gen++;
   return true;
 }

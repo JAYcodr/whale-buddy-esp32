@@ -48,6 +48,7 @@ int8_t parseSerialPageId(const char* p) {
   if (strcmp(p, "settings") == 0) return (int8_t)UiPage::SETTINGS;
   if (strcmp(p, "tokens") == 0)   return (int8_t)UiPage::TOKENS;
   if (strcmp(p, "chat") == 0)     return (int8_t)UiPage::CHAT;
+  if (strcmp(p, "dictate") == 0)  return (int8_t)UiPage::DICTATE;
   return -1;
 }
 
@@ -205,6 +206,7 @@ void handlePageCommand(const char* p, UiNav& nav, bool& needFull) {
   else if (strcmp(p, "settings_display") == 0 || strcmp(p, "settings_aod") == 0) { nav.switchPage(UiPage::SETTINGS, serialNowMs); pageSettingsSetTab(1); needFull = true; }
   else if (strcmp(p, "tokens") == 0)   { nav.switchPage(UiPage::TOKENS, serialNowMs); needFull = true; }
   else if (strcmp(p, "chat") == 0)     { nav.switchPage(UiPage::CHAT, serialNowMs); needFull = true; }
+  else if (strcmp(p, "dictate") == 0)  { nav.switchPage(UiPage::DICTATE, serialNowMs); needFull = true; }
   g_pendingInteract = true;
 }
 

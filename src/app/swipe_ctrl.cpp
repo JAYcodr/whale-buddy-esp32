@@ -19,13 +19,14 @@ namespace app {
 namespace {
 
 void makePillOpts(UiPage fromP, UiPage toP, uint8_t burnInStep, TransPillOpts* out) {
+  const int ringCount = uiPageRingCount();
   const int fromDot = uiPageRingIndex(fromP);
   const int toDot   = uiPageRingIndex(toP);
-  if (fromDot < 0 || fromDot >= 6 || toDot < 0 || toDot >= 6 || fromDot == toDot) {
+  if (fromDot < 0 || fromDot >= ringCount || toDot < 0 || toDot >= ringCount || fromDot == toDot) {
     *out = {};
     return;
   }
-  *out = { (int8_t)fromDot, (int8_t)toDot, 6,
+  *out = { (int8_t)fromDot, (int8_t)toDot, (int8_t)ringCount,
            ui::burnOffsetX(burnInStep), ui::burnOffsetY(burnInStep) };
 }
 
@@ -34,9 +35,9 @@ void makePillOpts(UiPage fromP, UiPage toP, uint8_t burnInStep, TransPillOpts* o
 bool SwipeCtrl::canStart(UiPage curPage, const NovaState& st) {
   if (st.approval.active) return false;
   if (curPage == UiPage::SETTINGS) return false;
-  if (curPage == UiPage::CHAT && st.rec.state == 1) return false;
+  if ((curPage == UiPage::CHAT || curPage == UiPage::DICTATE) && st.rec.state == 1) return false;
   const int idx = uiPageRingIndex(curPage);
-  return idx >= 0 && idx < 6;
+  return idx >= 0 && idx < uiPageRingCount();
 }
 
 bool SwipeCtrl::onTouchDown(int16_t x, uint64_t nowUs) {
@@ -63,8 +64,10 @@ bool SwipeCtrl::ensureSnapshots(ActionCtx& ctx, Arduino_Canvas* canvas, int8_t d
   }
 
   if (preparedDir != dir) {
+    const int ringCount = uiPageRingCount();
     const int originIdx = uiPageRingIndex(originPage);
-    const int targetIdx = (dir < 0) ? ((originIdx + 1) % 6) : ((originIdx + 5) % 6);
+    const int targetIdx = (dir < 0) ? ((originIdx + 1) % ringCount)
+                                    : ((originIdx + ringCount - 1) % ringCount);
     targetPage = uiPageFromRingIndex(targetIdx);
 
     // 临时切换页面号绘制目标页快照，不触发 switchPage() 的 onExit/onEnter 生命周期。

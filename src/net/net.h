@@ -21,7 +21,7 @@ void netPublishChatSend(uint16_t id, const char* text,
 void netPublishChatTts(const char* text);
 bool netStartMicUpload(const int16_t* pcm, size_t sampleCount, uint16_t clipId,
                        uint8_t gainDb, uint32_t durMs, float peakDb,
-                       float rmsDb, uint16_t clipPermille);
+                       float rmsDb, uint16_t clipPermille, const char* mode = nullptr);
 bool netIsMicUploading();
 void netSetPowerSave(NetPsMode mode);
 void netSetStatIntervalMs(uint32_t ms);   // 5..300s，0=回默认 30s

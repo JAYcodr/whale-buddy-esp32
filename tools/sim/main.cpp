@@ -774,6 +774,87 @@ static void mutateClaudeChatDraft(NovaState& st, NovaSettings& cfg) {
   std::strcpy(st.chat.draftText, "把那批录音删掉，只留今天的");
 }
 
+static void mutateOceanDictateRec(NovaState& st, NovaSettings& cfg) {
+  (void)cfg;
+  st.rec.state = 1;
+  st.rec.mode = 1;
+  st.rec.durMs = 2300;
+  st.rec.level = 68;
+}
+
+static void mutateTideDictateIdle(NovaState& st, NovaSettings& cfg) {
+  cfg.uiTheme = (uint8_t)ui::UiTheme::TIDE;
+  ui::setActiveTheme(ui::UiTheme::TIDE);
+  (void)st;
+}
+
+static void mutateTideDictateRec(NovaState& st, NovaSettings& cfg) {
+  mutateTideDictateIdle(st, cfg);
+  st.rec.state = 1;
+  st.rec.mode = 1;
+  st.rec.durMs = 2300;
+  st.rec.level = 68;
+}
+
+static void mutateTideDictateCancel(NovaState& st, NovaSettings& cfg) {
+  mutateTideDictateRec(st, cfg);
+  st.ui.holdCancel = true;
+}
+
+static void mutateClaudeDictateRec(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTheme(st, cfg);
+  st.rec.state = 1;
+  st.rec.mode = 1;
+  st.rec.durMs = 2300;
+  st.rec.level = 68;
+}
+
+static void mutateClaudeDictateCancel(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeDictateRec(st, cfg);
+  st.ui.holdCancel = true;
+}
+
+static void mutateClaudeDictateUpload(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTheme(st, cfg);
+  st.rec.state = 2;
+  st.rec.mode = 1;
+  st.rec.uploadPct = 68;
+}
+
+static void mutateClaudeDictateProc(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTheme(st, cfg);
+  st.rec.state = 3;
+  st.rec.mode = 1;
+}
+
+static void mutateClaudeDictateLight(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTheme(st, cfg);
+  cfg.claudeLight = 1;
+  ui::claude::setLight(true);
+}
+
+static void mutateClaudeDictateRecLight(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeDictateRec(st, cfg);
+  cfg.claudeLight = 1;
+  ui::claude::setLight(true);
+}
+
+static void mutateClaudeDictateOk(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTheme(st, cfg);
+  st.dictate.status = 1;
+  st.dictate.lastId = 12;
+  st.dictate.lastMs = 780;
+  std::strcpy(st.dictate.text, "帮我打开终端并运行全量回归测试，看看有没有遗漏。");
+}
+
+static void mutateClaudeDictateErr(NovaState& st, NovaSettings& cfg) {
+  mutateClaudeTheme(st, cfg);
+  st.rec.state = 5;
+  st.dictate.status = 2;
+  std::strcpy(st.rec.err, "未授权辅助功能");
+  std::strcpy(st.dictate.err, "未授权辅助功能");
+}
+
 // 断线态：顶栏转琥珀、时间轴变淡、Clawd 趴在日志底线上打盹。
 static void mutateClaudeDetailOffline(NovaState& st, NovaSettings& cfg) {
   mutateClaudeDetail(st, cfg);
@@ -1178,6 +1259,20 @@ int main(int argc, char** argv) {
     { "claude_chat_rec", UiPage::CHAT, false, 0, 6500, mutateClaudeChatRec, nullptr },
     { "claude_chat_cancel", UiPage::CHAT, false, 0, 6500, mutateClaudeChatRecCancel, nullptr },
     { "claude_chat_draft", UiPage::CHAT, false, 0, 6500, mutateClaudeChatDraft, nullptr },
+    { "dictate_idle", UiPage::DICTATE, false, 0, 6500, nullptr, nullptr },
+    { "dictate_rec", UiPage::DICTATE, false, 0, 6500, mutateOceanDictateRec, nullptr },
+    { "tide_dictate_idle", UiPage::DICTATE, false, 0, 6500, mutateTideDictateIdle, nullptr },
+    { "tide_dictate_rec", UiPage::DICTATE, false, 0, 6500, mutateTideDictateRec, nullptr },
+    { "tide_dictate_cancel", UiPage::DICTATE, false, 0, 6500, mutateTideDictateCancel, nullptr },
+    { "claude_dictate_idle", UiPage::DICTATE, false, 0, 6500, mutateClaudeTheme, nullptr },
+    { "claude_dictate_rec", UiPage::DICTATE, false, 0, 6500, mutateClaudeDictateRec, nullptr },
+    { "claude_dictate_cancel", UiPage::DICTATE, false, 0, 6500, mutateClaudeDictateCancel, nullptr },
+    { "claude_dictate_upload", UiPage::DICTATE, false, 0, 6500, mutateClaudeDictateUpload, nullptr },
+    { "claude_dictate_proc", UiPage::DICTATE, false, 0, 6500, mutateClaudeDictateProc, nullptr },
+    { "claude_dictate_ok", UiPage::DICTATE, false, 0, 6500, mutateClaudeDictateOk, nullptr },
+    { "claude_dictate_err", UiPage::DICTATE, false, 0, 6500, mutateClaudeDictateErr, nullptr },
+    { "claude_dictate_light", UiPage::DICTATE, false, 0, 6500, mutateClaudeDictateLight, nullptr },
+    { "claude_dictate_rec_light", UiPage::DICTATE, false, 0, 6500, mutateClaudeDictateRecLight, nullptr },
     { "claude_settings", UiPage::SETTINGS, false, 0, 6500, mutateClaudeTheme, nullptr },
     { "claude_settings_theme", UiPage::SETTINGS, false, 0, 6500, mutateClaudeSettingsTheme, nullptr,
       false, 23 },
